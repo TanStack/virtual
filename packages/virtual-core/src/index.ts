@@ -1380,7 +1380,11 @@ export class Virtualizer<
           this._writes.clamped = null
         } else {
           this._followAnchor(anchor.delta)
-          this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
+          // A consumer that commits the grown sizer after this call (Marko
+          // renders it in a later batch) has the write clamped to the old
+          // max, a prepend's height short of the anchor: record it for the
+          // retry once the sizer has grown (#1267).
+          this._writes.write(this.getScrollOffset(), { clamp: 'retry' })
         }
       } else {
         // The follow replaces any command in flight. For one already heading
@@ -1610,11 +1614,13 @@ export class Virtualizer<
   // which covers consumers that size the container synchronously inside
   // `onChange` (direct DOM updates, flushSync renders — where no re-render
   // may follow at all), and from `_willUpdate` for consumers that size it
-  // during an asynchronous render. Both the clamped read-back and the
-  // absence of one leave the record set, so timing does not matter.
+  // during an asynchronous render. An adapter whose framework commits the
+  // sizer after `_willUpdate` returns calls it with 'commit' once that commit
+  // lands (the Marko tags, #1267). Both the clamped read-back and the absence
+  // of one leave the record set, so timing does not matter.
   // While the element cannot take a write (`_canWriteScroll`) the record is
   // kept for the next opportunity, the latest being the tail closing.
-  private _retryClampedAdjustment = (trigger: WriteTrigger) => {
+  _retryClampedAdjustment = (trigger: WriteTrigger) => {
     if (
       !this.scrollElement ||
       !this.options.enabled ||
@@ -1622,7 +1628,17 @@ export class Virtualizer<
     ) {
       return
     }
-    if (this._writes.retryClamped()) return
+    const retried = this._writes.retryClamped()
+    if (retried !== null) {
+      // Carry the target in `scrollOffset` until the write is read back, as
+      // a compensation write does: the clamped read-back left the old max
+      // there, and a correction made before the next scroll event (rows
+      // measured in the same commit, #1267) would be written from it, over
+      // this write. A `scrollToFn` that reports the write synchronously has
+      // already set `scrollOffset` to the read-back.
+      if (this._writes.pending === retried) this.scrollOffset = retried.target
+      return
+    }
     const clamped = this._writes.clamped
     // A position past the end of a list that fits can also have no record:
     // the attach write of an offset that rows measured before the attach
