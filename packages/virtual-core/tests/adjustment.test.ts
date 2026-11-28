@@ -17,7 +17,7 @@ test.each([1, 2])(
       paddingStart: 0,
       estimateSize: () => 50,
       getScrollElement: () =>
-        ({ scrollTop: 100, scrollHeight: 1000, clientHeight: 200 } as any),
+        ({ scrollTop: 100, scrollHeight: 1000, clientHeight: 200 }) as any,
       scrollToFn,
       observeElementRect: () => {},
       observeElementOffset: (_instance: any, cb: typeof scroll) => {
@@ -47,7 +47,7 @@ test('resizeItem still compensates a row above the viewport after a layout chang
     paddingStart: 200,
     estimateSize: () => 50,
     getScrollElement: () =>
-      ({ scrollTop: 100, scrollHeight: 1000, clientHeight: 200 } as any),
+      ({ scrollTop: 100, scrollHeight: 1000, clientHeight: 200 }) as any,
     scrollToFn,
     observeElementRect: () => {},
     observeElementOffset: (
