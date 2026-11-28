@@ -35,6 +35,13 @@ import { injectVirtualizer } from '@tanstack/angular-virtual'
       >
         Toggle tall first item
       </button>
+      <button
+        data-testid="measure-burst"
+        type="button"
+        (click)="measureAllVisible()"
+      >
+        Measure burst
+      </button>
 
       <div data-testid="item-count">{{ count() }}</div>
       <div data-testid="last-index">{{ lastVirtualIndex() }}</div>
@@ -57,7 +64,11 @@ import { injectVirtualizer } from '@tanstack/angular-virtual'
               [attr.data-index]="row.index"
               style="position: absolute; top: 0; left: 0; width: 100%; box-sizing: border-box;"
               [style.height.px]="
-                row.index === 0 && tallFirstItem() ? 90 : 40
+                row.index === 0 && tallFirstItem()
+                  ? 90
+                  : (row.index === 1 || row.index === 2) && tallExtraRows()
+                    ? 70
+                    : 40
               "
               [style.transform]="'translateY(' + row.start + 'px)'"
             >
@@ -75,6 +86,7 @@ export class ComputedCountComponent {
 
   count = signal(0)
   tallFirstItem = signal(false)
+  tallExtraRows = signal(false)
   effectTotalSize = signal(0)
 
   virtualizer = injectVirtualizer(() => ({
@@ -108,5 +120,14 @@ export class ComputedCountComponent {
         this.virtualizer.measureElement(first)
       }
     })
+  }
+
+  measureAllVisible() {
+    this.tallExtraRows.set(true)
+    setTimeout(() => {
+      this.virtualItems().forEach((el) => {
+        this.virtualizer.measureElement(el.nativeElement)
+      })
+    }, 0)
   }
 }

@@ -42,6 +42,10 @@ test('updating count and measured size with computed/effect readers does not thr
   await expect(page.locator('[data-testid="effect-total"]')).toHaveText('250')
   await expect(page.locator('[data-testid="last-index"]')).toHaveText('4')
 
+  await page.click('[data-testid="measure-burst"]')
+  await expect(page.locator('[data-testid="total-size"]')).toHaveText('310')
+  await expect(page.locator('[data-testid="effect-total"]')).toHaveText('310')
+
   await page.click('[data-testid="set-0"]')
   await expect(page.locator('[data-testid="total-size"]')).toHaveText('0')
   await expect(page.locator('[data-testid="last-index"]')).toHaveText('-1')

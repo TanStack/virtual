@@ -96,6 +96,7 @@ function injectVirtualizerBase<
     let computedReadDepth = 0
     let isSyncingOptions = false
     let isNotifying = false
+    let pendingMeasureWarm = false
     let pendingSignalSync = false
 
     const withComputedRead = <T>(fn: () => T): T => {
@@ -107,6 +108,23 @@ function injectVirtualizerBase<
       }
     }
 
+    const scheduleMeasureWarm = (
+      instance: Virtualizer<TScrollElement, TItemElement>,
+    ) => {
+      if (pendingMeasureWarm) return
+      pendingMeasureWarm = true
+      queueMicrotask(() => {
+        pendingMeasureWarm = false
+        if (hostDestroyed || isNotifying) return
+        isNotifying = true
+        try {
+          instance.getTotalSize()
+        } finally {
+          isNotifying = false
+        }
+      })
+    }
+
     const resolvedOptions = computed<
       VirtualizerOptions<TScrollElement, TItemElement>
     >(() => {
@@ -116,14 +134,7 @@ function injectVirtualizerBase<
         onChange: (instance, sync) => {
           let deferredSignalWrite = false
           if (!isSyncingOptions) {
-            if (!isNotifying) {
-              isNotifying = true
-              try {
-                instance.getTotalSize()
-              } finally {
-                isNotifying = false
-              }
-            }
+            scheduleMeasureWarm(instance)
             if (computedReadDepth > 0) {
               deferredSignalWrite = true
               if (!pendingSignalSync) {
