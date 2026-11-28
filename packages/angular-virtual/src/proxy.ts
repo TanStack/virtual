@@ -29,6 +29,7 @@ export function signalProxy<
   attributesToTransformToSignals: Array<TAttributesToTransformToSignals>,
   methodsToTrack: Array<TMethodsToTrack>,
   methodsToTransformToSignals: Array<TMethodsToTransformToSignals>,
+  onComputedRead?: <T>(fn: () => T) => T,
 ): SignalProxy<
   TInput,
   TMethodsToPassThrough,
@@ -61,16 +62,21 @@ export function signalProxy<
           property as TMethodsToTransformToSignals,
         )
       ) {
-        return (target[property] = computed(() =>
-          (inputSignal()[property as keyof TInput] as () => unknown)(),
-        ))
+        return (target[property] = computed(() => {
+          const run = () =>
+            (inputSignal()[property as keyof TInput] as () => unknown)()
+          return onComputedRead ? onComputedRead(run) : run()
+        }))
       }
 
       // Methods that need to be tracked, track instance changes and call the method
       if (methodsToTrack.includes(property as TMethodsToTrack)) {
         return (target[property] = (
           ...args: Parameters<TInput[typeof property]>
-        ) => inputSignal()[property as keyof TInput](...args))
+        ) => {
+          const run = () => inputSignal()[property as keyof TInput](...args)
+          return onComputedRead ? onComputedRead(run) : run()
+        })
       }
 
       // Other values that are tracked as signals
@@ -79,9 +85,10 @@ export function signalProxy<
           property as TAttributesToTransformToSignals,
         )
       ) {
-        return (target[property] = computed(
-          () => inputSignal()[property as keyof TInput],
-        ))
+        return (target[property] = computed(() => {
+          const run = () => inputSignal()[property as keyof TInput]
+          return onComputedRead ? onComputedRead(run) : run()
+        }))
       }
 
       // All other fields. Any field that is not handled above will fail if the signal includes

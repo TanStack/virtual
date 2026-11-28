@@ -2,6 +2,7 @@ import {
   ApplicationRef,
   DestroyRef,
   Injector,
+  NgZone,
   afterRenderEffect,
   assertInInjectionContext,
   computed,
@@ -50,6 +51,7 @@ export type AngularExtensionOptions = {
 // before the next frame's scroll reconciliation reads `scrollHeight`.
 function injectScheduleDomFlushViaAppRefTick() {
   const appRef = inject(ApplicationRef)
+  const ngZone = inject(NgZone)
   const destroyRef = inject(DestroyRef)
   let hostDestroyed = false
   destroyRef.onDestroy(() => {
@@ -63,7 +65,9 @@ function injectScheduleDomFlushViaAppRefTick() {
     queueMicrotask(() => {
       domFlushQueued = false
       if (hostDestroyed) return
-      appRef.tick()
+      ngZone.run(() => {
+        appRef.tick()
+      })
     })
   }
 }
@@ -82,7 +86,26 @@ function injectVirtualizerBase<
   }
 
   return runInInjectionContext(injector, () => {
+    const destroyRef = inject(DestroyRef)
     const scheduleDomFlush = injectScheduleDomFlushViaAppRefTick()
+    let hostDestroyed = false
+    destroyRef.onDestroy(() => {
+      hostDestroyed = true
+    })
+
+    let computedReadDepth = 0
+    let isSyncingOptions = false
+    let isNotifying = false
+    let pendingSignalSync = false
+
+    const withComputedRead = <T>(fn: () => T): T => {
+      computedReadDepth++
+      try {
+        return fn()
+      } finally {
+        computedReadDepth--
+      }
+    }
 
     const resolvedOptions = computed<
       VirtualizerOptions<TScrollElement, TItemElement>
@@ -91,8 +114,35 @@ function injectVirtualizerBase<
       return {
         ..._options,
         onChange: (instance, sync) => {
-          reactiveVirtualizer.set(instance)
-          if (useApplicationRefTick) {
+          let deferredSignalWrite = false
+          if (!isSyncingOptions) {
+            if (!isNotifying) {
+              isNotifying = true
+              try {
+                instance.getTotalSize()
+              } finally {
+                isNotifying = false
+              }
+            }
+            if (computedReadDepth > 0) {
+              deferredSignalWrite = true
+              if (!pendingSignalSync) {
+                pendingSignalSync = true
+                queueMicrotask(() => {
+                  pendingSignalSync = false
+                  if (!hostDestroyed) {
+                    reactiveVirtualizer.set(instance)
+                    if (useApplicationRefTick) {
+                      scheduleDomFlush()
+                    }
+                  }
+                })
+              }
+            } else {
+              reactiveVirtualizer.set(instance)
+            }
+          }
+          if (useApplicationRefTick && !deferredSignalWrite) {
             scheduleDomFlush()
           }
           _options.onChange?.(instance, sync)
@@ -111,8 +161,16 @@ function injectVirtualizerBase<
     const reactiveVirtualizer = linkedSignal(
       () => {
         const virtualizer = lazyVirtualizer()
-        // If setOptions does not call onChange, it's safe to call it here
-        virtualizer.setOptions(resolvedOptions())
+        isSyncingOptions = true
+        try {
+          // If setOptions does not call onChange, it's safe to call it here
+          virtualizer.setOptions(resolvedOptions())
+          // Warm lazy measurements outside computed/effect reads so PR #1085's
+          // getMeasurements -> notify() does not write signals inside computed().
+          virtualizer.getTotalSize()
+        } finally {
+          isSyncingOptions = false
+        }
         return virtualizer
       },
       { equal: () => false },
@@ -163,6 +221,7 @@ function injectVirtualizerBase<
       ],
       // Zero-arg methods exposed as computed signals
       ['getTotalSize', 'getVirtualItems'],
+      withComputedRead,
       // The rest is passed as is, and can be accessed or called before initialization
     ) as unknown as AngularVirtualizer<TScrollElement, TItemElement>
   })
