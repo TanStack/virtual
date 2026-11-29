@@ -1691,6 +1691,47 @@ test('iOS hold: a resize landing between a command and its read-back does not fl
   })
 })
 
+// A command whose target is above the element's reach while a correction is
+// held: written the hold short, it would clamp at the element's 0 (#1405).
+for (const behavior of ['auto', 'smooth'] as const) {
+  test(`iOS hold (#1405): scrollToIndex(0) (${behavior}) after a tap reaches the top under a held correction`, () => {
+    withFakeIOSUserAgent(() => {
+      const { v, el, scrollToFn, scroll, touch } = makeIOSTouchVirtualizer({
+        scrollTop: 200,
+      })
+      // The element clamps a write to its range; a smooth one reports later.
+      scrollToFn.mockImplementation(
+        (offset: number, { adjustments = 0, behavior: b } = {}) => {
+          if (b !== 'smooth') el.scrollTop = Math.max(0, offset + adjustments)
+        },
+      )
+      touch('touchstart')
+      touch('touchend') // a tap: its tail holds the correction
+      v.resizeItem(0, 100) // above the viewport: held
+      expect(v['_holdOffset']).toBe(50)
+
+      v.scrollToIndex(0, { align: 'start', behavior })
+      // The hold is written first, where the reader is, then the command.
+      expect(
+        scrollToFn.mock.calls.map(([offset, opts]) => [
+          offset + (opts.adjustments ?? 0),
+          opts.behavior,
+        ]),
+      ).toEqual([
+        [250, undefined],
+        [0, behavior],
+      ])
+      scroll(0, behavior === 'smooth')
+      scroll(0, false)
+
+      expect(v['_holdOffset']).toBe(0)
+      expect(v.scrollOffset).toBe(0)
+      expect(v['getMeasurements']()[0]!.start - el.scrollTop).toBe(0)
+      expect(v.scrollState).not.toBeNull()
+    })
+  })
+}
+
 // A compensation write clamped by a not-yet-grown sizer is retried once the
 // sizer grows (#1258). That retry is a write like any other: it must wait
 // while a touch owns the scroll, and go out once the tail closes (#1327).

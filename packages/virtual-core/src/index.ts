@@ -2692,7 +2692,8 @@ export class Virtualizer<
   // before the command (below). One held for a touch or a bounce is not
   // dropped by a command: the write lands the element `_holdOffset` short
   // of the target, under the rows exposed shifted by the same amount, and
-  // the flush moves both together once a write is possible.
+  // the flush moves both together once a write is possible. Unless the
+  // target is less than the hold (below).
   //
   // An index or end target that is already at its offset starts a smooth
   // scroll as landed; an offset target never does, so its first scroll
@@ -2772,6 +2773,16 @@ export class Virtualizer<
       // write stops the momentum. With a finger down the user owns the
       // scroll: leave it.
       this._iosGesture.end()
+    }
+    // A target less than the hold is out of the element's reach: written
+    // the hold short, the write clamps at the element's 0, and the read-back
+    // looks like a scroll away from the target (#1405). Write the hold first
+    // where a write is possible now (the command has closed a tap's tail),
+    // as for the wheel above. Its clamp retry would write over the command.
+    if (offset < this._holdOffset && this._canWriteScroll()) {
+      this.scrollState = null
+      this._flushHoldIfReady(true)
+      this._clampedAdjustment = null
     }
     this.scrollState = {
       ...target,
