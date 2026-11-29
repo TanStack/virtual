@@ -427,9 +427,6 @@ type ScrollState = {
   // settling
   stableFrames: number
   phase: ScrollPhase
-  // The hold the last smooth write was aimed with: its animation takes the
-  // element to `lastTargetOffset - aimedHold` (`_scrollToOffset`).
-  aimedHold?: number
 
   // A `queued` command's view of the fling it waits for: the scroll events
   // since it was queued, at most the last 200ms (`flingSpedUp`,
@@ -1573,17 +1570,14 @@ export class Virtualizer<
     if (!this._canWriteScroll()) return
     // Let a travelling smooth scroll land first (see `_willUpdate`). Not as
     // the wheel hold ends: a wheel does not stop the animation (Playwright
-    // WebKit and Chromium), and one aimed before the hold changed lands that
-    // change away from its target, never sees the target, and would keep
-    // the hold until the safety valve (#1406). Write the hold, which stops
-    // the animation, and the command again from there. Other holds keep the
-    // wait: a touch stops the animation, and the command written again would
-    // pull the user back.
+    // WebKit and Chromium), and one written while the wheel held a
+    // correction was aimed the hold short, or clamped at the top. It would
+    // never see its target and would keep the hold until the safety valve
+    // (#1406). Write the hold, which stops the animation, and the command
+    // again from there. Other holds keep the wait: a touch stops the
+    // animation, and the command written again would pull the user back.
     const state = this.scrollState
-    const reaim =
-      wheelEnded &&
-      state?.phase === 'smooth' &&
-      state.aimedHold !== this._holdOffset
+    const reaim = wheelEnded && state?.phase === 'smooth'
     if (state?.phase === 'smooth' && !reaim) return
     this._holdOffset = 0
     // A held shrink can leave the layout position above the top; the
@@ -2921,11 +2915,7 @@ export class Virtualizer<
     }
     this.pendingWrite = write
     // The element sits `_holdOffset` behind the layout while a correction
-    // is held; `target` and the read-back stay in layout coordinates. Only
-    // a command writes smooth.
-    if (write.smooth && this.scrollState !== null) {
-      this.scrollState.aimedHold = this._holdOffset
-    }
+    // is held; `target` and the read-back stay in layout coordinates.
     this.options.scrollToFn(
       offset - this._holdOffset,
       { behavior, adjustments },
