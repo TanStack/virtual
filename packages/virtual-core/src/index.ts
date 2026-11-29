@@ -2779,10 +2779,15 @@ export class Virtualizer<
     // looks like a scroll away from the target (#1405). Write the hold first
     // where a write is possible now (the command has closed a tap's tail),
     // as for the wheel above. Its clamp retry would write over the command.
+    // The target was clamped to a max that included the hold; a consumer
+    // that commits the sizer after the notify leaves the element its old
+    // max, so clamp it again, as for a command issued now. Reconcile
+    // retargets an index or end target once the sizer grows.
     if (offset < this._holdOffset && this._canWriteScroll()) {
       this.scrollState = null
       this._flushHoldIfReady(true)
       this._clampedAdjustment = null
+      offset = Math.min(offset, Math.max(this.getMaxScrollOffset(), 0))
     }
     this.scrollState = {
       ...target,

@@ -1732,6 +1732,79 @@ for (const behavior of ['auto', 'smooth'] as const) {
   })
 }
 
+// The same with a consumer that commits the sizer after the hold's notify
+// (not inside `onChange`): the element keeps its old max for the command's
+// write. 10 rows of 50, viewport 200, max 300; 4 rows above the viewport
+// grow by 200 each, so the hold is 800 and row 3 starts at 750.
+function lateSizerUnderHold() {
+  const h = makeDeferralHarness({ ios: true, start: 200 })
+  const commit = () => {
+    h.el.scrollHeight = h.v.getTotalSize()
+  }
+  h.run(() => {
+    h.v.setOptions({
+      ...h.v.options,
+      count: 10,
+      scrollToFn: (offset, { adjustments = 0 }) => {
+        h.writes.push(offset + adjustments)
+        h.el.scrollTop = Math.max(
+          0,
+          Math.min(offset + adjustments, h.el.scrollHeight - h.el.clientHeight),
+        )
+      },
+    })
+    h.v._willUpdate()
+  })
+  commit()
+  h.run(() => h.scroll(false, 200))
+  h.touch('touchstart')
+  h.touch('touchend')
+  h.run(() => h.scroll(true, 200))
+  h.run(() => {
+    for (let i = 0; i < 4; i++) h.v.resizeItem(i, 250)
+  })
+  expect(h.v['_holdOffset']).toBe(800)
+  h.writes.length = 0
+  return { h, commit }
+}
+
+test('iOS hold (#1405): scrollToIndex below the hold lands once a late sizer commits', () => {
+  const { h, commit } = lateSizerUnderHold()
+  h.run(() => h.v.scrollToIndex(3, { align: 'start' }))
+  // Written at the max the element has, not past it.
+  expect(h.writes).toEqual([1000, 300])
+  h.run(() => h.scroll(false))
+  commit()
+  h.run(() => {
+    for (let i = 0; i < 10; i++) {
+      h.advance(16)
+      h.frame()
+      h.scroll(false)
+    }
+  })
+  expect(h.el.scrollTop).toBe(750)
+  expect(h.rowTop(3)).toBe(0)
+  expect(h.v.scrollState).toBeNull()
+})
+
+test('iOS hold (#1405): scrollToOffset below the hold ends at the max a late sizer leaves', () => {
+  const { h, commit } = lateSizerUnderHold()
+  h.run(() => h.v.scrollToOffset(760))
+  expect(h.writes).toEqual([1000, 300])
+  h.run(() => h.scroll(false))
+  commit()
+  h.run(() => {
+    for (let i = 0; i < 10; i++) {
+      h.advance(16)
+      h.frame()
+      h.scroll(false)
+    }
+  })
+  // As if issued after the flush: clamped to the max, and done.
+  expect(h.el.scrollTop).toBe(300)
+  expect(h.v.scrollState).toBeNull()
+})
+
 // A compensation write clamped by a not-yet-grown sizer is retried once the
 // sizer grows (#1258). That retry is a write like any other: it must wait
 // while a touch owns the scroll, and go out once the tail closes (#1327).
