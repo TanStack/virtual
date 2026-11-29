@@ -1451,7 +1451,15 @@ export class Virtualizer<
   private _writeCommand = (state: ScrollState) => {
     const { behavior } = state
     this.getMeasurements()
-    const offset = this.getScrollStateTarget(state)
+    // Clamped to the max the element has now, as for a command issued now.
+    // After a hold's flush, a consumer that commits the sizer later leaves
+    // the element its old max, and reconcile does not write an unchanged
+    // offset target again. An index or end target is already clamped, and
+    // reconcile retargets it once the sizer grows.
+    const offset = Math.min(
+      this.getScrollStateTarget(state),
+      Math.max(this.getMaxScrollOffset(), 0),
+    )
     state.lastTargetOffset = offset
     // The hold flushed just before can leave a clamp retry (#1258); it
     // would write its old target over this command.

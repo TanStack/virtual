@@ -410,6 +410,52 @@ for (const behavior of ['auto', 'smooth'] as const) {
   })
 }
 
+test('WebKit (#1406): a re-aimed scrollToOffset ends at the max a late sizer leaves', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    // The consumer commits the sizer after the notify, not inside `onChange`:
+    // scrollHeight only moves on commit().
+    const max = () => h.el.scrollHeight - h.el.clientHeight
+    const commit = () => {
+      h.el.scrollHeight = h.v.getTotalSize()
+    }
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        h.writes.push(offset + adjustments)
+        if (behavior !== 'smooth') {
+          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, max()))
+        }
+      },
+    })
+    h.v.scrollToOffset(4700, { behavior: 'smooth' })
+    h.scroll(true, 3000)
+    h.frame()
+    h.el._dispatch('wheel')
+    prepend(h)
+    commit()
+    h.scroll(true, 3500)
+    h.frame()
+    h.writes.length = 0
+
+    // The hold is written and the command again, before the sizer has grown
+    // by the hold: the command is written at the max the element has.
+    h.expireTail()
+    expect(h.writes).toEqual([4100, 4800])
+    h.scroll(true, 4800)
+    commit()
+    h.frame()
+    h.scroll(false)
+    for (let i = 0; i < 10; i++) {
+      h.frame()
+      h.scroll(false)
+    }
+
+    expect(h.el.scrollTop).toBe(4800)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
 test("WebKit (#1406): a command cancelled from the flush's onChange is not written again", () => {
   withUserAgent(SAFARI, () => {
     const h = endAnchoredAt2000()
