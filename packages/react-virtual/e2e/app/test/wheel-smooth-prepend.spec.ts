@@ -38,11 +38,18 @@ test('a prepend held under the wheel does not strand a smooth scrollToIndex', as
     )
     .toBeLessThan(1.01)
 
-  // Prepend from inside the wheel event, after the virtualizer's own wheel
-  // listener: the hold is made inside the wheel window however fast the
-  // animation is. Record where the animation was.
+  // All of it inside one real wheel event, so no round trip has to fit into
+  // WebKit's ~250ms animation: a capture listener on the window starts the
+  // smooth command before the virtualizer's own wheel listener opens the
+  // wheel window, and a listener after it prepends, which is then held. The
+  // wheel's own scroll lands while the command travels.
   await page.evaluate(() => {
     const container = document.querySelector('#scroll-container')!
+    window.addEventListener(
+      'wheel',
+      () => document.querySelector<HTMLButtonElement>('#smooth-to-0')!.click(),
+      { capture: true, once: true },
+    )
     container.addEventListener(
       'wheel',
       () => {
@@ -54,10 +61,6 @@ test('a prepend held under the wheel does not strand a smooth scrollToIndex', as
   })
   const box = (await page.locator('#scroll-container').boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-
-  await page.evaluate(() =>
-    document.querySelector<HTMLButtonElement>('#smooth-to-0')!.click(),
-  )
   await page.mouse.wheel(0, -40)
 
   // The prepend came while the command was still travelling, not after it.
