@@ -321,43 +321,52 @@ test('WebKit (#1406): a smooth command aimed before a wheel hold lands when the 
   })
 })
 
-test("WebKit (#1406): a command started from the flush's onChange is not overwritten by the one it replaced", () => {
-  withUserAgent(SAFARI, () => {
-    const h = endAnchoredAt2000()
-    let held = false
-    let started = false
-    h.v.setOptions({
-      ...h.v.options,
-      scrollToFn: (offset, { adjustments = 0, behavior }) => {
-        h.writes.push(offset + adjustments)
-        if (behavior !== 'smooth') {
-          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
-        }
-      },
-      // The consumer starts a new command while the hold is written.
-      onChange: (v) => {
-        if (v['_holdOffset'] !== 0) held = true
-        else if (held && !started) {
-          started = true
-          v.scrollToOffset(3000)
-        }
-      },
-    })
-    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
-    h.scroll(true, 1500)
-    h.frame()
-    h.el._dispatch('wheel')
-    prepend(h)
-    h.scroll(true, 1000)
-    h.frame()
-    h.writes.length = 0
+for (const behavior of ['auto', 'smooth'] as const) {
+  test(`WebKit (#1406): a command (${behavior}) started from the flush's onChange is not overwritten`, () => {
+    withUserAgent(SAFARI, () => {
+      const h = endAnchoredAt2000()
+      let held = false
+      let started = false
+      const calls: Array<[number, ScrollBehavior | undefined]> = []
+      h.v.setOptions({
+        ...h.v.options,
+        scrollToFn: (offset, { adjustments = 0, behavior: b }) => {
+          h.writes.push(offset + adjustments)
+          calls.push([offset + adjustments, b])
+          if (b !== 'smooth') {
+            h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+          }
+        },
+        // The consumer starts a new command while the hold is written.
+        onChange: (v) => {
+          if (v['_holdOffset'] !== 0) held = true
+          else if (held && !started) {
+            started = true
+            v.scrollToOffset(3000, { behavior })
+          }
+        },
+      })
+      h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+      h.scroll(true, 1500)
+      h.frame()
+      h.el._dispatch('wheel')
+      prepend(h)
+      h.scroll(true, 1000)
+      h.frame()
+      calls.length = 0
 
-    h.expireTail()
-    expect(started).toBe(true)
-    expect(h.writes.at(-1)).toBe(3000)
-    expect(h.v.scrollState?.index).toBeNull()
+      h.expireTail()
+      expect(started).toBe(true)
+      // Nothing is written after the new command.
+      expect(calls.at(-1)).toEqual([3000, behavior])
+      if (behavior === 'smooth') h.scroll(true, 3000)
+      h.scroll(false, 3000)
+      for (let i = 0; i < 5; i++) h.frame()
+      expect(h.v.scrollOffset).toBe(3000)
+      expect(h.v.scrollState).toBeNull()
+    })
   })
-})
+}
 
 test('WebKit: a correction with no wheel input is written at once', () => {
   withUserAgent(SAFARI, () => {

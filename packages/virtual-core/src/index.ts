@@ -1592,6 +1592,9 @@ export class Virtualizer<
       this.scrollOffset = 0
     }
     this.notify(sync)
+    // `onChange` started another command during the notify: it has written
+    // its target, and a write here would stop it if it is smooth.
+    if (this.scrollState !== null && this.scrollState !== state) return
     // A command whose write has not been reported back yet owns the target:
     // `scrollOffset` is still the pre-command position until its read-back,
     // and a command that closes the touch tail makes a write possible with
@@ -1601,7 +1604,7 @@ export class Virtualizer<
     // (#1258).
     this._clampedAdjustment = this._clampedBy(target)
     this._scrollToOffset(target)
-    // Not if `onChange` started another command during the notify.
+    // Not if `onChange` cancelled the command during the notify.
     if (reaim && this.scrollState === state) this._writeCommand(state)
   }
 
