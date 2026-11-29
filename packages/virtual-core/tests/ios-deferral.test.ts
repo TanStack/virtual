@@ -1845,8 +1845,10 @@ test('iOS 27 hold (#1405): scrollToIndex(0) waiting for a fling lands when the t
 // grow by 200 each, so the hold is 800 and row 3 starts at 750.
 function lateSizerUnderHold() {
   const h = makeDeferralHarness({ ios: true, start: 200 })
+  // As an adapter does: the sizer commits, then `_willUpdate` runs.
   const commit = () => {
     h.el.scrollHeight = h.v.getTotalSize()
+    h.run(() => h.v._willUpdate())
   }
   h.run(() => {
     h.v.setOptions({
