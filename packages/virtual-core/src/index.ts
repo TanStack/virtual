@@ -1601,7 +1601,8 @@ export class Virtualizer<
     // (#1258).
     this._clampedAdjustment = this._clampedBy(target)
     this._scrollToOffset(target)
-    if (reaim) this._writeCommand(state)
+    // Not if `onChange` started another command during the notify.
+    if (reaim && this.scrollState === state) this._writeCommand(state)
   }
 
   private rafId: number | null = null
