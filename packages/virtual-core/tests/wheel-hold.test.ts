@@ -456,6 +456,80 @@ test('WebKit (#1406): a re-aimed scrollToOffset ends at the max a late sizer lea
   })
 })
 
+// A smooth write leaves the element where it is; a test moves it along the
+// way as the animation would. An instant write clamps to the range.
+function animateSmooth(h: ReturnType<typeof endAnchoredAt2000>) {
+  h.v.setOptions({
+    ...h.v.options,
+    scrollToFn: (offset, { adjustments = 0, behavior }) => {
+      h.writes.push(offset + adjustments)
+      if (behavior !== 'smooth') {
+        h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+      }
+    },
+  })
+}
+
+test('WebKit (#1406): a smooth command is aimed again after each wheel burst', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    animateSmooth(h)
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+
+    h.el._dispatch('wheel')
+    prepend(h)
+    h.scroll(true, 1000)
+    h.frame()
+    h.writes.length = 0
+    h.expireTail()
+    expect(h.writes).toEqual([1600, 0])
+
+    // A second burst while the command travels again.
+    h.scroll(true, 1200)
+    h.frame()
+    h.el._dispatch('wheel')
+    h.v.setOptions({ ...h.v.options, count: 124, getItemKey: (i) => i - 24 })
+    h.v._willUpdate()
+    expect(h.v['_holdOffset']).toBe(600)
+    h.scroll(true, 800)
+    h.frame()
+    h.writes.length = 0
+    h.expireTail()
+    expect(h.writes).toEqual([1400, 0])
+
+    h.scroll(true, 0)
+    h.frame()
+    h.scroll(false)
+    for (let i = 0; i < 5; i++) h.frame()
+    expect(h.v['_holdOffset']).toBe(0)
+    expect(h.rowTop(0)).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
+test('WebKit (#1406): the wheel hold ending in a bounce at the top writes nothing', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    animateSmooth(h)
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+    h.el._dispatch('wheel')
+    prepend(h)
+    h.writes.length = 0
+
+    // The element bounces past the top: WebKit would drop a write.
+    h.scroll(true, -20)
+    h.frame()
+    h.frame()
+    h.expireTail()
+    expect(h.writes).toEqual([])
+    expect(h.v['_holdOffset']).toBe(600)
+  })
+})
+
 test("WebKit (#1406): a command cancelled from the flush's onChange is not written again", () => {
   withUserAgent(SAFARI, () => {
     const h = endAnchoredAt2000()
