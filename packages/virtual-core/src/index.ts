@@ -1451,14 +1451,18 @@ export class Virtualizer<
   private _writeCommand = (state: ScrollState) => {
     const { behavior } = state
     this.getMeasurements()
-    // Clamped to the max the element has now, as for a command issued now.
-    // After a hold's flush, a consumer that commits the sizer later leaves
-    // the element its old max, and reconcile does not write an unchanged
-    // offset target again. An index or end target is already clamped, and
-    // reconcile retargets it once the sizer grows.
-    const offset = Math.min(
-      this.getScrollStateTarget(state),
-      Math.max(this.getMaxScrollOffset(), 0),
+    // Clamped to the range the element has now, as for a command issued
+    // now (`getOffsetForAlignment`). After a hold's flush, a consumer that
+    // commits the sizer later leaves the element its old max, and a trim
+    // above can have moved an offset target below 0; reconcile does not
+    // write an unchanged offset target again. An index or end target is
+    // already clamped, and reconcile retargets it once the sizer grows.
+    const offset = Math.max(
+      Math.min(
+        this.getScrollStateTarget(state),
+        Math.max(this.getMaxScrollOffset(), 0),
+      ),
+      0,
     )
     state.lastTargetOffset = offset
     // The hold flushed just before can leave a clamp retry (#1258); it

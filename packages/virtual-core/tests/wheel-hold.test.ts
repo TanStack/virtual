@@ -530,6 +530,35 @@ test('WebKit (#1406): the wheel hold ending in a bounce at the top writes nothin
   })
 })
 
+test('WebKit (#1406): a re-aimed offset target a trim moved below 0 lands at the top', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    animateSmooth(h)
+    h.v.scrollToOffset(100, { behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+
+    // 12 rows of 50px above the reader are trimmed under the wheel: the
+    // anchor is held, and the offset target moves with it to -500.
+    h.el._dispatch('wheel')
+    h.v.setOptions({ ...h.v.options, count: 88, getItemKey: (i) => i + 12 })
+    h.v._willUpdate()
+    expect(h.v['_holdOffset']).toBe(-600)
+    h.scroll(true, 1000)
+    h.frame()
+    h.writes.length = 0
+
+    h.expireTail()
+    expect(h.writes).toEqual([400, 0])
+    h.scroll(true, 0)
+    h.frame()
+    h.scroll(false)
+    for (let i = 0; i < 5; i++) h.frame()
+    expect(h.el.scrollTop).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
 test("WebKit (#1406): a command cancelled from the flush's onChange is not written again", () => {
   withUserAgent(SAFARI, () => {
     const h = endAnchoredAt2000()
