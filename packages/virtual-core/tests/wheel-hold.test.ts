@@ -229,6 +229,98 @@ for (const behavior of ['auto', 'smooth'] as const) {
   })
 }
 
+test('WebKit (#1406): a hold made while a smooth command travels is written, and the command lands', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    // A smooth write leaves the element where it is; the test moves it
+    // along the way as the animation would.
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        h.writes.push(offset + adjustments)
+        if (behavior !== 'smooth') {
+          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+        }
+      },
+    })
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    expect(h.writes).toEqual([0])
+    h.scroll(true, 1500)
+    h.frame()
+
+    h.el._dispatch('wheel')
+    prepend(h)
+    expect(h.v['_holdOffset']).toBe(600)
+
+    // The animation travels on to where it was aimed, row 0 600px short.
+    h.scroll(true, 1000)
+    h.frame()
+    // Where the reader sees row 34, as exposed.
+    const shown = () =>
+      h.v.getVirtualItems().find((item) => item.index === 34)!.start -
+      h.el.scrollTop
+    const top = shown()
+    h.writes.length = 0
+
+    // The wheel rests: the hold is written where the reader is, which stops
+    // the animation, and the command is written again from there.
+    h.expireTail()
+    expect(h.writes).toEqual([1600, 0])
+    expect(shown()).toBe(top)
+    for (const offset of [800, 0]) {
+      h.scroll(true, offset)
+      h.frame()
+    }
+    h.scroll(false)
+    for (let i = 0; i < 5; i++) h.frame()
+
+    expect(h.v['_holdOffset']).toBe(0)
+    expect(h.el.scrollTop).toBe(0)
+    expect(h.rowTop(0)).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
+test('WebKit (#1406): a smooth command aimed before a wheel hold lands when the element reaches the top under the wheel', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        h.writes.push(offset + adjustments)
+        if (behavior !== 'smooth') {
+          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+        }
+      },
+    })
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+    h.el._dispatch('wheel')
+    prepend(h)
+    h.writes.length = 0
+
+    // The animation reaches the top, the layout 600px short of row 0.
+    h.el._dispatch('wheel')
+    h.scroll(true, 0)
+    h.frame()
+    expect(h.writes).toEqual([])
+    h.frame()
+    expect(h.writes).toEqual([600, 0])
+    for (const offset of [300, 0]) {
+      h.scroll(true, offset)
+      h.frame()
+    }
+    h.scroll(false)
+    for (let i = 0; i < 5; i++) h.frame()
+
+    expect(h.v['_holdOffset']).toBe(0)
+    expect(h.el.scrollTop).toBe(0)
+    expect(h.rowTop(0)).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
 test('WebKit: a correction with no wheel input is written at once', () => {
   withUserAgent(SAFARI, () => {
     const h = endAnchoredAt2000()
