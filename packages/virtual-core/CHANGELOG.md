@@ -1,5 +1,15 @@
 # @tanstack/virtual-core
 
+## 3.19.14
+
+### Patch Changes
+
+- [#1403](https://github.com/TanStack/virtual/pull/1403) [`38ca5d9`](https://github.com/TanStack/virtual/commit/38ca5d9cf968f4d9581509bd553c4aee2fdafc78) - Use the current layout when deciding whether an item resize should adjust the scroll position after layout options change.
+
+- [#1400](https://github.com/TanStack/virtual/pull/1400) [`d40d8c8`](https://github.com/TanStack/virtual/commit/d40d8c8fd584b0db9fedbdef4f1fc961e65b380d) - Fix wheel scrolling in WebKit dropping wheel events, or the reader's place, when rows are measured or prepended on the way. Scroll corrections are now held for 150ms after a wheel event and written when the wheel rests, or when the element reaches the top of the list. A write at the top of the list can still cost a wheel event or two.
+
+- [#1395](https://github.com/TanStack/virtual/pull/1395) [`4f32cb3`](https://github.com/TanStack/virtual/commit/4f32cb3168dc3beaa30c91535466d6c0d3844e31) - Pass the virtualizer to `initialOffset` when it is a function. The Lit and Svelte window virtualizers use it to read the current `horizontal` option, so a list whose axis changed while `enabled: false` starts from the correct window scroll position when it is enabled again. The Marko tags accept the same callback type.
+
 ## 3.19.13
 
 ### Patch Changes
