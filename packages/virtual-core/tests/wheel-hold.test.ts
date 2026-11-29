@@ -180,6 +180,55 @@ test('WebKit: a negative hold is written when the layout reaches the top', () =>
   })
 })
 
+test('WebKit: with a scroll margin a negative hold is written when the layout reaches the list', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    h.v.setOptions({ ...h.v.options, scrollMargin: 300 })
+    h.v._willUpdate()
+    h.writes.length = 0
+    h.el._dispatch('wheel')
+    h.v.resizeItem(0, 20)
+    expect(h.writes).toEqual([])
+    // The layout is at 300, where the list starts.
+    h.scroll(true, 330)
+    h.frame()
+    h.frame()
+    expect(h.writes).toEqual([300])
+  })
+})
+
+for (const behavior of ['auto', 'smooth'] as const) {
+  test(`WebKit: scrollToIndex (${behavior}) under a wheel hold reaches a target above the hold`, () => {
+    withUserAgent(SAFARI, () => {
+      const h = endAnchoredAt2000()
+      h.v.setOptions({
+        ...h.v.options,
+        scrollToFn: (offset, { adjustments = 0 }) => {
+          h.writes.push(offset + adjustments)
+          // The element clamps a write to its range.
+          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+        },
+      })
+      h.el._dispatch('wheel')
+      h.scroll(true, 500)
+      prepend(h)
+      expect(h.v['_holdOffset']).toBe(600)
+
+      // Row 0 is 600px above what the element can reach while it is held.
+      h.v.scrollToIndex(0, { align: 'start', behavior })
+      h.scroll(true)
+      for (let i = 0; i < 10; i++) h.frame()
+      h.scroll(false)
+      for (let i = 0; i < 10; i++) h.frame()
+
+      expect(h.v['_holdOffset']).toBe(0)
+      expect(h.el.scrollTop).toBe(0)
+      expect(h.rowTop(0)).toBe(0)
+      expect(h.v.scrollState).toBeNull()
+    })
+  })
+}
+
 test('WebKit: a correction with no wheel input is written at once', () => {
   withUserAgent(SAFARI, () => {
     const h = endAnchoredAt2000()

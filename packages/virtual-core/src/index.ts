@@ -1496,7 +1496,7 @@ export class Virtualizer<
 
   // A hold shifts the rows and leaves the element where it is, so the
   // element reaches its top while the layout has `_holdOffset` further to
-  // go (or, for a negative hold, the layout reaches its top first). Wheel
+  // go (or, for a negative hold, the layout reaches the top first). Wheel
   // input that never pauses would park the reader there, so there the wheel
   // hold ends early and the hold is written, two frames later (a prepend's
   // anchor written at once can be undone, #1398). The next wheel event
@@ -1516,7 +1516,8 @@ export class Virtualizer<
     // 1px for a fractional scrollTop.
     return (
       offset !== null &&
-      (offset < this.options.scrollMargin + 1 || offset + this._holdOffset < 1)
+      Math.min(offset, offset + this._holdOffset) <
+        this.options.scrollMargin + 1
     )
   }
   private _flushHoldAtTop = () => {
@@ -2685,6 +2686,18 @@ export class Virtualizer<
     behavior: ScrollBehavior,
     kind: 'absolute' | 'relative',
   ) {
+    // The command takes over from the wheel: end the wheel hold and write
+    // what it held first. The command is written `_holdOffset` short of its
+    // target, so under a hold larger than the target the element clamps at
+    // 0, the command never sees its target and the flush after it writes
+    // the old position. The command this one replaces must not keep the
+    // hold back (`_flushHoldIfReady` waits for a smooth one).
+    if (this._wheelTimer !== null && this.targetWindow) {
+      this.targetWindow.clearTimeout(this._wheelTimer)
+      this._wheelTimer = null
+      this.scrollState = null
+      this._flushHoldIfReady(true)
+    }
     // A new explicit command supersedes layout-driven work queued before it.
     // Clear both before any iOS deferral so a later commit/retry cannot
     // overwrite the user's newer scroll intent.
