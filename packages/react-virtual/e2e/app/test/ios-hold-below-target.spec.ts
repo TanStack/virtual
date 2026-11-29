@@ -9,8 +9,8 @@ test.use({
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
 })
 
-// #1405: a tap opens the touch tail, a row above the viewport grows inside
-// it (held), and the app jumps to the top. The target is less than the
+// #1405: a row above the viewport grows during a tap (held), and the app
+// jumps to the top from the tap's touchend. The target is less than the
 // hold, so written the hold short it would clamp at 0 and the list would end
 // the hold below the top.
 for (const behavior of ['auto', 'smooth'] as const) {
@@ -25,16 +25,20 @@ for (const behavior of ['auto', 'smooth'] as const) {
       .poll(() => page.evaluate(() => (window as any).__t.el?.scrollTop))
       .toBe(1000)
 
-    // All inside the page: the tail closes 150ms after the touchend.
+    // The row grows under a finger, which holds the correction for as long
+    // as it is down, so no timing matters until the lift. The tap's tail
+    // then lasts 150ms: the jump comes in the same task as the touchend.
     const result = await page.evaluate(async (b) => {
       const t = (window as any).__t
       const touch = (type: string) =>
         t.el.dispatchEvent(new TouchEvent(type, { bubbles: true }))
       touch('touchstart')
-      touch('touchend')
       t.setH(17, 90, true)
-      for (let i = 0; i < 5 && t.v._holdOffset === 0; i++) await t.frames(1)
+      for (let i = 0; i < 120 && t.v._holdOffset === 0; i++) {
+        await t.frames(1)
+      }
       const hold = t.v._holdOffset
+      touch('touchend')
       t.v.scrollToIndex(0, { align: 'start', behavior: b })
       for (let i = 0; i < 60 && t.el.scrollTop !== 0; i++) await t.frames(1)
       await t.wait(300)
