@@ -1,5 +1,12 @@
 # @tanstack/virtual-benchmarks
 
+## 0.0.34
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tanstack/react-virtual@3.14.31
+
 ## 0.0.33
 
 ### Patch Changes

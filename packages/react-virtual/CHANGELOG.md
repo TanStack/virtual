@@ -1,5 +1,12 @@
 # @tanstack/react-virtual
 
+## 3.14.31
+
+### Patch Changes
+
+- Updated dependencies [[`09ee96c`](https://github.com/TanStack/virtual/commit/09ee96c33f19b146f19bdc5cd4e5b9414dbebca1)]:
+  - @tanstack/virtual-core@3.19.16
+
 ## 3.14.30
 
 ### Patch Changes
