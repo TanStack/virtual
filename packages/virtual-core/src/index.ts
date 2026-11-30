@@ -2151,7 +2151,7 @@ export class Virtualizer<
       this.dropDisconnected()
       // A framework clears the ref before it detaches the element, so the row
       // that is unmounting is still connected here. A render in a microtask of
-      // a ResizeObserver delivery (Vue, Lit, Svelte) detaches it before the
+      // a ResizeObserver delivery (Vue does this) detaches it before the
       // browser gathers the next observations, and a detached row that is
       // still observed at that point makes the browser report a loop error.
       // Check again once the render is done.

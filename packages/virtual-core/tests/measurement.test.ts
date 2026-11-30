@@ -1005,9 +1005,9 @@ test.each(['removed', 'replaced', 'disconnected'] as const)(
 // observations, so `flushMicrotasks` stands for that moment.
 const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve))
 
-// A framework that renders in a microtask after `onChange` (Vue, Lit, Svelte)
-// and unmounts a row the way React and Vue do: the ref gets null first, the
-// element leaves the document after.
+// A framework that renders in a microtask after `onChange`, as Vue does, and
+// unmounts a row as React and Vue do: the ref gets null first, the element
+// leaves the document after.
 function setupMicrotaskRender() {
   const observers: Array<{
     callback: ResizeObserverCallback
