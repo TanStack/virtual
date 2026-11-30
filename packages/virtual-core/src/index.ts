@@ -679,6 +679,8 @@ export class Virtualizer<
   // Set while a ResizeObserver callback measures its entries; `resizeItem`
   // records the pending notify here instead of firing it per entry.
   private _resizeBatch: { sync: boolean; notify?: boolean } | null = null
+  // Set while a microtask waits to run `dropDisconnected` again.
+  private _dropQueued = false
   private now = () => this.targetWindow?.performance?.now?.() ?? Date.now()
   private observer = (() => {
     let _ro: ResizeObserver | null = null
@@ -2135,14 +2137,31 @@ export class Virtualizer<
     return true
   }
 
+  private dropDisconnected = () => {
+    this.elementsCache.forEach((cached, key) => {
+      if (!cached.isConnected) {
+        this.observer.unobserve(cached)
+        this.elementsCache.delete(key)
+      }
+    })
+  }
+
   measureElement = (node: TItemElement | null) => {
     if (!node) {
-      this.elementsCache.forEach((cached, key) => {
-        if (!cached.isConnected) {
-          this.observer.unobserve(cached)
-          this.elementsCache.delete(key)
-        }
-      })
+      this.dropDisconnected()
+      // A framework clears the ref before it detaches the element, so the row
+      // that is unmounting is still connected here. A render in a microtask of
+      // a ResizeObserver delivery (Vue, Lit, Svelte) detaches it before the
+      // browser gathers the next observations, and a detached row that is
+      // still observed at that point makes the browser report a loop error.
+      // Check again once the render is done.
+      if (!this._dropQueued) {
+        this._dropQueued = true
+        queueMicrotask(() => {
+          this._dropQueued = false
+          this.dropDisconnected()
+        })
+      }
       return
     }
 

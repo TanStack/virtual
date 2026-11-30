@@ -999,6 +999,148 @@ test.each(['removed', 'replaced', 'disconnected'] as const)(
   },
 )
 
+// ─── Rows that a render detaches in a microtask of a delivery ────────────────
+
+// The microtasks of a delivery all run before the browser gathers the next
+// observations, so `flushMicrotasks` stands for that moment.
+const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve))
+
+// A framework that renders in a microtask after `onChange` (Vue, Lit, Svelte)
+// and unmounts a row the way React and Vue do: the ref gets null first, the
+// element leaves the document after.
+function setupMicrotaskRender() {
+  const observers: Array<{
+    callback: ResizeObserverCallback
+    targets: Set<any>
+  }> = []
+  const mockWindow = {
+    requestAnimationFrame: vi.fn(),
+    cancelAnimationFrame: vi.fn(),
+    performance: { now: () => Date.now() },
+    ResizeObserver: vi.fn(function (callback: ResizeObserverCallback) {
+      const targets = new Set<any>()
+      observers.push({ callback, targets })
+      return {
+        observe: (target: any) => targets.add(target),
+        unobserve: (target: any) => targets.delete(target),
+        disconnect: () => targets.clear(),
+      }
+    }),
+  }
+  const el = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollWidth: 400,
+    scrollHeight: 5000,
+    clientWidth: 400,
+    clientHeight: 500,
+    isConnected: true,
+    ownerDocument: { defaultView: mockWindow },
+  }
+  const nodes = new Map<number, any>()
+  const node = (i: number) => {
+    if (!nodes.has(i)) {
+      nodes.set(i, {
+        getAttribute: (name: string) =>
+          name === 'data-index' ? String(i) : null,
+        isConnected: true,
+      })
+    }
+    return nodes.get(i)
+  }
+  const mounted = new Set<number>()
+  const render = () => {
+    const wanted = virtualizer.getVirtualItems().map((item) => item.index)
+    for (const index of [...mounted]) {
+      if (wanted.includes(index)) continue
+      virtualizer.measureElement(null)
+      node(index).isConnected = false
+      mounted.delete(index)
+    }
+    for (const index of wanted) {
+      if (mounted.has(index)) continue
+      mounted.add(index)
+      virtualizer.measureElement(node(index))
+    }
+  }
+  const virtualizer = new Virtualizer({
+    count: 100,
+    estimateSize: () => 50,
+    overscan: 0,
+    getScrollElement: () => el as unknown as HTMLDivElement,
+    scrollToFn: vi.fn(),
+    measureElement: () => 50,
+    observeElementRect,
+    observeElementOffset: (_instance, cb) => {
+      cb(0, false)
+      return () => {}
+    },
+    onChange: () => queueMicrotask(render),
+  })
+  virtualizer._willUpdate()
+  render()
+
+  const observed = () => observers.flatMap(({ targets }) => [...targets])
+  const detachedObserved = () =>
+    observed().filter((target) => !target.isConnected)
+  return {
+    virtualizer,
+    el,
+    node,
+    mounted,
+    observers,
+    observed,
+    detachedObserved,
+  }
+}
+
+test('stops observing rows that a microtask render detaches in a scroll element delivery', async () => {
+  const { el, node, mounted, observers, observed, detachedObserved } =
+    setupMicrotaskRender()
+  expect([...mounted]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+
+  el.clientHeight = 200
+  observers.find(({ targets }) => targets.has(el))!.callback([], {} as any)
+  await flushMicrotasks()
+
+  expect([...mounted]).toEqual([0, 1, 2, 3])
+  expect(detachedObserved()).toEqual([])
+  expect(observed()).toContain(node(3))
+})
+
+test('stops observing rows that a microtask render detaches in a row delivery', async () => {
+  const { virtualizer, unobserve, node, sizes, deliver } = setupResizeBatch(
+    (instance, sync) => {
+      if (!sync) return
+      queueMicrotask(() => {
+        instance.measureElement(null)
+        node(5).isConnected = false
+      })
+    },
+  )
+  sizes.set(3, 200)
+  deliver([3])
+  await flushMicrotasks()
+
+  expect(unobserve).toHaveBeenCalledWith(node(5))
+  expect(virtualizer.elementsCache.has(5)).toBe(false)
+})
+
+test('queues one microtask for any number of null refs', async () => {
+  const { virtualizer } = setupMicrotaskRender()
+  await flushMicrotasks()
+  const queue = vi.spyOn(globalThis, 'queueMicrotask')
+  try {
+    for (let i = 0; i < 5; i++) virtualizer.measureElement(null)
+    expect(queue).toHaveBeenCalledTimes(1)
+    await flushMicrotasks()
+    virtualizer.measureElement(null)
+    expect(queue).toHaveBeenCalledTimes(2)
+  } finally {
+    queue.mockRestore()
+  }
+})
+
 // ─── useAnimationFrameWithResizeObserver: frames of the scroll element's window
 
 // A window other than the global one, as for a list rendered into a
