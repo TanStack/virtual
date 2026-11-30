@@ -1,5 +1,13 @@
 # @tanstack/virtual-core
 
+## 3.19.15
+
+### Patch Changes
+
+- [#1409](https://github.com/TanStack/virtual/pull/1409) [`f78d04a`](https://github.com/TanStack/virtual/commit/f78d04a7af537c4b14de79d11ca4750e0ed01266) - Fix a scroll command stopping short of a target near the top while a scroll correction is held (iOS touch, or a bounce). For example, `scrollToIndex(0)` right after a tap that grew a row above the viewport ended the size of that growth below the top. The held correction is now written first, then the command.
+
+- [#1412](https://github.com/TanStack/virtual/pull/1412) [`5a6a279`](https://github.com/TanStack/virtual/commit/5a6a279dfd1856a4a33794d75504f52a60cb828f) - Fix the ResizeObserver loop error when a list shrinks in a framework that renders in a microtask, such as Vue: a row that the framework detaches right after it clears the row's ref is now unobserved before the browser delivers again.
+
 ## 3.19.14
 
 ### Patch Changes
