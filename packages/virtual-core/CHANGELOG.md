@@ -1,5 +1,11 @@
 # @tanstack/virtual-core
 
+## 3.19.16
+
+### Patch Changes
+
+- [#1413](https://github.com/TanStack/virtual/pull/1413) [`09ee96c`](https://github.com/TanStack/virtual/commit/09ee96c33f19b146f19bdc5cd4e5b9414dbebca1) - Fix the ResizeObserver loop error when the scroll element shrinks in a framework that removes rows without clearing their refs, such as Solid: rows that a render detaches inside the scroll element's ResizeObserver delivery are now unobserved before the browser delivers again.
+
 ## 3.19.15
 
 ### Patch Changes

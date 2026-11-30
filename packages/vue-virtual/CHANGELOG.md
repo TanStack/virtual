@@ -1,5 +1,12 @@
 # @tanstack/vue-virtual
 
+## 3.13.57
+
+### Patch Changes
+
+- Updated dependencies [[`09ee96c`](https://github.com/TanStack/virtual/commit/09ee96c33f19b146f19bdc5cd4e5b9414dbebca1)]:
+  - @tanstack/virtual-core@3.19.16
+
 ## 3.13.56
 
 ### Patch Changes
