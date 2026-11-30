@@ -1155,12 +1155,19 @@ export class Virtualizer<
         this.observer.observe(cached)
       })
 
+      let observing = false
       this.unsubs.push(
         this.options.observeElementRect(this, (rect) => {
           this.scrollRect = rect
           this.maybeNotify()
+          // A render inside a delivery can detach rows without a ref-null
+          // callback (Solid never makes one). Drop them as the row observer
+          // does. The first call is the initial read, not a delivery, and
+          // rows that are not attached yet stay observed through it.
+          if (observing) this.measureElement(null)
         }),
       )
+      observing = true
 
       this.unsubs.push(
         this.options.observeElementOffset(this, (offset, isScrolling) => {
