@@ -1513,3 +1513,69 @@ test('indexAttribute defaults to data-index and warns when the attribute is miss
   )
   warn.mockRestore()
 })
+
+test.each([
+  { attribute: '3', observed: true },
+  { attribute: null, observed: false },
+])(
+  'reads the index of a row that is not attached yet after its ref: %o',
+  async ({ attribute, observed }) => {
+    const observe = vi.fn()
+    const mockWindow = {
+      requestAnimationFrame: vi.fn(),
+      cancelAnimationFrame: vi.fn(),
+      performance: { now: () => Date.now() },
+      ResizeObserver: vi.fn(function () {
+        return { observe, unobserve: vi.fn(), disconnect: vi.fn() }
+      }),
+    }
+    const el = {
+      scrollTop: 0,
+      scrollLeft: 0,
+      scrollHeight: 5000,
+      clientHeight: 400,
+      ownerDocument: { defaultView: mockWindow },
+    } as unknown as HTMLDivElement
+    const virtualizer = new Virtualizer({
+      count: 10,
+      estimateSize: () => 50,
+      getScrollElement: () => el,
+      scrollToFn: vi.fn(),
+      observeElementRect: (_instance, cb) => {
+        cb({ width: 400, height: 400 })
+        return () => {}
+      },
+      observeElementOffset: (_instance, cb) => {
+        cb(0, false)
+        return () => {}
+      },
+    })
+    virtualizer._willUpdate()
+
+    const attributes: Record<string, string> = {}
+    const row = {
+      getAttribute: (name: string) => attributes[name] ?? null,
+      isConnected: false,
+    } as unknown as HTMLElement
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      // Solid calls the ref before its render effects set `data-index`.
+      virtualizer.measureElement(row)
+      if (attribute !== null) attributes['data-index'] = attribute
+      expect(warn).not.toHaveBeenCalled()
+      await flushMicrotasks()
+
+      if (observed) {
+        expect(warn).not.toHaveBeenCalled()
+        expect(virtualizer.elementsCache.get(3)).toBe(row)
+        expect(observe).toHaveBeenCalledWith(row, { box: 'border-box' })
+      } else {
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(virtualizer.elementsCache.size).toBe(0)
+        expect(observe).not.toHaveBeenCalled()
+      }
+    } finally {
+      warn.mockRestore()
+    }
+  },
+)
