@@ -484,6 +484,28 @@ function isAppendWithTrim(
   return true
 }
 
+function findListedAnchor(
+  index: number,
+  prevCount: number,
+  getPreviousKey: (index: number) => Key,
+  nextCount: number,
+  getNextKey: (index: number) => Key,
+): number | null {
+  const anchorKey = getPreviousKey(index)
+  for (let i = 0; i < nextCount; i++) {
+    if (getNextKey(i) === anchorKey) return index
+  }
+  const listed = new Set<Key>()
+  for (let i = 0; i < nextCount; i++) listed.add(getNextKey(i))
+  for (let i = index + 1; i < prevCount; i++) {
+    if (listed.has(getPreviousKey(i))) return i
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    if (listed.has(getPreviousKey(i))) return i
+  }
+  return null
+}
+
 export class Virtualizer<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
@@ -888,8 +910,22 @@ export class Virtualizer<
               measurements[0])
             : null
 
-        if (item) {
-          anchor = [item.key, this.getScrollOffset() - item.start]
+        const anchorItem = item
+          ? findListedAnchor(
+              item.index,
+              prevCount,
+              getPreviousKey,
+              nextCount,
+              merged.getItemKey,
+            )
+          : null
+
+        if (anchorItem !== null) {
+          const anchorStart = notUndefined(measurements[anchorItem]).start
+          anchor = [
+            getPreviousKey(anchorItem),
+            this.getScrollOffset() - anchorStart,
+          ]
         }
 
         const behavior =
