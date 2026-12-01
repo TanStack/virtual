@@ -595,6 +595,197 @@ test('RO callback should not delete cache entry if node was replaced by React', 
   expect(virtualizer.elementsCache.get(3)).toBe(nodeB)
 })
 
+// A ResizeObserver mock that follows the spec where these tests need it:
+// observing a new element queues one initial entry, observing an element that
+// is already observed does nothing, and unobserving drops any queued entry.
+function createMovedNodeHarness(
+  options: { getItemKey?: (index: number) => number | string } = {},
+) {
+  const observed = new Set<HTMLElement>()
+  const queued = new Set<HTMLElement>()
+  let roCallback: ResizeObserverCallback | null = null
+  const MockResizeObserver = vi.fn(function (cb: ResizeObserverCallback) {
+    roCallback = cb
+    return {
+      observe: (el: HTMLElement) => {
+        if (!observed.has(el)) {
+          observed.add(el)
+          queued.add(el)
+        }
+      },
+      unobserve: (el: HTMLElement) => {
+        observed.delete(el)
+        queued.delete(el)
+      },
+      disconnect: () => {
+        observed.clear()
+        queued.clear()
+      },
+    }
+  })
+
+  const mockWindow = {
+    requestAnimationFrame: vi.fn(),
+    cancelAnimationFrame: vi.fn(),
+    performance: { now: () => Date.now() },
+    ResizeObserver: MockResizeObserver,
+  }
+
+  const mockScrollElement = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollWidth: 1000,
+    scrollHeight: 5000,
+    offsetWidth: 400,
+    offsetHeight: 600,
+    ownerDocument: { defaultView: mockWindow },
+  } as unknown as HTMLDivElement
+
+  const virtualizer = new Virtualizer<HTMLDivElement, HTMLElement>({
+    count: 10,
+    // Differs from every node height below, so each first measurement is stored.
+    estimateSize: () => 50,
+    getScrollElement: () => mockScrollElement,
+    scrollToFn: vi.fn(),
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 600 })
+      return () => {}
+    },
+    observeElementOffset: (_inst, cb) => {
+      cb(0, false)
+      return () => {}
+    },
+    ...options,
+  })
+
+  virtualizer._willUpdate()
+
+  const createNode = (index: number, height: number) => {
+    const node = {
+      index,
+      offsetHeight: height,
+      isConnected: true,
+      getAttribute: () => String(node.index),
+    }
+    return node as unknown as HTMLElement & { index: number }
+  }
+
+  // Deliver the queued entries the way the browser would on the next frame.
+  const flushResizeObserver = () => {
+    const entries = [...queued].map(
+      (target) =>
+        ({
+          target,
+          borderBoxSize: [{ blockSize: target.offsetHeight, inlineSize: 400 }],
+        }) as unknown as ResizeObserverEntry,
+    )
+    queued.clear()
+    if (entries.length) {
+      roCallback!(entries, {} as ResizeObserver)
+    }
+  }
+
+  // Change a node's height; only an observed node gets an entry for it.
+  const resizeNode = (node: HTMLElement, height: number) => {
+    ;(node as any).offsetHeight = height
+    if (observed.has(node)) {
+      queued.add(node)
+    }
+  }
+
+  return { virtualizer, observed, createNode, resizeNode, flushResizeObserver }
+}
+
+test('measureElement keeps observing nodes that trade indexes (index keys)', () => {
+  // Rows are keyed by item in the framework and by index in the virtualizer.
+  // After a reorder the same two DOM nodes come back with each other's index.
+  const { virtualizer, observed, createNode, flushResizeObserver } =
+    createMovedNodeHarness()
+
+  const nodeA = createNode(1, 40)
+  const nodeB = createNode(2, 100)
+  virtualizer.measureElement(nodeA)
+  virtualizer.measureElement(nodeB)
+  flushResizeObserver()
+  expect(virtualizer.itemSizeCache.get(1)).toBe(40)
+  expect(virtualizer.itemSizeCache.get(2)).toBe(100)
+
+  nodeB.index = 1
+  nodeA.index = 2
+  virtualizer.measureElement(nodeB)
+  virtualizer.measureElement(nodeA)
+  flushResizeObserver()
+
+  expect(virtualizer.elementsCache.get(1)).toBe(nodeB)
+  expect(virtualizer.elementsCache.get(2)).toBe(nodeA)
+  expect(observed.has(nodeA)).toBe(true)
+  expect(observed.has(nodeB)).toBe(true)
+  expect(virtualizer.itemSizeCache.get(1)).toBe(100)
+  expect(virtualizer.itemSizeCache.get(2)).toBe(40)
+})
+
+test('measureElement keeps observing nodes whose keys trade places (item keys)', () => {
+  // Rows are keyed by index in the framework and by item in the virtualizer.
+  // After a reorder each DOM node keeps its index but stands for the other key.
+  let order = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']
+  const { virtualizer, observed, createNode, resizeNode, flushResizeObserver } =
+    createMovedNodeHarness({ getItemKey: (index) => order[index]! })
+
+  const node0 = createNode(0, 40)
+  const node1 = createNode(1, 100)
+  virtualizer.measureElement(node0)
+  virtualizer.measureElement(node1)
+  flushResizeObserver()
+  expect(virtualizer.itemSizeCache.get('a')).toBe(40)
+  expect(virtualizer.itemSizeCache.get('b')).toBe(100)
+
+  order = ['b', 'a', ...order.slice(2)]
+  virtualizer.setOptions({ ...virtualizer.options })
+  virtualizer.measureElement(node0)
+  virtualizer.measureElement(node1)
+  flushResizeObserver()
+
+  expect(virtualizer.elementsCache.get('b')).toBe(node0)
+  expect(virtualizer.elementsCache.get('a')).toBe(node1)
+  expect(observed.has(node0)).toBe(true)
+  expect(observed.has(node1)).toBe(true)
+
+  // node0 now renders item b and grows; the resize must still reach the cache.
+  resizeNode(node0, 220)
+  flushResizeObserver()
+  expect(virtualizer.itemSizeCache.get('b')).toBe(220)
+})
+
+test('measureElement drops the old key of a node that moved to a new index', () => {
+  // The row above was removed: the surviving node moves up one index and a
+  // new node later mounts at the index it left.
+  const { virtualizer, observed, createNode, flushResizeObserver } =
+    createMovedNodeHarness()
+
+  const nodeA = createNode(1, 40)
+  const nodeB = createNode(2, 100)
+  virtualizer.measureElement(nodeA)
+  virtualizer.measureElement(nodeB)
+  flushResizeObserver()
+  ;(nodeA as any).isConnected = false
+  virtualizer.measureElement(null)
+  nodeB.index = 1
+  virtualizer.measureElement(nodeB)
+
+  const nodeC = createNode(2, 70)
+  virtualizer.measureElement(nodeC)
+  flushResizeObserver()
+
+  expect(observed.has(nodeA)).toBe(false)
+  expect(observed.has(nodeB)).toBe(true)
+  expect(observed.has(nodeC)).toBe(true)
+  expect(virtualizer.elementsCache.get(1)).toBe(nodeB)
+  expect(virtualizer.elementsCache.get(2)).toBe(nodeC)
+  expect(virtualizer.itemSizeCache.get(1)).toBe(100)
+  expect(virtualizer.itemSizeCache.get(2)).toBe(70)
+})
+
+
 test('ignores connected stale ref and ResizeObserver measurements after count shrinks', () => {
   let roCallback: ResizeObserverCallback | null = null
   const MockResizeObserver = vi.fn(function (cb: ResizeObserverCallback) {
