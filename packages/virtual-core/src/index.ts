@@ -2218,7 +2218,11 @@ export class Virtualizer<
     // Options can change before the next render rebuilds the measurements.
     // Use the current item position and estimate when deciding whether this
     // resize needs a scroll correction.
-    if (this.getMeasurementOptions() !== this.builtMeasurementOptions) {
+    if (
+      this.getMeasurementOptions() !== this.builtMeasurementOptions ||
+      this.itemSizeCacheVersion !==
+        this.builtItemSizeCacheVersion + this.pendingResizes.length
+    ) {
       this.getMeasurements()
     }
 
