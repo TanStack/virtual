@@ -737,6 +737,51 @@ test('takeSnapshot: restores measured-mode lanes even after earlier items resize
   expect(after).toEqual(before)
 })
 
+test('takeSnapshot: falls back to measured lane ends once cached lanes diverge after append', () => {
+  const make = (extra: Partial<VirtualizerOptions<any, any>> = {}) =>
+    new Virtualizer({
+      count: 2,
+      lanes: 2,
+      estimateSize: () => 50,
+      getScrollElement: () => null,
+      scrollToFn: vi.fn(),
+      observeElementRect: vi.fn(),
+      observeElementOffset: vi.fn(),
+      ...extra,
+    })
+
+  // Page 1: resize item 0 before appending page 2
+  const a = make()
+  a['getMeasurements']()
+  a.resizeItem(0, 200)
+
+  // Page 2: appended items are placed by actual lane ends (lane 1),
+  // diverging from the initial estimate-only layout.
+  a.setOptions({ ...a.options, count: 4 })
+  a['getMeasurements']()
+  a.resizeItem(2, 80)
+  const beforePage2 = a['getMeasurements']()
+  expect(beforePage2.map((item) => item.lane)).toEqual([0, 1, 1, 1])
+
+  const restoredPage2 = make({
+    count: 4,
+    initialMeasurementsCache: a.takeSnapshot(),
+  })
+  expect(restoredPage2['getMeasurements']()).toEqual(beforePage2)
+
+  // Page 3: measure item 3, then append two more unmeasured items
+  a.resizeItem(3, 80)
+  a.setOptions({ ...a.options, count: 6 })
+  const beforePage3 = a['getMeasurements']()
+  expect(beforePage3.map((item) => item.lane)).toEqual([0, 1, 1, 1, 0, 1])
+
+  const restoredPage3 = make({
+    count: 6,
+    initialMeasurementsCache: a.takeSnapshot(),
+  })
+  expect(restoredPage3['getMeasurements']()).toEqual(beforePage3)
+})
+
 test('initialMeasurementsCache: ignores out-of-range lanes, shifted keys, and out-of-bounds indices', () => {
   const items = ['b', 'c', 'd']
   const v = new Virtualizer({

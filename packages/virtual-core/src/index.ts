@@ -1944,10 +1944,31 @@ export class Virtualizer<
       // items or items measured at their estimate) had their lanes chosen on
       // the original instance from estimated sizes. Track estimated lane ends
       // alongside real lane ends so uncached items pick the same lane while
-      // still positioning at actual measured starts.
-      const estimateLaneEnds =
+      // still positioning at actual measured starts. If a cached item's lane
+      // diverges from the estimate-based pick (e.g. items appended after
+      // earlier resizes were placed using actual measured lane ends), stop
+      // using estimated ends and fall back to actual `laneEnds` for subsequent
+      // uncached items. This is best-effort: the snapshot does not record when
+      // items were appended, so uncached items before the first divergent
+      // cached item still use estimated ends.
+      let estimateLaneEnds =
         restoringEstimateLanes && min === 0 ? new Float64Array(lanes) : null
       let filledLanes = 0
+
+      const pickShortestLane = (ends: Float64Array) => {
+        let bestLane = 0
+        let bestEnd = ends[0]!
+        let bestIdx = laneLastIndex[0]!
+        for (let l = 1; l < lanes; l++) {
+          const e = ends[l]!
+          if (e < bestEnd || (e === bestEnd && laneLastIndex[l]! < bestIdx)) {
+            bestLane = l
+            bestEnd = e
+            bestIdx = laneLastIndex[l]!
+          }
+        }
+        return bestLane
+      }
 
       // Initialize from existing measurements (before min)
       for (let m = 0; m < min; m++) {
@@ -1971,6 +1992,15 @@ export class Virtualizer<
           laneAssignmentMode === 'estimate' || itemSizeCache.has(key)
 
         if (cachedLane !== undefined && this.options.lanes > 1) {
+          if (estimateLaneEnds) {
+            const expectedLane =
+              filledLanes === lanes
+                ? pickShortestLane(estimateLaneEnds)
+                : i % this.options.lanes
+            if (cachedLane !== expectedLane) {
+              estimateLaneEnds = null
+            }
+          }
           // Use cached lane - O(1) lookup for previous item in same lane
           lane = cachedLane
           const prevIndex = laneLastIndex[lane]
@@ -1984,19 +2014,7 @@ export class Virtualizer<
           // Read the running per-lane ends (O(lanes) argmin) instead of the
           // old backward scan. Tie-break on the lane's last-item index to
           // preserve the previous sort-by-(end, index) placement exactly.
-          const placementEnds = estimateLaneEnds ?? laneEnds
-          let bestLane = 0
-          let bestEnd = placementEnds[0]!
-          let bestIdx = laneLastIndex[0]!
-          for (let l = 1; l < lanes; l++) {
-            const e = placementEnds[l]!
-            if (e < bestEnd || (e === bestEnd && laneLastIndex[l]! < bestIdx)) {
-              bestLane = l
-              bestEnd = e
-              bestIdx = laneLastIndex[l]!
-            }
-          }
-          lane = bestLane
+          lane = pickShortestLane(estimateLaneEnds ?? laneEnds)
           start = laneEnds[lane]! + gap
 
           if (shouldCacheLane) {
