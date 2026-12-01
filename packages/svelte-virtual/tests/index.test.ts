@@ -151,6 +151,28 @@ describe.each([
   })
 })
 
+test('createVirtualizer skips the deferred update after unsubscribing', async () => {
+  let scrollElement: Element | null = null
+  const observeElementRect = vi.fn()
+  const observeElementOffset = vi.fn()
+  const store = createVirtualizer<Element, Element>({
+    count: 100,
+    estimateSize: () => 40,
+    getScrollElement: () => scrollElement,
+    observeElementRect,
+    observeElementOffset,
+    scrollToFn: () => {},
+  })
+  const unsubscribe = store.subscribe(() => {})
+
+  scrollElement = {} as Element
+  unsubscribe()
+  await tick()
+
+  expect(observeElementRect).not.toHaveBeenCalled()
+  expect(observeElementOffset).not.toHaveBeenCalled()
+})
+
 test('createVirtualizer reads a scroll element bound after subscribing', async () => {
   let scrollElement: Element | null = null
   const subscriber = vi.fn()
