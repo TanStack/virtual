@@ -7,34 +7,44 @@ import {
 
 // ─── end anchoring / chat-style reverse virtualization ──────────────────────
 
+const makeMessages = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: `m-${i}` }))
+
 function createChatVirtualizer({
-  messages,
-  offset,
+  messages = makeMessages(8),
+  offset = 0,
   viewportSize = 200,
   itemSize = 50,
+  estimateSize = () => itemSize,
+  lanes,
   followOnAppend = false,
   threshold = 1,
   paddingEnd = 0,
   scrollMargin = 0,
+  trailing = 0,
+  gap = 0,
 }: {
-  messages: Array<{ id: string }>
-  offset: number
+  messages?: Array<{ id: string }>
+  offset?: number
   viewportSize?: number
   itemSize?: number
+  estimateSize?: (index: number) => number
+  lanes?: number
   followOnAppend?: boolean | 'auto' | 'smooth' | 'instant'
   threshold?: number
   paddingEnd?: number
   scrollMargin?: number
+  trailing?: number
+  gap?: number
 }) {
   let currentMessages = messages
+  let currentEstimateSize = estimateSize
   const scrollToFn = vi.fn()
   let offsetCb: ((offset: number, isScrolling: boolean) => void) | null = null
   const scrollElement = {
     scrollTop: offset,
     scrollLeft: 0,
-    // The sizer is `getTotalSize()`, which includes paddingEnd. Anything
-    // above the list inside the same scroller adds `scrollMargin` on top.
-    scrollHeight: scrollMargin + messages.length * itemSize + paddingEnd,
+    scrollHeight: 0,
     scrollWidth: 1000,
     clientHeight: viewportSize,
     clientWidth: 400,
@@ -62,7 +72,7 @@ function createChatVirtualizer({
 
     return {
       count: messagesSnapshot.length,
-      estimateSize: () => itemSize,
+      estimateSize: currentEstimateSize,
       getItemKey: (index: number) => messagesSnapshot[index]!.id,
       getScrollElement: () => scrollElement,
       scrollToFn,
@@ -82,27 +92,40 @@ function createChatVirtualizer({
         return () => {}
       },
       anchorTo: 'end' as const,
+      lanes,
       followOnAppend,
       scrollEndThreshold: threshold,
       paddingEnd,
       scrollMargin,
+      gap,
     }
   }
 
   const virtualizer = new Virtualizer(makeOptions())
+  const updateSizer = () => {
+    ;(scrollElement as any).scrollHeight = Math.max(
+      viewportSize,
+      scrollMargin + virtualizer.getTotalSize() + trailing,
+    )
+  }
+  updateSizer()
   virtualizer._willUpdate()
-  virtualizer['getMeasurements']()
   scrollToFn.mockClear()
 
   return {
+    messages,
     virtualizer,
     scrollElement,
     scrollToFn,
-    setMessages(nextMessages: Array<{ id: string }>) {
+    writes: () => scrollToFn.mock.calls.map(([offset]) => offset),
+    setMessages(
+      nextMessages: Array<{ id: string }>,
+      nextEstimateSize = currentEstimateSize,
+    ) {
       currentMessages = nextMessages
+      currentEstimateSize = nextEstimateSize
       virtualizer.setOptions(makeOptions())
-      ;(scrollElement as any).scrollHeight =
-        scrollMargin + nextMessages.length * itemSize + paddingEnd
+      updateSizer()
       virtualizer._willUpdate()
     },
     // Simulate the browser's scroll event after a write (or a gesture).
@@ -169,6 +192,279 @@ test('anchorTo:end preserves a reading anchor with a stable key callback', () =>
   }
 })
 
+test('anchorTo:end preserves the reading row as estimates and keys above change', () => {
+  const {
+    messages,
+    virtualizer: v,
+    setMessages,
+    scrollToFn,
+    writes,
+  } = createChatVirtualizer({ messages: makeMessages(9), offset: 125 })
+  setMessages(messages, (i) => (i === 0 ? 80 : 50))
+  expect(writes()).toEqual([155])
+  expect(v.getVirtualItemForOffset(155)?.start).toBe(130)
+
+  v.resizeItem(1, 100)
+  expect(v.scrollOffset).toBe(205)
+  scrollToFn.mockClear()
+  setMessages([messages[0]!, { id: 'm-1b' }, ...messages.slice(2)])
+  expect(writes()).toEqual([155])
+  expect(v.scrollOffset).toBe(155)
+  expect(v.getVirtualItemForOffset(155)?.key).toBe('m-2')
+})
+
+test('anchorTo:end does not follow a reading key moved by a same-edge reorder', () => {
+  const { messages, virtualizer, setMessages, writes } = createChatVirtualizer({
+    offset: 125,
+  })
+  const reordered = [0, 1, 3, 2, 4, 5, 6, 7].map((i) => messages[i]!)
+  setMessages(reordered, (i) => (i === 0 ? 80 : 50))
+  expect([virtualizer.scrollOffset, writes()]).toEqual([125, []])
+})
+
+test.each([
+  [0, 0],
+  [30, 0],
+  [0, 10],
+])(
+  'anchorTo:end clamps an estimate rebuild (margin: %i, from bottom: %i)',
+  (scrollMargin, fromBottom) => {
+    const bottom = 200 + scrollMargin
+    const { messages, virtualizer, setMessages, writes } =
+      createChatVirtualizer({
+        offset: bottom - fromBottom,
+        scrollMargin,
+      })
+    setMessages(messages, (i) => (i === 0 ? 80 : i === 7 ? 0 : 50))
+    expect(virtualizer.scrollOffset).toBe(bottom - 20)
+    virtualizer.scrollBy(-25)
+    expect(writes()).toEqual([bottom - 20, bottom - 45])
+  },
+)
+
+test('anchorTo:end pins a visible row after a gap and a collapsed row', () => {
+  const { messages, virtualizer, setMessages, writes } = createChatVirtualizer({
+    messages: makeMessages(10),
+    offset: 115,
+    viewportSize: 100,
+    gap: 10,
+    estimateSize: (i) => (i === 2 || i === 6 ? 0 : 50),
+  })
+  const reordered = [0, 1, 6, 3, 4, 5, 2, 7, 8, 9].map((i) => messages[i]!)
+  setMessages(reordered)
+  expect([virtualizer.scrollOffset, writes()]).toEqual([115, []])
+  setMessages(reordered, (i) => (i === 2 ? 30 : i === 6 ? 0 : 50))
+  expect(writes()).toEqual([145])
+  expect(virtualizer.getVirtualItemForOffset(160)?.key).toBe('m-3')
+})
+
+test('anchorTo:end keeps the gap offset when filtering rows', () => {
+  const { messages, virtualizer, setMessages, writes } = createChatVirtualizer({
+    messages: makeMessages(12),
+    offset: 175,
+    gap: 10,
+  })
+  setMessages(messages.filter((_, i) => i % 2 === 0))
+  expect(writes()).toEqual([115])
+  expect(virtualizer.getVirtualItemForOffset(115)?.key).toBe('m-2')
+})
+
+test('anchorTo:end does not follow estimate changes in a shorter lane', () => {
+  const { messages, virtualizer, setMessages, writes } = createChatVirtualizer({
+    messages: makeMessages(10),
+    offset: 200,
+    lanes: 2,
+    estimateSize: (i) => (i === 0 ? 1000 : 50),
+  })
+  setMessages(messages, (i) => (i === 0 ? 1000 : i === 1 ? 80 : 50))
+  expect([virtualizer.scrollOffset, writes()]).toEqual([200, []])
+})
+
+test.each([
+  [200, [0, 50, 50, 50], [25, 50, 50, 50]],
+  [0, [50, 50, 50, 50], [50, 50, 50, 300]],
+] as const)(
+  'anchorTo:end ignores unreachable growth (viewport: %i)',
+  (viewportSize, before, after) => {
+    const { messages, virtualizer, setMessages, writes } =
+      createChatVirtualizer({
+        messages: makeMessages(before.length),
+        viewportSize,
+        threshold: 200,
+        estimateSize: (i) => before[i]!,
+      })
+    setMessages(messages, (i) => after[i]!)
+    expect([virtualizer.scrollOffset, writes()]).toEqual([0, []])
+  },
+)
+
+test('anchorTo:end does not adjust scroll when the axis changes', () => {
+  const {
+    virtualizer: v,
+    scrollElement,
+    writes,
+  } = createChatVirtualizer({
+    messages: makeMessages(4),
+  })
+  Object.assign(scrollElement, { clientWidth: 600, scrollWidth: 600 })
+  v.scrollRect = { width: 600, height: 200 }
+  v.setOptions({
+    ...v.options,
+    horizontal: true,
+    getItemKey: (i) => `m-${i}`,
+    estimateSize: () => 110,
+  })
+  v._willUpdate()
+  expect([v.scrollOffset, writes()]).toEqual([0, []])
+})
+
+test('anchorTo:end does not scroll a header when a row below it unfolds', () => {
+  const { messages, virtualizer, setMessages, writes } = createChatVirtualizer({
+    scrollMargin: 300,
+    estimateSize: (i) => (i === 0 ? 0 : 50),
+  })
+  setMessages(messages, (i) => (i === 0 ? 30 : 50))
+  expect([virtualizer.scrollOffset, writes()]).toEqual([0, []])
+})
+
+test.each(['scrollMargin', 'paddingStart'] as const)(
+  'anchorTo:end does not scroll on a post-mount %s change',
+  (option) => {
+    const { messages, virtualizer, writes } = createChatVirtualizer({})
+    virtualizer.setOptions({
+      ...virtualizer.options,
+      [option]: 100,
+      getItemKey: (i) => messages[i]!.id,
+    })
+    virtualizer._willUpdate()
+    expect([virtualizer.scrollOffset, writes()]).toEqual([0, []])
+  },
+)
+
+test('anchorTo:end does not follow last-row growth before an external footer', () => {
+  const { messages, virtualizer, emitScroll, setMessages, writes } =
+    createChatVirtualizer({ trailing: 300 })
+  emitScroll(200)
+  setMessages(messages, (i) => (i === 7 ? 150 : 50))
+  expect([virtualizer.scrollOffset, writes()]).toEqual([200, []])
+})
+
+test.each([
+  { trailing: 100, first: 20, last: 80, target: 300, offsets: [] },
+  { trailing: 50, first: 50, last: 150, target: 350, offsets: [350] },
+])(
+  'anchorTo:end stays pinned with a $trailing px footer',
+  ({ trailing, first, last, target, offsets }) => {
+    const { messages, virtualizer, emitScroll, setMessages, writes } =
+      createChatVirtualizer({ trailing })
+    emitScroll(200 + trailing)
+    setMessages(messages, (i) => (i === 0 ? first : i === 7 ? last : 50))
+    expect([virtualizer.scrollOffset, writes()]).toEqual([target, offsets])
+    expect(virtualizer.isAtEnd()).toBe(true)
+  },
+)
+
+test('anchorTo:end does not treat an underfilled list with a footer as pinned', () => {
+  const { messages, virtualizer, emitScroll, setMessages, writes } =
+    createChatVirtualizer({ messages: makeMessages(3), trailing: 300 })
+  emitScroll(0)
+  setMessages(messages, (i) => (i === 2 ? 150 : 50))
+  expect([virtualizer.scrollOffset, writes()]).toEqual([0, []])
+})
+
+test.each([
+  { before: 50, after: 0, first: 20, last: 80 },
+  { before: 0, after: 300, first: 50, last: 150 },
+])(
+  'anchorTo:end uses the live footer size without a scroll event ($before to $after)',
+  ({ before, after, first, last }) => {
+    const {
+      messages,
+      virtualizer: v,
+      scrollElement,
+      emitScroll,
+      writes,
+    } = createChatVirtualizer({ trailing: before })
+    emitScroll(200)
+    Object.assign(scrollElement, { scrollHeight: 400 + after })
+    v.setOptions({
+      ...v.options,
+      getItemKey: (i) => messages[i]!.id,
+      estimateSize: (i) => (i === 0 ? first : i === 7 ? last : 50),
+    })
+    Object.assign(scrollElement, { scrollHeight: v.getTotalSize() + after })
+    v._willUpdate()
+    expect([v.scrollOffset, writes()]).toEqual([200, []])
+  },
+)
+
+test('anchorTo:end follows growth past the viewport after an underfilled rebuild', () => {
+  const { messages, virtualizer, setMessages, writes } = createChatVirtualizer({
+    messages: makeMessages(3),
+  })
+  setMessages(messages, (i) => (i === 2 ? 70 : 50))
+  expect([virtualizer.scrollOffset, writes()]).toEqual([0, []])
+  setMessages(messages, (i) => (i === 2 ? 130 : 50))
+  expect([virtualizer.scrollOffset, writes()]).toEqual([30, [30]])
+})
+
+test.each([
+  { paddingEnd: 0, lastSize: 50, target: 480, offsets: [480] },
+  { paddingEnd: 300, lastSize: 20, target: 450, offsets: [] },
+])(
+  'anchorTo:end preserves position in the footer (paddingEnd: $paddingEnd)',
+  ({ paddingEnd, lastSize, target, offsets }) => {
+    const { messages, virtualizer, setMessages, writes } =
+      createChatVirtualizer({
+        offset: 450,
+        paddingEnd,
+        trailing: 300 - paddingEnd,
+      })
+    setMessages(messages, (i) => (i === 0 ? 80 : i === 7 ? lastSize : 50))
+    expect([virtualizer.scrollOffset, writes()]).toEqual([target, offsets])
+  },
+)
+
+test('anchorTo:end leaves elastic overscroll alone when row starts stay put', () => {
+  const {
+    messages,
+    virtualizer: v,
+    setMessages,
+    emitScroll,
+    writes,
+  } = createChatVirtualizer({})
+  emitScroll(-10)
+  const starts = () => v.getVirtualItems().map(({ start }) => start)
+  const before = starts()
+  setMessages(messages)
+  expect([v.scrollOffset, writes(), starts()]).toEqual([-10, [], before])
+})
+
+test('anchorTo:end holds the full anchor shift during bottom overscroll', () => {
+  const { messages, virtualizer, setMessages, emitScroll, writes } =
+    createChatVirtualizer({ offset: 200 })
+  emitScroll(240, true)
+  setMessages(messages, (i) => (i === 0 ? 80 : 50))
+  expect([virtualizer.scrollOffset, writes()]).toEqual([270, []])
+})
+
+test('anchorTo:end preserves a resize retry from before layout effects', () => {
+  const {
+    virtualizer: v,
+    scrollElement,
+    emitScroll,
+    writes,
+  } = createChatVirtualizer({ messages: makeMessages(4) })
+  v.setOptions({ ...v.options, count: 5, getItemKey: (i) => `m-${i - 1}` })
+  Object.assign(scrollElement, { scrollHeight: 250 })
+  v.resizeItem(0, 120)
+  v._willUpdate()
+  emitScroll(50)
+  Object.assign(scrollElement, { scrollHeight: 320 })
+  v._willUpdate()
+  expect(writes()).toEqual([50, 120, 120])
+})
+
 test('followOnAppend keeps an end-pinned user at the end when items append', () => {
   const messages = Array.from({ length: 5 }, (_, i) => ({ id: `m-${i}` }))
   const { setMessages, scrollToFn } = createChatVirtualizer({
@@ -183,6 +479,17 @@ test('followOnAppend keeps an end-pinned user at the end when items append', () 
   const [offset, options] = scrollToFn.mock.calls[0]!
   expect(offset).toBe(100)
   expect(options.behavior).toBe('auto')
+})
+
+test('followOnAppend still follows after a same-total estimate rebuild', () => {
+  const { messages, virtualizer, setMessages, writes } = createChatVirtualizer({
+    offset: 200,
+    followOnAppend: true,
+  })
+  setMessages(messages, (i) => (i === 0 ? 20 : i === 7 ? 80 : 50))
+  expect([virtualizer.scrollOffset, writes()]).toEqual([200, []])
+  setMessages([...messages, { id: 'm-8' }])
+  expect(writes()).toEqual([250])
 })
 
 test('followOnAppend accepts smooth behavior', () => {
@@ -579,6 +886,59 @@ function clampedGrowthSetup() {
   expect(setup.scrollToFn.mock.calls[0]![1].adjustments).toBe(70)
   return setup
 }
+
+test.each([
+  { readBack: false, first: 80, fourth: 50, target: 230 },
+  { readBack: true, first: 20, fourth: 50, target: 170 },
+  { readBack: true, first: 20, fourth: 80, target: 200 },
+])(
+  'anchorTo:end handles a pending resize retry on rebuild (target: $target)',
+  ({ readBack, first, fourth, target }) => {
+    const { virtualizer, scrollElement, emitScroll, scrollToFn, writes } =
+      clampedGrowthSetup()
+    if (readBack) emitScroll(130)
+    scrollToFn.mockClear()
+    const { getItemKey } = virtualizer.options
+    virtualizer.setOptions({
+      ...virtualizer.options,
+      getItemKey: (i) => getItemKey(i),
+      estimateSize: (i) => (i === 0 ? first : i === 3 ? fourth : 50),
+    })
+    const unchanged = first + fourth === 100
+    if (unchanged) virtualizer._willUpdate()
+    expect([virtualizer.scrollOffset, writes()]).toEqual([
+      unchanged ? 130 : target,
+      [],
+    ])
+    Object.assign(scrollElement, { scrollHeight: virtualizer.getTotalSize() })
+    virtualizer._willUpdate()
+    expect(writes()).toEqual([target])
+  },
+)
+
+test('anchorTo:end keeps an unpinned resize retry when a later row grows', () => {
+  const {
+    messages,
+    virtualizer: v,
+    scrollElement,
+    scrollToFn,
+    writes,
+  } = createChatVirtualizer({ offset: 175 })
+  v.resizeItem(2, 150)
+  expect(v.scrollOffset).toBe(275)
+  scrollToFn.mockClear()
+
+  v.setOptions({
+    ...v.options,
+    getItemKey: (i) => messages[i]!.id,
+    estimateSize: (i) => (i === 7 ? 150 : 50),
+  })
+  v._willUpdate()
+  expect([v.scrollOffset, writes()]).toEqual([275, []])
+  Object.assign(scrollElement, { scrollHeight: 600 })
+  v._willUpdate()
+  expect(writes()).toEqual([275])
+})
 
 test('#1258: clamped end-anchor write is re-issued after the read-back once the sizer grows', () => {
   const { virtualizer, scrollElement, scrollToFn, emitScroll } =

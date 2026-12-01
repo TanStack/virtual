@@ -853,17 +853,25 @@ export class Virtualizer<
     const prevOptions = this.options as
       | Required<VirtualizerOptions<TScrollElement, TItemElement>>
       | undefined
-    let anchor: [Key, number] | null = null
+    let anchor: [Key, number, number, number] | null = null
+    let callbackRebuild: {
+      prevTotalSize: number
+      prevLastEnd: number
+      scrollMargin: number
+      threshold: number
+      baseOffset: number
+    } | null = null
     let followOnAppend: ScrollBehavior | null = null
     let edgeKeysChanged = false
 
-    if (
+    const canAnchor =
       prevOptions !== undefined &&
       prevOptions.enabled &&
       merged.enabled &&
       merged.anchorTo === 'end' &&
       this.scrollElement !== null
-    ) {
+    const outerSize = canAnchor ? this.getSize() : 0
+    if (canAnchor) {
       const prevCount = prevOptions.count
       const nextCount = merged.count
       const measurements = this.getMeasurements()
@@ -879,19 +887,55 @@ export class Virtualizer<
           nextCount > 0 &&
           (merged.getItemKey(0) !== prevFirstKey ||
             merged.getItemKey(nextCount - 1) !== prevLastKey))
+      const didGetItemKeyChange =
+        outerSize > 0 &&
+        merged.lanes === 1 &&
+        prevOptions.lanes === 1 &&
+        merged.horizontal === prevOptions.horizontal &&
+        merged.paddingStart === prevOptions.paddingStart &&
+        merged.scrollMargin === prevOptions.scrollMargin &&
+        merged.getItemKey !== prevOptions.getItemKey
 
-      if (didEdgeKeysChange) {
-        edgeKeysChanged = true
-        const item =
+      if (didEdgeKeysChange || didGetItemKeyChange) {
+        edgeKeysChanged = didEdgeKeysChange
+        const scrollOffset = this.getScrollOffset()
+        const baseOffset = didEdgeKeysChange
+          ? scrollOffset
+          : (this._clampedAdjustment?.target ?? scrollOffset)
+        let item =
           prevCount > 0
-            ? (this.getVirtualItemForOffset(this.getScrollOffset()) ??
-              measurements[0])
+            ? (this.getVirtualItemForOffset(baseOffset) ?? measurements[0])
             : null
 
-        if (item) {
-          anchor = [item.key, this.getScrollOffset() - item.start]
+        if (!didEdgeKeysChange) {
+          callbackRebuild = {
+            prevTotalSize: this._getLayoutTotalSize(),
+            prevLastEnd:
+              prevCount > 0 ? measurements[prevCount - 1]!.end : -Infinity,
+            scrollMargin: prevOptions.scrollMargin,
+            threshold: prevOptions.scrollEndThreshold,
+            baseOffset,
+          }
+          // Skip zero-height rows and gaps whose rows ended above the viewport.
+          while (
+            item &&
+            (item.size === 0 || item.end <= baseOffset) &&
+            measurements[item.index + 1]
+          ) {
+            item = measurements[item.index + 1]!
+          }
         }
+        if (
+          item &&
+          (didEdgeKeysChange ||
+            (item.size > 0 && item.start < baseOffset + outerSize))
+        ) {
+          const { key, start, index } = item
+          anchor = [key, baseOffset - start, start, index]
+        }
+      }
 
+      if (didEdgeKeysChange) {
         const behavior =
           merged.followOnAppend === true
             ? 'auto'
@@ -944,19 +988,79 @@ export class Virtualizer<
     // command lands where it was written (#1307, step 5).
     let anchorDelta: number | null = null
     if (
-      anchor &&
+      (anchor || callbackRebuild) &&
       this.scrollOffset !== null &&
       !this._awaitingCommandReadBack()
     ) {
-      const [anchorKey, anchorOffset] = anchor
-      const newMeasurements = this.getMeasurements()
-      const { count, getItemKey } = this.options
-      let idx = 0
-      while (idx < count && getItemKey(idx) !== anchorKey) {
-        idx++
-      }
-      if (idx < count) {
-        const anchorItem = newMeasurements[idx]
+      if (callbackRebuild) {
+        const newTotalSize = this._getLayoutTotalSize()
+        const deltaTotal = newTotalSize - callbackRebuild.prevTotalSize
+        let rowTarget: number | null = null
+        if (anchor) {
+          const [anchorKey, anchorOffset, anchorStart, anchorIndex] = anchor
+          const { count, getItemKey } = this.options
+          if (anchorIndex < count && getItemKey(anchorIndex) === anchorKey) {
+            const anchorItem = this.getMeasurements()[anchorIndex]
+            if (anchorItem && anchorItem.start !== anchorStart) {
+              rowTarget = Math.max(0, anchorItem.start + anchorOffset)
+            }
+          }
+        }
+        // Leave the committed sizer unread on callback-only no-op renders.
+        if (deltaTotal !== 0 || rowTarget !== null) {
+          const elementMax = this._elementMaxScrollOffset()
+          const liveElementMax =
+            elementMax !== null ? elementMax + this._holdOffset : 0
+          const prevLayoutMax =
+            callbackRebuild.prevTotalSize +
+            callbackRebuild.scrollMargin -
+            outerSize
+          const prevMax = Math.max(0, prevLayoutMax, liveElementMax)
+          const isPinned =
+            Math.max(0, prevMax - callbackRebuild.baseOffset) <=
+              callbackRebuild.threshold ||
+            callbackRebuild.prevLastEnd <= callbackRebuild.baseOffset
+          const rawTarget = isPinned
+            ? deltaTotal !== 0
+              ? Math.max(0, callbackRebuild.baseOffset + deltaTotal)
+              : null
+            : rowTarget
+          if (rawTarget !== null) {
+            let targetOffset = rawTarget
+            if (!this._reportedOverscroll) {
+              const liveTrailing =
+                elementMax !== null && elementMax > 0
+                  ? Math.max(0, liveElementMax - prevLayoutMax)
+                  : 0
+              const maxOffset = Math.max(
+                0,
+                newTotalSize +
+                  this.options.scrollMargin +
+                  liveTrailing -
+                  outerSize,
+              )
+              if (targetOffset > maxOffset) targetOffset = maxOffset
+            }
+            if (targetOffset !== this.scrollOffset) {
+              anchorDelta = targetOffset - this.scrollOffset
+              this.scrollOffset = targetOffset
+              // Supersede any clamped resize retry from the prior layout.
+              this._clampedAdjustment = null
+            }
+          }
+        }
+      } else if (anchor) {
+        const [anchorKey, anchorOffset, , anchorIndex] = anchor
+        const newMeasurements = this.getMeasurements()
+        const { count, getItemKey } = this.options
+        let idx = anchorIndex
+        if (idx >= count || getItemKey(idx) !== anchorKey) {
+          idx = 0
+          while (idx < count && getItemKey(idx) !== anchorKey) {
+            idx++
+          }
+        }
+        const anchorItem = idx < count ? newMeasurements[idx] : undefined
         if (anchorItem) {
           // Clamp to the reachable range's lower bound — anchorOffset may
           // have been derived from a transiently negative scrollOffset
@@ -967,6 +1071,8 @@ export class Virtualizer<
           if (!followOnAppend && newOffset !== this.scrollOffset) {
             anchorDelta = newOffset - this.scrollOffset
             this.scrollOffset = newOffset
+            // Supersede any clamped resize retry from the prior layout.
+            this._clampedAdjustment = null
           }
         }
       }
