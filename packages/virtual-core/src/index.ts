@@ -2172,6 +2172,19 @@ export class Virtualizer<
       return
     }
 
+    // Solid calls the ref before its render effects set the index attribute,
+    // and inserts the row after them. Read the index once they have run.
+    if (!node.isConnected && !node.getAttribute(this.options.indexAttribute)) {
+      queueMicrotask(() => {
+        if (node.getAttribute(this.options.indexAttribute)) {
+          this.measureElement(node)
+        } else {
+          this.indexFromElement(node)
+        }
+      })
+      return
+    }
+
     const index = this.indexFromElement(node)
     if (!this.isIndexInRange(index)) return
 
