@@ -1839,6 +1839,7 @@ export class Virtualizer<
         this.pendingMin = null
       }
 
+      let restoringEstimateLanes = false
       // Don't restore from initialMeasurementsCache during lane changes
       // as it contains stale lane assignments from the previous lane count
       if (
@@ -1848,8 +1849,23 @@ export class Virtualizer<
       ) {
         this.initialMeasurementsCacheApplied = true
         this.measurementsCache = this.options.initialMeasurementsCache
+        if (this.measurementsCache.length > 0 && lanes > 1) {
+          restoringEstimateLanes = laneAssignmentMode === 'estimate'
+        }
         this.measurementsCache.forEach((item) => {
           this.itemSizeCache.set(item.key, item.size)
+          if (
+            lanes > 1 &&
+            Number.isInteger(item.lane) &&
+            item.lane >= 0 &&
+            item.lane < lanes &&
+            Number.isInteger(item.index) &&
+            item.index >= 0 &&
+            item.index < count &&
+            getItemKey(item.index) === item.key
+          ) {
+            this.laneAssignments.set(item.index, item.lane)
+          }
         })
       }
 
@@ -1923,6 +1939,14 @@ export class Virtualizer<
       // how many lanes have at least one item, mirroring the previous
       // "all lanes seen → shortest lane, else i % lanes" branch.
       const laneEnds = new Float64Array(lanes)
+      // When restoring a snapshot in 'estimate' mode, `itemSizeCache` is
+      // already seeded with measured sizes, but uncached items (e.g. unmeasured
+      // items or items measured at their estimate) had their lanes chosen on
+      // the original instance from estimated sizes. Track estimated lane ends
+      // alongside real lane ends so uncached items pick the same lane while
+      // still positioning at actual measured starts.
+      const estimateLaneEnds =
+        restoringEstimateLanes && min === 0 ? new Float64Array(lanes) : null
       let filledLanes = 0
 
       // Initialize from existing measurements (before min)
@@ -1960,11 +1984,12 @@ export class Virtualizer<
           // Read the running per-lane ends (O(lanes) argmin) instead of the
           // old backward scan. Tie-break on the lane's last-item index to
           // preserve the previous sort-by-(end, index) placement exactly.
+          const placementEnds = estimateLaneEnds ?? laneEnds
           let bestLane = 0
-          let bestEnd = laneEnds[0]!
+          let bestEnd = placementEnds[0]!
           let bestIdx = laneLastIndex[0]!
           for (let l = 1; l < lanes; l++) {
-            const e = laneEnds[l]!
+            const e = placementEnds[l]!
             if (e < bestEnd || (e === bestEnd && laneLastIndex[l]! < bestIdx)) {
               bestLane = l
               bestEnd = e
@@ -1972,7 +1997,7 @@ export class Virtualizer<
             }
           }
           lane = bestLane
-          start = bestEnd + gap
+          start = laneEnds[lane]! + gap
 
           if (shouldCacheLane) {
             this.laneAssignments.set(i, lane)
@@ -1981,7 +2006,10 @@ export class Virtualizer<
           // No cache and not every lane seeded yet — seed lanes in order,
           // matching the previous `i % lanes` fallback for the first row.
           lane = i % this.options.lanes
-          start = paddingStart + scrollMargin
+          start =
+            laneLastIndex[lane] !== undefined
+              ? laneEnds[lane]! + gap
+              : paddingStart + scrollMargin
 
           if (shouldCacheLane) {
             this.laneAssignments.set(i, lane)
@@ -1989,10 +2017,14 @@ export class Virtualizer<
         }
 
         const measuredSize = itemSizeCache.get(key)
-        const size =
+        const estimatedSize =
           typeof measuredSize === 'number'
-            ? measuredSize
+            ? estimateLaneEnds
+              ? this.options.estimateSize(i)
+              : 0
             : this.options.estimateSize(i)
+        const size =
+          typeof measuredSize === 'number' ? measuredSize : estimatedSize
 
         const end = start + size
 
@@ -2006,6 +2038,13 @@ export class Virtualizer<
         }
 
         // ✅ Performance: Update lane's last item index + running end
+        if (estimateLaneEnds) {
+          const estStart =
+            laneLastIndex[lane] !== undefined
+              ? estimateLaneEnds[lane]! + gap
+              : paddingStart + scrollMargin
+          estimateLaneEnds[lane] = estStart + estimatedSize
+        }
         if (laneLastIndex[lane] === undefined) filledLanes++
         laneLastIndex[lane] = i
         laneEnds[lane] = end

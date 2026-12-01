@@ -4,6 +4,7 @@ import {
   observeElementOffset,
   observeElementRect,
 } from '../src/index'
+import type { VirtualizerOptions } from '../src/index'
 
 test('should export the Virtualizer class', () => {
   expect(Virtualizer).toBeDefined()
@@ -582,6 +583,191 @@ test('takeSnapshot: works with lanes>1 too', () => {
   expect(snap.length).toBe(2)
   expect(snap[0]!.size).toBe(80)
   expect(snap[1]!.size).toBe(90)
+})
+
+test('takeSnapshot: restores exact lanes and starts in multi-lane estimate mode (#1421)', () => {
+  const make = (extra: Partial<VirtualizerOptions<any, any>> = {}) =>
+    new Virtualizer({
+      count: 8,
+      lanes: 2,
+      estimateSize: () => 50,
+      getScrollElement: () => null,
+      scrollToFn: vi.fn(),
+      observeElementRect: vi.fn(),
+      observeElementOffset: vi.fn(),
+      ...extra,
+    })
+
+  const a = make()
+  a['getMeasurements']()
+  for (let i = 0; i < 8; i++) a.resizeItem(i, i === 0 ? 200 : 50 + i)
+  const before = a['getMeasurements']()
+
+  const b = make({ initialMeasurementsCache: a.takeSnapshot() })
+  const after = b['getMeasurements']()
+
+  expect(after).toEqual(before)
+})
+
+test('takeSnapshot: restores exact multi-lane layout when items match estimate or remain unmeasured', () => {
+  const make = (extra: Partial<VirtualizerOptions<any, any>> = {}) =>
+    new Virtualizer({
+      count: 12,
+      lanes: 3,
+      gap: 8,
+      paddingStart: 12,
+      scrollMargin: 4,
+      estimateSize: (i) => 50 + (i % 3) * 15,
+      getScrollElement: () => null,
+      scrollToFn: vi.fn(),
+      observeElementRect: vi.fn(),
+      observeElementOffset: vi.fn(),
+      ...extra,
+    })
+
+  const a = make()
+  a['getMeasurements']()
+  a.resizeItem(0, 220)
+  // Measured at its exact estimate (65) — omitted from takeSnapshot()
+  a.resizeItem(1, 65)
+  a.resizeItem(2, 140)
+  // Item 3 left completely unmeasured; item 4 measured at estimate (65)
+  a.resizeItem(4, 65)
+  a.resizeItem(5, 190)
+  // Items 6..11 left unmeasured
+  const before = a['getMeasurements']()
+
+  const snapshot = a.takeSnapshot()
+  expect(snapshot.map((item) => item.index)).toEqual([0, 2, 5])
+
+  const b = make({ initialMeasurementsCache: snapshot })
+  const after = b['getMeasurements']()
+
+  expect(after).toEqual(before)
+})
+
+test('takeSnapshot: randomized multi-lane round-trip matches layout across 500 trials', () => {
+  // Deterministic Mulberry32 PRNG
+  let seed = 0x1421cafe
+  const next = () => {
+    seed |= 0
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const randInt = (min: number, max: number) =>
+    min + Math.floor(next() * (max - min + 1))
+
+  for (const mode of ['estimate', 'measured'] as const) {
+    for (let trial = 0; trial < 500; trial++) {
+      const count = randInt(5, 24)
+      const lanes = randInt(2, 5)
+      const gap = randInt(0, 12)
+      const paddingStart = randInt(0, 20)
+      const scrollMargin = randInt(0, 16)
+      const estimates = Array.from({ length: count }, () => randInt(30, 120))
+
+      const make = (extra: Partial<VirtualizerOptions<any, any>> = {}) =>
+        new Virtualizer({
+          count,
+          lanes,
+          gap,
+          paddingStart,
+          scrollMargin,
+          laneAssignmentMode: mode,
+          estimateSize: (i) => estimates[i]!,
+          getScrollElement: () => null,
+          scrollToFn: vi.fn(),
+          observeElementRect: vi.fn(),
+          observeElementOffset: vi.fn(),
+          ...extra,
+        })
+
+      const a = make()
+      a['getMeasurements']()
+      for (let i = 0; i < count; i++) {
+        const r = next()
+        if (r < 0.2) {
+          // Leave unmeasured
+          continue
+        } else if (r < 0.4) {
+          // Measured at exact estimate
+          a.resizeItem(i, estimates[i]!)
+        } else {
+          a.resizeItem(i, randInt(20, 260))
+        }
+      }
+
+      const before = a['getMeasurements']()
+      const b = make({ initialMeasurementsCache: a.takeSnapshot() })
+      const after = b['getMeasurements']()
+
+      expect(after).toEqual(before)
+    }
+  }
+})
+
+test('takeSnapshot: restores measured-mode lanes even after earlier items resize later', () => {
+  const make = (extra: Partial<VirtualizerOptions<any, any>> = {}) =>
+    new Virtualizer({
+      count: 6,
+      lanes: 2,
+      laneAssignmentMode: 'measured',
+      estimateSize: () => 50,
+      getScrollElement: () => null,
+      scrollToFn: vi.fn(),
+      observeElementRect: vi.fn(),
+      observeElementOffset: vi.fn(),
+      ...extra,
+    })
+
+  const a = make()
+  a['getMeasurements']()
+  // Measure item 2 before item 0 grows so item 2 locks into lane 0
+  a.resizeItem(2, 80)
+  a['getMeasurements']()
+  a.resizeItem(0, 200)
+  a.resizeItem(1, 60)
+  const before = a['getMeasurements']()
+
+  const b = make({ initialMeasurementsCache: a.takeSnapshot() })
+  const after = b['getMeasurements']()
+
+  expect(after).toEqual(before)
+})
+
+test('initialMeasurementsCache: ignores out-of-range lanes, shifted keys, and out-of-bounds indices', () => {
+  const items = ['b', 'c', 'd']
+  const v = new Virtualizer({
+    count: items.length,
+    lanes: 2,
+    estimateSize: () => 50,
+    getItemKey: (index) => {
+      if (index < 0 || index >= items.length) {
+        throw new RangeError(`index ${index} out of bounds`)
+      }
+      return items[index]!
+    },
+    initialMeasurementsCache: [
+      // Shifted key at index 0 (was 'a', now 'b') — must not seed lane 1 for 'b'
+      { index: 0, key: 'a', start: 0, size: 120, end: 120, lane: 1 },
+      // Valid key at index 1 ('c'), but lane 3 is out of range for lanes: 2
+      { index: 1, key: 'c', start: 0, size: 90, end: 90, lane: 3 },
+      // Index beyond current count — must not invoke getItemKey(5)
+      { index: 5, key: 'z', start: 200, size: 80, end: 280, lane: 0 },
+    ],
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  const m = v['getMeasurements']()
+  expect(m.length).toBe(3)
+  expect(m.every((item) => item.lane >= 0 && item.lane < 2)).toBe(true)
+  expect(m[0]!.lane).toBe(0)
+  expect(m[1]!.size).toBe(90)
 })
 
 test('initialMeasurementsCache: an emptied and refilled list keeps sizes measured since mount', () => {
