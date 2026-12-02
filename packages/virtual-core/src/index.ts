@@ -803,6 +803,16 @@ export class Virtualizer<
         pendingObservations.delete(target)
         get()?.unobserve(target)
       },
+      isDelivering: () => delivering,
+      asDelivery: (fn: () => void) => {
+        const prev = delivering
+        delivering = true
+        try {
+          fn()
+        } finally {
+          delivering = prev
+        }
+      },
     }
   })()
   range: { startIndex: number; endIndex: number } | null = null
@@ -2174,12 +2184,16 @@ export class Virtualizer<
 
     // Solid calls the ref before its render effects set the index attribute,
     // and inserts the row after them. Read the index once they have run.
+    // A row mounted during a resize delivery is still registered next frame.
     if (!node.isConnected && !node.getAttribute(this.options.indexAttribute)) {
+      const delivering = this.observer.isDelivering()
       queueMicrotask(() => {
-        if (node.getAttribute(this.options.indexAttribute)) {
-          this.measureElement(node)
-        } else {
+        if (!node.getAttribute(this.options.indexAttribute)) {
           this.indexFromElement(node)
+        } else if (delivering) {
+          this.observer.asDelivery(() => this.measureElement(node))
+        } else {
+          this.measureElement(node)
         }
       })
       return
