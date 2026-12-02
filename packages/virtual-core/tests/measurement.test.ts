@@ -972,6 +972,32 @@ test('measures new rows synchronously but observes them after resize delivery', 
   expect(observe).toHaveBeenCalledWith(node(11), { box: 'border-box' })
 })
 
+test('observes a row whose index is set after its ref after resize delivery', async () => {
+  let lateIndex: string | null = null
+  const late = {
+    getAttribute: (name: string) => (name === 'data-index' ? lateIndex : null),
+    isConnected: false,
+  }
+  const { virtualizer, sizes, deliver, observe, flush } = setupResizeBatch(
+    (instance, sync) => {
+      if (sync && !late.isConnected) {
+        // Solid calls the ref before its render effects set `data-index`.
+        instance.measureElement(late)
+        lateIndex = '12'
+        late.isConnected = true
+      }
+    },
+  )
+  sizes.set(12, 140)
+  sizes.set(3, 200)
+  deliver([3])
+  await flushMicrotasks()
+  expect(virtualizer.getMeasurements()[12]!.size).toBe(140)
+  expect(observe.mock.calls.map(([target]) => target)).not.toContain(late)
+  flush()
+  expect(observe).toHaveBeenCalledWith(late, { box: 'border-box' })
+})
+
 test.each(['removed', 'replaced', 'disconnected'] as const)(
   'does not register a deferred row after it is %s',
   (action) => {
