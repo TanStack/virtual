@@ -785,7 +785,6 @@ test('measureElement drops the old key of a node that moved to a new index', () 
   expect(virtualizer.itemSizeCache.get(2)).toBe(70)
 })
 
-
 test('ignores connected stale ref and ResizeObserver measurements after count shrinks', () => {
   let roCallback: ResizeObserverCallback | null = null
   const MockResizeObserver = vi.fn(function (cb: ResizeObserverCallback) {
