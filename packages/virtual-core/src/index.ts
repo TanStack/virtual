@@ -502,6 +502,7 @@ export class Virtualizer<
     items: Array<Key | VirtualItem>
   } | null = null
   itemSizeCache = new Map<Key, number>()
+  private elementKeys = new WeakMap<TItemElement, Key>()
   private itemSizeCacheVersion = 0
   private builtMeasurementOptions: object | null = null
   private builtItemSizeCacheVersion = -1
@@ -2182,8 +2183,20 @@ export class Virtualizer<
       if (prevNode) {
         this.observer.unobserve(prevNode)
       }
+      // The node may still be registered under another key: rows were
+      // reordered and the framework kept the DOM node but gave it a new index
+      // (or getItemKey now returns a different key for its index). Drop the
+      // old entry so a later node for that key does not unobserve this one,
+      // and unobserve it first so the observe() below delivers a fresh size
+      // for the new key instead of being a no-op.
+      const prevKey = this.elementKeys.get(node)
+      if (prevKey !== undefined && this.elementsCache.get(prevKey) === node) {
+        this.elementsCache.delete(prevKey)
+        this.observer.unobserve(node)
+      }
       this.observer.observe(node)
       this.elementsCache.set(key, node)
+      this.elementKeys.set(node, key)
     }
 
     // Sync-measure when idle (initial render) or during programmatic scrolling
