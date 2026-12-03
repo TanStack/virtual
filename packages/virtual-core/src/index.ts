@@ -1466,6 +1466,13 @@ export class Virtualizer<
     if (state === null || state.phase !== 'queued') return
     const { behavior } = state
     this.getMeasurements()
+    // An `auto` index target left unresolved because the row covered the
+    // viewport at the call is resolved here, so a smooth scroll passing
+    // through the row does not stop there.
+    if (state.index != null && state.align === 'auto') {
+      const offsetInfo = this.getOffsetForIndex(state.index, 'auto')
+      if (offsetInfo) state.align = offsetInfo[1]
+    }
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
     // The hold flushed just before can leave a clamp retry (#1258); it
