@@ -157,6 +157,25 @@ test('anchorTo:end falls back to an earlier listed item when everything after th
   expect(scrollToFn.mock.calls[0]![0]).toBe(400)
 })
 
+test('anchorTo:end keeps the nearer listed item in place when rows on screen fold into a new row', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { setMessages, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 200,
+  })
+  const older = Array.from({ length: 4 }, (_, i) => ({ id: `p-${i}` }))
+
+  setMessages([
+    ...older,
+    ...messages.slice(0, 4),
+    { id: 'summary' },
+    ...messages.slice(13),
+  ])
+
+  expect(scrollToFn).toHaveBeenCalledTimes(1)
+  expect(scrollToFn.mock.calls[0]![0]).toBe(400)
+})
+
 test('anchorTo:end does not yank a scrolled-up user when items append', () => {
   const messages = Array.from({ length: 8 }, (_, i) => ({ id: `m-${i}` }))
   const { setMessages, scrollToFn } = createChatVirtualizer({

@@ -490,20 +490,30 @@ function findListedAnchor(
   getPreviousKey: (index: number) => Key,
   nextCount: number,
   getNextKey: (index: number) => Key,
+  getPreviousStart: (index: number) => number,
 ): number | null {
-  const anchorKey = getPreviousKey(index)
-  for (let i = 0; i < nextCount; i++) {
-    if (getNextKey(i) === anchorKey) return index
-  }
   const listed = new Set<Key>()
   for (let i = 0; i < nextCount; i++) listed.add(getNextKey(i))
+  if (listed.has(getPreviousKey(index))) return index
+  let after: number | null = null
   for (let i = index + 1; i < prevCount; i++) {
-    if (listed.has(getPreviousKey(i))) return i
+    if (listed.has(getPreviousKey(i))) {
+      after = i
+      break
+    }
   }
+  let before: number | null = null
   for (let i = index - 1; i >= 0; i--) {
-    if (listed.has(getPreviousKey(i))) return i
+    if (listed.has(getPreviousKey(i))) {
+      before = i
+      break
+    }
   }
-  return null
+  if (before === null || after === null) return after ?? before
+  const start = getPreviousStart(index)
+  return start - getPreviousStart(before) < getPreviousStart(after) - start
+    ? before
+    : after
 }
 
 export class Virtualizer<
@@ -917,6 +927,7 @@ export class Virtualizer<
               getPreviousKey,
               nextCount,
               merged.getItemKey,
+              (i) => notUndefined(measurements[i]).start,
             )
           : null
 
