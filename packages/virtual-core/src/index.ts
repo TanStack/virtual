@@ -2400,17 +2400,19 @@ export class Virtualizer<
       // `_willUpdate` (#1266).
       this._flushHoldIfReady(true)
       this._retryClampedAdjustment()
-    } else if (
-      this.options.lanes > 1 &&
-      !this.options.useCachedMeasurements &&
-      !this.laneAssignments.has(index)
-    ) {
-      // Measured at its estimate, so no rebuild will cache its lane. A single
-      // lane has none to cache, a size under useCachedMeasurements is not a
-      // measurement, and a lane already cached (as always in 'estimate' mode)
-      // must not change.
-      const item = this.getMeasurements()[index]
-      if (item) this.laneAssignments.set(index, item.lane)
+    } else if (!this.options.useCachedMeasurements) {
+      // Measured at its estimate. The layout doesn't change, but record the
+      // measurement, or a later resize is taken for the first one. A size
+      // under useCachedMeasurements is not a measurement.
+      if (!this.itemSizeCache.has(key)) this.itemSizeCache.set(key, size)
+
+      // No rebuild will cache its lane either. A single lane has none to
+      // cache, and a lane already cached (as always in 'estimate' mode) must
+      // not change.
+      if (this.options.lanes > 1 && !this.laneAssignments.has(index)) {
+        const item = this.getMeasurements()[index]
+        if (item) this.laneAssignments.set(index, item.lane)
+      }
     }
   }
 
