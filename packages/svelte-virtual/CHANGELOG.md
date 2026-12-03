@@ -1,5 +1,14 @@
 # @tanstack/svelte-virtual
 
+## 3.13.58
+
+### Patch Changes
+
+- [#1368](https://github.com/TanStack/virtual/pull/1368) [`c226e8c`](https://github.com/TanStack/virtual/commit/c226e8c56f39b1382f0f478c8979839c7c996f62) - Read the scroll element again after Svelte updates the DOM, so a virtualizer whose scroll element is assigned with `bind:this` after the store is subscribed renders its rows.
+
+- Updated dependencies [[`264aba1`](https://github.com/TanStack/virtual/commit/264aba1c96baf1086d79b466bbf495536db55607), [`181257e`](https://github.com/TanStack/virtual/commit/181257e734ca8df0c32e53f4ae41c648957508b7), [`ff96797`](https://github.com/TanStack/virtual/commit/ff967974a7b906cb9e483ffafde89f585f8149a6)]:
+  - @tanstack/virtual-core@3.19.17
+
 ## 3.13.57
 
 ### Patch Changes
