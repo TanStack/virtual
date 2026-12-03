@@ -165,6 +165,50 @@ test('measure() should fully invalidate when a later index was dirtied without a
   expect(m[2]!.size).toBe(50)
 })
 
+test('measure() should fully invalidate when an item is resized before the next getMeasurements()', () => {
+  const virtualizer = new Virtualizer({
+    count: 6,
+    estimateSize: () => 50,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  virtualizer.resizeItem(0, 999)
+  virtualizer['getMeasurements']()
+
+  virtualizer.measure()
+  virtualizer.resizeItem(2, 888)
+
+  const m = virtualizer['getMeasurements']()
+  expect(m[0]!.size).toBe(50)
+  expect(m[2]!.start).toBe(100)
+  expect(m[2]!.size).toBe(888)
+  expect(virtualizer.getTotalSize()).toBe(50 * 5 + 888)
+})
+
+test('resizeItem() right after measure() should keep a size equal to the one measure() cleared', () => {
+  const virtualizer = new Virtualizer({
+    count: 6,
+    estimateSize: () => 50,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  virtualizer.resizeItem(0, 200)
+  virtualizer['getMeasurements']()
+
+  virtualizer.measure()
+  virtualizer.resizeItem(0, 200)
+
+  const m = virtualizer['getMeasurements']()
+  expect(m[0]!.size).toBe(200)
+  expect(m[1]!.start).toBe(200)
+})
+
 test('measure() should trigger a re-measurement on subsequent getMeasurements', () => {
   let sizeFn = (i: number) => 50
   const virtualizer = new Virtualizer({
