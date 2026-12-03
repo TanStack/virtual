@@ -32,7 +32,7 @@ jobs:
       - name: Setup Tools
         uses: tanstack/config/.github/setup@e4b48f16568324f76f467aa4c2aac2f05db632c3 # main
       - name: Install Playwright browsers
-        run: pnpm exec playwright install chromium
+        run: pnpm exec playwright install --with-deps chromium webkit
       - name: Run Tests
         run: pnpm run test:ci
       - name: Run Changesets (version or publish)
