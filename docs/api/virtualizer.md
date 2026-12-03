@@ -452,7 +452,7 @@ _willUpdate: () => void
 
 Called by framework adapters once the virtualizer is mounted and again as it updates. It attaches the virtualizer to the element returned by `getScrollElement` (reading its size, writing `initialOffset` to it, and observing its size and scroll position), switches to a new element if `getScrollElement` returns a different one, and applies scroll corrections that wait for the new total size to be rendered.
 
-Until `_willUpdate` has attached the virtualizer to a scroll element, `getVirtualItems()` returns an empty array. The exception is a non-zero [`initialRect`](#initialrect), which is used as the size until the real one is read. When using `@tanstack/virtual-core` without an adapter, call it once the scroll element is in the document, after every `setOptions` call, and after every render; see the [Vanilla JS guide](../vanilla).
+Until `_willUpdate` has attached the virtualizer to a scroll element, `getVirtualItems()` returns an empty array. The exception is an [`initialRect`](#initialrect) whose `height` (`width` for horizontal lists) is non-zero: that value is used as the size until the real one is read. When using `@tanstack/virtual-core` without an adapter, call it once the scroll element is in the document, after every `setOptions` call, and after every render; see the [Vanilla JS guide](../vanilla).
 
 ### `getVirtualItems`
 

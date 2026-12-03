@@ -39,7 +39,7 @@ const virtualizer = new Virtualizer<HTMLDivElement, HTMLDivElement>({
 
 ## Lifecycle
 
-Creating a `Virtualizer` does not touch the DOM. Until it is attached, `getVirtualItems()` returns an empty array, because the virtualizer has not read the size or the scroll position of the scroll element yet. The exception is a non-zero [`initialRect`](api/virtualizer#initialrect), which is used as the size until the real one is read.
+Creating a `Virtualizer` does not touch the DOM. Until it is attached, `getVirtualItems()` returns an empty array, because the virtualizer has not read the size or the scroll position of the scroll element yet. The exception is an [`initialRect`](api/virtualizer#initialrect) whose `height` (`width` for horizontal lists) is non-zero: that value is used as the size until the real one is read.
 
 - [`_didMount()`](api/virtualizer#_didmount) marks the start of the virtualizer's life in the page. Call it once and keep the function it returns: calling that function detaches the virtualizer from the scroll element and disconnects its observers, so call it when you remove the list.
 - [`_willUpdate()`](api/virtualizer#_willupdate) attaches the virtualizer to the element returned by `getScrollElement`. The first call reads the element's size, writes `initialOffset` to it, and starts observing its size and scroll position, which fires `onChange` with the first range to render. Later calls attach to a new element if `getScrollElement` returns a different one, and apply the scroll corrections that wait for the DOM to have the new total size. Call it once the scroll element is in the document, after every [`setOptions`](api/virtualizer#setoptions) call, and after every render.
