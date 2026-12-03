@@ -2202,6 +2202,13 @@ export class Virtualizer<
     }
   }
 
+  // Every resizeItem() since the last getMeasurements() bumped the version
+  // once and queued one pending resize. Any other bump (measure(), edge keys
+  // change) means the built layout no longer matches itemSizeCache.
+  private onlyPendingResizesSinceBuild = (): boolean =>
+    this.itemSizeCacheVersion ===
+    this.builtItemSizeCacheVersion + this.pendingResizes.length
+
   private canShiftFromPendingResizes = (): boolean =>
     this.options.lanes === 1 &&
     this._singleLaneMeasurements !== null &&
@@ -2209,19 +2216,18 @@ export class Virtualizer<
     !this.lanesChangedFlag &&
     !this.lanesSettling &&
     this.getMeasurementOptions() === this.builtMeasurementOptions &&
-    this.itemSizeCacheVersion ===
-      this.builtItemSizeCacheVersion + this.pendingResizes.length
+    this.onlyPendingResizesSinceBuild()
 
   resizeItem = (index: number, size: number) => {
     if (!this.isIndexInRange(index)) return
 
-    // Options can change before the next render rebuilds the measurements.
-    // Use the current item position and estimate when deciding whether this
-    // resize needs a scroll correction.
+    // Options or the size cache (measure()) can change before the next render
+    // rebuilds the measurements. Rebuild so this resize is compared with the
+    // current position and estimate, also when deciding whether it needs a
+    // scroll correction.
     if (
       this.getMeasurementOptions() !== this.builtMeasurementOptions ||
-      this.itemSizeCacheVersion !==
-        this.builtItemSizeCacheVersion + this.pendingResizes.length
+      !this.onlyPendingResizesSinceBuild()
     ) {
       this.getMeasurements()
     }
