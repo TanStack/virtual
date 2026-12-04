@@ -1,5 +1,12 @@
 # @tanstack/solid-virtual
 
+## 3.13.59
+
+### Patch Changes
+
+- Updated dependencies [[`264aba1`](https://github.com/TanStack/virtual/commit/264aba1c96baf1086d79b466bbf495536db55607), [`181257e`](https://github.com/TanStack/virtual/commit/181257e734ca8df0c32e53f4ae41c648957508b7), [`ff96797`](https://github.com/TanStack/virtual/commit/ff967974a7b906cb9e483ffafde89f585f8149a6)]:
+  - @tanstack/virtual-core@3.19.17
+
 ## 3.13.58
 
 ### Patch Changes

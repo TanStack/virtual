@@ -1,5 +1,15 @@
 # @tanstack/virtual-core
 
+## 3.19.17
+
+### Patch Changes
+
+- [#1423](https://github.com/TanStack/virtual/pull/1423) [`264aba1`](https://github.com/TanStack/virtual/commit/264aba1c96baf1086d79b466bbf495536db55607) - Keep observing an element that `measureElement` receives under a new key. When rendered rows were reordered and a DOM node came back with another row's index (or `getItemKey` returned a different key for its index), the node could be unobserved while still mounted, so later size changes never reached the virtualizer and its key kept the other row's size. The node is now moved to its new key and re-observed, so the `ResizeObserver` reports its size for that key.
+
+- [#1417](https://github.com/TanStack/virtual/pull/1417) [`181257e`](https://github.com/TanStack/virtual/commit/181257e734ca8df0c32e53f4ae41c648957508b7) - Read a row's index attribute in a microtask when `measureElement` gets a row that is not attached yet and has no index. Solid calls the ref before its render effects set `data-index`, so the row was skipped with a "Missing attribute" warning and never measured. The warning is still logged when the attribute is missing after that.
+
+- [#1420](https://github.com/TanStack/virtual/pull/1420) [`ff96797`](https://github.com/TanStack/virtual/commit/ff967974a7b906cb9e483ffafde89f585f8149a6) - Fix `resizeItem()` called after `measure()` and before the next layout read: it now measures against the cleared layout, so rows above it no longer keep their old sizes and a size equal to the cleared one is no longer dropped.
+
 ## 3.19.16
 
 ### Patch Changes

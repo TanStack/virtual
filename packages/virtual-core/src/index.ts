@@ -502,6 +502,7 @@ export class Virtualizer<
     items: Array<Key | VirtualItem>
   } | null = null
   itemSizeCache = new Map<Key, number>()
+  private elementKeys = new WeakMap<TItemElement, Key>()
   private itemSizeCacheVersion = 0
   private builtMeasurementOptions: object | null = null
   private builtItemSizeCacheVersion = -1
@@ -802,6 +803,16 @@ export class Virtualizer<
       unobserve: (target: Element) => {
         pendingObservations.delete(target)
         get()?.unobserve(target)
+      },
+      isDelivering: () => delivering,
+      asDelivery: (fn: () => void) => {
+        const prev = delivering
+        delivering = true
+        try {
+          fn()
+        } finally {
+          delivering = prev
+        }
       },
     }
   })()
@@ -2172,6 +2183,23 @@ export class Virtualizer<
       return
     }
 
+    // Solid calls the ref before its render effects set the index attribute,
+    // and inserts the row after them. Read the index once they have run.
+    // A row mounted during a resize delivery is still registered next frame.
+    if (!node.isConnected && !node.getAttribute(this.options.indexAttribute)) {
+      const delivering = this.observer.isDelivering()
+      queueMicrotask(() => {
+        if (!node.getAttribute(this.options.indexAttribute)) {
+          this.indexFromElement(node)
+        } else if (delivering) {
+          this.observer.asDelivery(() => this.measureElement(node))
+        } else {
+          this.measureElement(node)
+        }
+      })
+      return
+    }
+
     const index = this.indexFromElement(node)
     if (!this.isIndexInRange(index)) return
 
@@ -2182,8 +2210,20 @@ export class Virtualizer<
       if (prevNode) {
         this.observer.unobserve(prevNode)
       }
+      // The node may still be registered under another key: rows were
+      // reordered and the framework kept the DOM node but gave it a new index
+      // (or getItemKey now returns a different key for its index). Drop the
+      // old entry so a later node for that key does not unobserve this one,
+      // and unobserve it first so the observe() below delivers a fresh size
+      // for the new key instead of being a no-op.
+      const prevKey = this.elementKeys.get(node)
+      if (prevKey !== undefined && this.elementsCache.get(prevKey) === node) {
+        this.elementsCache.delete(prevKey)
+        this.observer.unobserve(node)
+      }
       this.observer.observe(node)
       this.elementsCache.set(key, node)
+      this.elementKeys.set(node, key)
     }
 
     // Sync-measure when idle (initial render) or during programmatic scrolling
@@ -2202,6 +2242,13 @@ export class Virtualizer<
     }
   }
 
+  // Every resizeItem() since the last getMeasurements() bumped the version
+  // once and queued one pending resize. Any other bump (measure(), edge keys
+  // change) means the built layout no longer matches itemSizeCache.
+  private onlyPendingResizesSinceBuild = (): boolean =>
+    this.itemSizeCacheVersion ===
+    this.builtItemSizeCacheVersion + this.pendingResizes.length
+
   private canShiftFromPendingResizes = (): boolean =>
     this.options.lanes === 1 &&
     this._singleLaneMeasurements !== null &&
@@ -2209,16 +2256,19 @@ export class Virtualizer<
     !this.lanesChangedFlag &&
     !this.lanesSettling &&
     this.getMeasurementOptions() === this.builtMeasurementOptions &&
-    this.itemSizeCacheVersion ===
-      this.builtItemSizeCacheVersion + this.pendingResizes.length
+    this.onlyPendingResizesSinceBuild()
 
   resizeItem = (index: number, size: number) => {
     if (!this.isIndexInRange(index)) return
 
-    // Options can change before the next render rebuilds the measurements.
-    // Use the current item position and estimate when deciding whether this
-    // resize needs a scroll correction.
-    if (this.getMeasurementOptions() !== this.builtMeasurementOptions) {
+    // Options or the size cache (measure()) can change before the next render
+    // rebuilds the measurements. Rebuild so this resize is compared with the
+    // current position and estimate, also when deciding whether it needs a
+    // scroll correction.
+    if (
+      this.getMeasurementOptions() !== this.builtMeasurementOptions ||
+      !this.onlyPendingResizesSinceBuild()
+    ) {
       this.getMeasurements()
     }
 
