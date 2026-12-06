@@ -1861,6 +1861,20 @@ export class Virtualizer<
         this.measurementsCache = this.options.initialMeasurementsCache
         this.measurementsCache.forEach((item) => {
           this.itemSizeCache.set(item.key, item.size)
+          // Keep the item's lane too: in 'estimate' mode it was picked before
+          // this size was known. Skip the first row, which always fills lanes
+          // in order, and lanes that don't fit this list or lane count.
+          if (
+            lanes > 1 &&
+            item.index >= lanes &&
+            item.index < count &&
+            Number.isInteger(item.lane) &&
+            item.lane >= 0 &&
+            item.lane < lanes &&
+            getItemKey(item.index) === item.key
+          ) {
+            this.laneAssignments.set(item.index, item.lane)
+          }
         })
       }
 
