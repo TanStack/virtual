@@ -2,6 +2,7 @@ import {
   ApplicationRef,
   DestroyRef,
   Injector,
+  NgZone,
   afterRenderEffect,
   assertInInjectionContext,
   computed,
@@ -50,6 +51,7 @@ export type AngularExtensionOptions = {
 // before the next frame's scroll reconciliation reads `scrollHeight`.
 function injectScheduleDomFlushViaAppRefTick() {
   const appRef = inject(ApplicationRef)
+  const ngZone = inject(NgZone)
   const destroyRef = inject(DestroyRef)
   let hostDestroyed = false
   destroyRef.onDestroy(() => {
@@ -63,7 +65,9 @@ function injectScheduleDomFlushViaAppRefTick() {
     queueMicrotask(() => {
       domFlushQueued = false
       if (hostDestroyed) return
-      appRef.tick()
+      ngZone.run(() => {
+        appRef.tick()
+      })
     })
   }
 }
