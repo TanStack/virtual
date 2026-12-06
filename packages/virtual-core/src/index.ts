@@ -1868,6 +1868,8 @@ export class Virtualizer<
             lanes > 1 &&
             item.index >= lanes &&
             item.index < count &&
+            Number.isInteger(item.lane) &&
+            item.lane >= 0 &&
             item.lane < lanes &&
             getItemKey(item.index) === item.key
           ) {

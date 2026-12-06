@@ -637,6 +637,30 @@ test('initialMeasurementsCache: ignores lanes that do not fit the current layout
   ])
 })
 
+test('initialMeasurementsCache: ignores negative and non-integer lanes', () => {
+  for (const lane of [-1, 0.5]) {
+    const v = new Virtualizer({
+      count: 3,
+      lanes: 2,
+      estimateSize: () => 50,
+      initialMeasurementsCache: [
+        { index: 2, key: 2, start: 0, size: 200, end: 200, lane },
+      ],
+      getScrollElement: () => null,
+      scrollToFn: vi.fn(),
+      observeElementRect: vi.fn(),
+      observeElementOffset: vi.fn(),
+    })
+
+    expect(v['getMeasurements']().map((m) => [m.lane, m.start])).toEqual([
+      [0, 0],
+      [1, 0],
+      [0, 50],
+    ])
+    expect(v.getTotalSize()).toBe(250)
+  }
+})
+
 test('initialMeasurementsCache: an emptied and refilled list keeps sizes measured since mount', () => {
   const v = new Virtualizer({
     count: 20,
