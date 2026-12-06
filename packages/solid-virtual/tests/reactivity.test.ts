@@ -13,7 +13,8 @@ describe('reactivity: unaffected slots keep stable references', () => {
         get count() {
           return filtered().length
         },
-        getScrollElement: () => document.createElement('div'),
+        getScrollElement: () => null,
+        initialRect: { width: 800, height: 600 },
         estimateSize: () => 30,
         overscan: 0,
       })
@@ -28,14 +29,10 @@ describe('reactivity: unaffected slots keep stable references', () => {
       const afterRefs = after.map((item) => unwrap(item))
 
       const unaffectedCount = Math.min(beforeRefs.length, afterRefs.length)
+      expect(unaffectedCount).toBeGreaterThan(0)
+
       for (let i = 0; i < unaffectedCount; i++) {
-        if (
-          beforeRefs[i].start === afterRefs[i].start &&
-          beforeRefs[i].end === afterRefs[i].end &&
-          beforeRefs[i].index === afterRefs[i].index
-        ) {
-          expect(afterRefs[i]).toBe(beforeRefs[i])
-        }
+        expect(afterRefs[i]).toBe(beforeRefs[i])
       }
 
       dispose()
