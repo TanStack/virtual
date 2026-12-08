@@ -4,6 +4,8 @@ import {
   elementScroll,
   observeElementOffset,
   observeElementRect,
+  observeWindowOffset,
+  windowScroll,
 } from '../src/index'
 import { makeMockScrollElement } from './helpers'
 import type { VirtualizerOptions } from '../src/index'
@@ -2150,3 +2152,84 @@ test.each([
     expect(v.getVirtualItems().at(-1)!.index).toBeGreaterThanOrEqual(54)
   },
 )
+
+// The window of a dir="rtl" document scrolls the same way: scrollX is 0 at the
+// start and negative towards the end, clamped to
+// [-(scrollWidth - innerWidth), 0].
+function setupRtlWindow() {
+  const rafCallbacks: Array<FrameRequestCallback> = []
+  const win = makeMockScrollElement({
+    scrollX: 0,
+    scrollY: 0,
+    innerWidth: 500,
+    innerHeight: 120,
+    document: { documentElement: { scrollWidth: 10000, scrollHeight: 120 } },
+    requestAnimationFrame: (cb: FrameRequestCallback) => rafCallbacks.push(cb),
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  })
+  win.window = win
+  win.scrollTo = ({ left }: ScrollToOptions) => {
+    win.scrollX = Math.min(0, Math.max(left!, win.innerWidth - 10000))
+    rafCallbacks.push(() => win._dispatch('scroll'))
+  }
+  const v = new Virtualizer<Window, HTMLDivElement>({
+    count: 100,
+    horizontal: true,
+    isRtl: true,
+    estimateSize: () => 100,
+    getScrollElement: () => win,
+    scrollToFn: windowScroll,
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 500, height: 120 })
+      return () => {}
+    },
+    observeElementOffset: observeWindowOffset,
+  })
+  v._willUpdate()
+  v.getVirtualItems()
+  const settle = () => {
+    for (let i = 0; i < 10 && rafCallbacks.length > 0; i++) {
+      rafCallbacks.splice(0).forEach((cb) => cb(0))
+    }
+  }
+  settle()
+  return { v, win, settle }
+}
+
+test.each([
+  {
+    command: 'scrollToIndex',
+    run: (v: Virtualizer<any, any>) => v.scrollToIndex(50, { align: 'start' }),
+  },
+  {
+    command: 'scrollToOffset',
+    run: (v: Virtualizer<any, any>) => v.scrollToOffset(5000),
+  },
+  { command: 'scrollBy', run: (v: Virtualizer<any, any>) => v.scrollBy(5000) },
+])(
+  'isRtl: $command moves a horizontal window with the default windowScroll',
+  ({ run }) => {
+    const { v, win, settle } = setupRtlWindow()
+
+    run(v)
+    settle()
+
+    expect(win.scrollX).toBe(-5000)
+    expect(v.scrollOffset).toBe(5000)
+    expect(v.getVirtualItems()[0]!.index).toBeLessThanOrEqual(50)
+    expect(v.getVirtualItems().at(-1)!.index).toBeGreaterThanOrEqual(54)
+  },
+)
+
+test('isRtl: scrolling a horizontal window towards the end advances the range', () => {
+  const { v, win } = setupRtlWindow()
+
+  win.scrollX = -3000
+  win._dispatch('scroll')
+
+  expect(v.scrollOffset).toBe(3000)
+  expect(v.getVirtualItems()[0]!.index).toBeLessThanOrEqual(30)
+  expect(v.getVirtualItems().at(-1)!.index).toBeGreaterThanOrEqual(34)
+})
