@@ -57,3 +57,22 @@ test('keeps an explicit initialOffset', () => {
     unsubscribe()
   }
 })
+
+test('seeds a right-to-left window from its negative scrollX', () => {
+  setWindowScroll(-300, 0)
+  const store = createWindowVirtualizer<Element>({
+    count: 100,
+    estimateSize: () => 50,
+    horizontal: true,
+    isRtl: true,
+  })
+  const unsubscribe = store.subscribe(() => {})
+  const virtualizer = get(store)
+
+  try {
+    expect(virtualizer.scrollOffset).toBe(300)
+    expect(virtualizer.getVirtualItems()[0]?.index).toBe(5)
+  } finally {
+    unsubscribe()
+  }
+})
