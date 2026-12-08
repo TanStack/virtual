@@ -198,7 +198,7 @@ const virtualizer = new Virtualizer<Window, HTMLDivElement>({
   observeElementRect: observeWindowRect,
   observeElementOffset: observeWindowOffset,
   initialOffset: () => window.scrollY,
-  scrollMargin: sizer.offsetTop,
+  scrollMargin: sizer.getBoundingClientRect().top + window.scrollY,
   onChange: () => render(),
 })
 ```
