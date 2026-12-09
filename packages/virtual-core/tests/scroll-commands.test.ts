@@ -2180,6 +2180,32 @@ test('a correction clamped at the top during a command is not left waiting for a
   expect(v['_awaitingCommandReadBack']()).toBe(false)
 })
 
+test('an offset command in flight when a correction is clamped at the top still retires', () => {
+  // As above, with a `scrollToOffset(0)` in flight: the correction moves the
+  // command's target with it, to -8. Left there, reconcile waits at 0 for a
+  // position the element cannot reach.
+  const { v, el, frames } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.scrollToOffset(0)
+  v.resizeItem(0, 92)
+  expect(v['scrollState']).toMatchObject({ index: null, lastTargetOffset: 0 })
+  frames(2)
+
+  expect(el.scrollTop).toBe(0)
+  expect(v.scrollOffset).toBe(0)
+  expect(v['scrollState']).toBeNull()
+})
+
 test('a correction on a list that fits its viewport is adopted as 0, with a notify', () => {
   // Three rows estimated at 100px in a 400px viewport, anchored to the end.
   // The last row grows by 24px: the end stays pinned with a write to 24,

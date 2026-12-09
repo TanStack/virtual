@@ -1043,6 +1043,13 @@ export class Virtualizer<
       // the write would look like an unreported one for as long as a
       // command is in flight.
       if (write.target < 0) write.target = 0
+      // The same for an offset command's target, which moved with the
+      // correction (`_followOffsetTarget`): below 0 reconcile would wait at
+      // the top for it until the safety valve.
+      const state = this.scrollState
+      if (state !== null && state.index == null && state.lastTargetOffset < 0) {
+        state.lastTargetOffset = 0
+      }
       // Eagerly carry the intended target in `scrollOffset` so callers that
       // read it before the next scroll event — notably the next `resizeItem`
       // tick's `getVirtualDistanceFromEnd()` / `wasAtEnd` check — see the
