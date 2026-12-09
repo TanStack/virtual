@@ -12,7 +12,11 @@ function App() {
   })
 
   return (
-    <div id="scroll" ref={parentRef} style={{ height: 600, overflow: 'auto' }}>
+    <div
+      id="scroll"
+      ref={parentRef}
+      style={{ height: 'var(--viewport)', overflow: 'auto' }}
+    >
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
         {virtualizer.getVirtualItems().map((item) => (
           <div

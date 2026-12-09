@@ -158,8 +158,12 @@ export class WindowVirtualizerController<
       observeElementRect: observeWindowRect,
       observeElementOffset: observeWindowOffset,
       scrollToFn: windowScroll,
-      initialOffset: () =>
-        typeof document !== 'undefined' ? window.scrollY : 0,
+      initialOffset: (instance) =>
+        typeof document !== 'undefined'
+          ? instance.options.horizontal
+            ? window.scrollX
+            : window.scrollY
+          : 0,
       ...options,
     })
   }
