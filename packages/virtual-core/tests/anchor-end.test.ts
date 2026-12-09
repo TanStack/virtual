@@ -919,3 +919,38 @@ test('a window scroller reads innerHeight with the scroll event, as its rect obs
   expect(v.scrollRect).toEqual({ width: 800, height: 700 })
   expect(v.getVirtualDistanceFromEnd()).toBe(0)
 })
+
+test('content after the list is measured against the size read with that scroll event', () => {
+  // 100px of content follows the list. The element grows from 200 to 250 and
+  // its scroll event arrives before the ResizeObserver: the new scroll range
+  // read with the old size would come out 50 short.
+  const { virtualizer, el, emitScroll } = createDefaultRectVirtualizer()
+  // The consumer draws the sizer from the total.
+  expect(virtualizer.getTotalSize()).toBe(500)
+  el.scrollHeight = 600
+  emitScroll(350, true)
+  expect(virtualizer['_trailing']).toBe(100)
+
+  el.clientHeight = 250
+  el.offsetHeight = 250
+  emitScroll(340, true)
+
+  expect(virtualizer.scrollRect?.height).toBe(250)
+  expect(virtualizer['_trailing']).toBe(100)
+})
+
+test('a scroll event that reports nothing new still brings the new size', () => {
+  // Safari and Firefox re-emit a scroll at the position already held. The
+  // event is dropped, but only after the size has been read.
+  const { virtualizer, el, emitScroll } = createDefaultRectVirtualizer()
+  emitScroll(300, true)
+  const classify = vi.spyOn(virtualizer as any, '_classifyScrollEvent')
+
+  el.clientHeight = 150
+  el.offsetHeight = 150
+  emitScroll(300, true)
+
+  expect(classify).toHaveLastReturnedWith('spurious')
+
+  expect(virtualizer.scrollRect?.height).toBe(150)
+})

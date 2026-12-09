@@ -1188,6 +1188,15 @@ export class Virtualizer<
 
       this.unsubs.push(
         this.options.observeElementOffset(this, (offset, isScrolling) => {
+          // The element may have changed size since its ResizeObserver last
+          // reported it: a resize fires its scroll event (from the clamped
+          // position), and the isScrolling reset timer, before the observer
+          // runs. Read the size with the offset, and before anything here
+          // uses it, so the trailing content is measured against it and a
+          // notify never pairs a new position with an old size.
+          const liveRect = this._readDefaultRect()
+          if (liveRect !== null) this._setScrollRect(liveRect)
+
           // Past the top is never a resting position. Past the bottom is
           // judged only while scrolling: at rest the element has clamped,
           // and a stale sizer makes no bounce.
@@ -1323,14 +1332,6 @@ export class Virtualizer<
           ) {
             this.scrollState = null
           }
-
-          // The element may have changed size since its ResizeObserver last
-          // reported it: a resize fires its scroll event (from the clamped
-          // position), and the isScrolling reset timer, before the observer
-          // runs. Read the size with the offset, so a notify never pairs a
-          // new position with an old size.
-          const liveRect = this._readDefaultRect()
-          if (liveRect !== null) this._setScrollRect(liveRect)
 
           // A held correction is written once a write is possible.
           this._flushHoldIfReady(true)
