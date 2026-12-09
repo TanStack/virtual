@@ -193,7 +193,7 @@ test('anchorTo:end keeps the first item for a reader inside the padding', () => 
   expect(scrollToFn.mock.calls[0]![0]).toBe(73)
 })
 
-test('anchorTo:end keeps the item at the offset when only scrollMargin changes', () => {
+test('anchorTo:end leaves a scrollMargin-only change to the browser', () => {
   const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m${i}` }))
   const { setScrollMargin, scrollToFn } = createChatVirtualizer({
     messages,
@@ -204,9 +204,7 @@ test('anchorTo:end keeps the item at the offset when only scrollMargin changes',
 
   setScrollMargin(40)
 
-  // Same delta as the paddingStart case: m2 moved from 240 to 280.
-  expect(scrollToFn).toHaveBeenCalledTimes(1)
-  expect(scrollToFn.mock.calls[0]![0]).toBe(290)
+  expect(scrollToFn).not.toHaveBeenCalled()
 })
 
 test('anchorTo:end retires a stale clamp retry when the anchor corrects the offset', () => {

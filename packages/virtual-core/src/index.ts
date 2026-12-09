@@ -865,14 +865,16 @@ export class Virtualizer<
           (merged.getItemKey(0) !== prevFirstKey ||
             merged.getItemKey(nextCount - 1) !== prevLastKey))
 
-      // A paddingStart or scrollMargin change shifts every item by the same
-      // delta without touching the edge keys, so it needs the same anchor to
-      // keep the item at the scroll offset in place (#1366).
-      const didStartOffsetChange =
-        merged.paddingStart !== prevOptions.paddingStart ||
-        merged.scrollMargin !== prevOptions.scrollMargin
+      // A paddingStart change shifts every item by the same delta without
+      // touching the edge keys, so it needs the same anchor to keep the item
+      // at the scroll offset in place (#1366). Not scrollMargin: the content
+      // it measures is outside the sizer, and Chromium and Firefox scroll
+      // anchoring already moves the element for it, so anchoring here too
+      // shifts the rows twice once that scroll event is in.
+      const didPaddingStartChange =
+        merged.paddingStart !== prevOptions.paddingStart
 
-      if (didEdgeKeysChange || didStartOffsetChange) {
+      if (didEdgeKeysChange || didPaddingStartChange) {
         edgeKeysChanged = didEdgeKeysChange
         const item =
           prevCount > 0
