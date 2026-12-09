@@ -821,6 +821,74 @@ test('anchorTo:end reaches the end when the scroll element shrinks while a clamp
   expect(offset + (adjustments ?? 0)).toBe(420)
 })
 
+test.each([
+  ['while scrolling', true],
+  ['at rest', false],
+])(
+  'anchorTo:end reaches the end when the scroll element shrinks after a clamped end write was reported back (%s)',
+  (_name, isScrolling) => {
+    // Five rows and 80px of end padding. The last row has grown in the DOM,
+    // past the sizer, when it is measured, so the end write (230) is clamped
+    // at 150 and the browser reports 150: `scrollOffset` now reads 80px
+    // short of the end, and as a backward scroll.
+    const messages = Array.from({ length: 5 }, (_, i) => ({ id: `m-${i}` }))
+    const {
+      virtualizer,
+      scrollElement,
+      scrollToFn,
+      emitScroll,
+      resizeViewport,
+    } = createChatVirtualizer({ messages, offset: 130, paddingEnd: 80 })
+    ;(scrollElement as any).scrollHeight = 350
+    virtualizer.resizeItem(4, 150)
+    emitScroll(150, isScrolling)
+
+    resizeViewport(150)
+    // The sizer commits and the clamped write is retried.
+    ;(scrollElement as any).scrollHeight = 430
+    virtualizer._willUpdate()
+
+    const [offset, { adjustments }] = scrollToFn.mock.calls.at(-1)!
+    expect(offset + (adjustments ?? 0)).toBe(280)
+    expect(virtualizer.getVirtualDistanceFromEnd()).toBe(0)
+  },
+)
+
+test('anchorTo:end leaves a shrink alone after the user scrolled away from a clamped end write', () => {
+  const messages = Array.from({ length: 5 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, scrollElement, scrollToFn, emitScroll, resizeViewport } =
+    createChatVirtualizer({ messages, offset: 130, paddingEnd: 80 })
+  ;(scrollElement as any).scrollHeight = 350
+  virtualizer.resizeItem(4, 150)
+  emitScroll(150, true)
+  // The user scrolls up: the clamped write is no longer owed.
+  emitScroll(60, true)
+  scrollToFn.mockClear()
+
+  resizeViewport(150)
+  ;(scrollElement as any).scrollHeight = 430
+  virtualizer._willUpdate()
+
+  expect(scrollToFn).not.toHaveBeenCalled()
+})
+
+test('anchorTo:end does not take a clamped correction away from the end for an end pin when the scroll element shrinks', () => {
+  // A reader at 100 of 500. A row above grows by 300: the correction to 400
+  // is clamped at the sizer's old end (300), but 400 is still 200px short of
+  // the new end, so the reader is not pinned.
+  const messages = Array.from({ length: 10 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, scrollToFn, emitScroll, resizeViewport } =
+    createChatVirtualizer({ messages, offset: 100 })
+  virtualizer.resizeItem(0, 350)
+  expect(virtualizer['_clampedAdjustment']).toMatchObject({ target: 400 })
+  emitScroll(300, false)
+  scrollToFn.mockClear()
+
+  resizeViewport(150)
+
+  expect(scrollToFn).not.toHaveBeenCalled()
+})
+
 test('anchorTo:end does not carry an end pin over to a new, shorter scroll element', () => {
   // `cleanup` keeps scrollRect and scrollOffset, and the new element's rect
   // is reported before its offset, so the first report has nothing to

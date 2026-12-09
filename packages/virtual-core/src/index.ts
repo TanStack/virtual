@@ -1181,13 +1181,17 @@ export class Virtualizer<
           const prevSize =
             !isFirstRect && this.scrollRect !== null ? this.getSize() : null
           isFirstRect = false
+          // A clamped end write still owed a retry keeps the reader pinned,
+          // whatever the browser has reported for the clamp.
+          const pendingEndWrite =
+            prevSize !== null ? this._pendingEndWrite() : null
           // A reader scrolling up is leaving the end: don't pull them back
           // (e.g. the iOS toolbar reappearing on scroll-up shrinks a window
           // scroller).
           const wasAtEnd =
             prevSize !== null &&
-            this.scrollDirection !== 'backward' &&
-            this.isPinnedToEnd()
+            (pendingEndWrite !== null ||
+              (this.scrollDirection !== 'backward' && this.isPinnedToEnd()))
           this.scrollRect = rect
           const prevHold = this._holdOffset
           // Before a command's read-back, leave the shrink to the command, as
@@ -1198,6 +1202,14 @@ export class Virtualizer<
             prevSize > this.getSize() &&
             !this._awaitingCommandReadBack()
           ) {
+            // The shrink moves the end the pending write was aimed at, not
+            // the position it was clamped to.
+            if (pendingEndWrite !== null && this.scrollOffset !== null) {
+              this.scrollOffset = Math.max(
+                this.scrollOffset,
+                pendingEndWrite.target,
+              )
+            }
             // While a clamped write waits for the sizer to grow, the DOM end
             // is stale; apply the whole shrink and let the retry land it.
             const shrink = prevSize - this.getSize()
@@ -2649,6 +2661,28 @@ export class Virtualizer<
     this.options.anchorTo === 'end' &&
     !isSmoothScroll(this.scrollState) &&
     this.getVirtualDistanceFromEnd() <= this.options.scrollEndThreshold
+
+  // The clamped write that is keeping an end-pinned viewport at the end
+  // until the sizer grows (#1258), or null. Once the browser has reported
+  // the clamp, `scrollOffset` is the clamped position: short of the end, and
+  // reached by what reads as a backward scroll. The target is still the end.
+  // A real gesture or a newer command drops the record, and with it the pin.
+  private _pendingEndWrite = () => {
+    const clamped = this._clampedAdjustment
+    if (
+      clamped === null ||
+      this.options.anchorTo !== 'end' ||
+      isSmoothScroll(this.scrollState)
+    ) {
+      return null
+    }
+    const distanceFromEnd =
+      this._getLayoutTotalSize() +
+      this.options.scrollMargin -
+      this.getSize() -
+      clamped.target
+    return distanceFromEnd <= this.options.scrollEndThreshold ? clamped : null
+  }
 
   private getVirtualDistanceFromEnd = () => {
     // `_getLayoutTotalSize()` measures the sizer, which starts `scrollMargin`
