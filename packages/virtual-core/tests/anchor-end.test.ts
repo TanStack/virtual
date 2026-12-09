@@ -128,6 +128,54 @@ test('anchorTo:end keeps visible content stable when older items are prepended',
   expect(options.adjustments).toBeUndefined()
 })
 
+test('anchorTo:end keeps the next listed item in place when the anchor is removed by a prepend', () => {
+  const messages = Array.from({ length: 10 }, (_, i) => ({ id: `m-${i}` }))
+  const { setMessages, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 200,
+  })
+  const older = Array.from({ length: 4 }, (_, i) => ({ id: `p-${i}` }))
+
+  setMessages([...older, ...messages.filter((m) => m.id !== 'm-4')])
+
+  expect(scrollToFn).toHaveBeenCalledTimes(1)
+  expect(scrollToFn.mock.calls[0]![0]).toBe(350)
+})
+
+test('anchorTo:end falls back to an earlier listed item when everything after the anchor is removed', () => {
+  const messages = Array.from({ length: 10 }, (_, i) => ({ id: `m-${i}` }))
+  const { setMessages, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 200,
+  })
+  const older = Array.from({ length: 4 }, (_, i) => ({ id: `p-${i}` }))
+  const newer = Array.from({ length: 6 }, (_, i) => ({ id: `n-${i}` }))
+
+  setMessages([...older, ...messages.slice(0, 4), ...newer])
+
+  expect(scrollToFn).toHaveBeenCalledTimes(1)
+  expect(scrollToFn.mock.calls[0]![0]).toBe(400)
+})
+
+test('anchorTo:end keeps the nearer listed item in place when rows on screen fold into a new row', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { setMessages, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 200,
+  })
+  const older = Array.from({ length: 4 }, (_, i) => ({ id: `p-${i}` }))
+
+  setMessages([
+    ...older,
+    ...messages.slice(0, 4),
+    { id: 'summary' },
+    ...messages.slice(13),
+  ])
+
+  expect(scrollToFn).toHaveBeenCalledTimes(1)
+  expect(scrollToFn.mock.calls[0]![0]).toBe(400)
+})
+
 test('anchorTo:end does not yank a scrolled-up user when items append', () => {
   const messages = Array.from({ length: 8 }, (_, i) => ({ id: `m-${i}` }))
   const { setMessages, scrollToFn } = createChatVirtualizer({
