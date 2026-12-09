@@ -423,7 +423,8 @@ type ScrollState = {
   // what we want
   index: number | null
   align: ScrollAlignment
-  // scrollToEnd: track the DOM max scroll offset instead of the item's offset
+  // scrollToEnd. With a last item (`index`), track the DOM max scroll offset
+  // instead of the item's offset.
   toEnd?: boolean
 
   // lifecycle
@@ -1652,11 +1653,12 @@ export class Virtualizer<
     })
   }
   private getScrollStateTarget(state: ScrollState) {
-    const offsetInfo = state.toEnd
-      ? ([Math.max(this.getMaxScrollOffset(), 0)] as const)
-      : state.index != null
-        ? this.getOffsetForIndex(state.index, state.align)
-        : undefined
+    const offsetInfo =
+      state.index == null
+        ? undefined
+        : state.toEnd
+          ? ([Math.max(this.getMaxScrollOffset(), 0)] as const)
+          : this.getOffsetForIndex(state.index, state.align)
     return offsetInfo ? offsetInfo[0] : state.lastTargetOffset
   }
   private reconcileScroll() {
@@ -2803,10 +2805,18 @@ export class Virtualizer<
       return
     }
 
-    this.scrollToOffset(Math.max(this.getTotalSize() - this.getSize(), 0), {
+    // No last item to aim at, so an offset command. Still an end command for
+    // a follow on append, which takes it over along with its `onEnd`.
+    this._startScroll(
+      { index: null, align: 'start', toEnd: true },
+      this.getOffsetForAlignment(
+        Math.max(this.getTotalSize() - this.getSize(), 0),
+        'start',
+      ),
       behavior,
+      'absolute',
       onEnd,
-    })
+    )
   }
 
   // Every scroll command starts here: it becomes the in-flight command,

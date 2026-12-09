@@ -2540,6 +2540,33 @@ test('onEnd: followOnAppend takes over a scrollToEnd and reports it once the fol
   expect(onEnd).toHaveBeenCalledWith(true)
 })
 
+test('onEnd: followOnAppend takes over a scrollToEnd made on an empty list', async () => {
+  const onEnd = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll({
+    count: 0,
+    anchorTo: 'end',
+    followOnAppend: true,
+    getItemKey: (i) => i,
+  })
+  el.scrollHeight = 200
+
+  v.scrollToEnd({ onEnd })
+  // The first rows arrive before the command has settled.
+  v.setOptions({ ...v.options, count: 10 })
+  el.scrollHeight = 500
+  v._willUpdate()
+  await microtasks()
+  expect(el.scrollTop).toBe(300)
+  expect(onEnd).not.toHaveBeenCalled()
+
+  scroll(300, true)
+  frame()
+  frame()
+  await microtasks()
+  expect(onEnd).toHaveBeenCalledTimes(1)
+  expect(onEnd).toHaveBeenCalledWith(true)
+})
+
 test('onEnd: followOnAppend replacing a command that was not heading to the end reports false', async () => {
   const onEnd = vi.fn()
   const { v, el, scroll } = setupHandDrivenScroll({
