@@ -881,8 +881,14 @@ export class Virtualizer<
       const prevFirstKey = prevCount > 0 ? getPreviousKey(0) : null
       const prevLastKey = prevCount > 0 ? getPreviousKey(prevCount - 1) : null
       const didCountChange = nextCount !== prevCount
+      // Content above the items can live in `paddingStart` (a "load earlier"
+      // header, say). When it resizes every item moves, so the reader's item
+      // has to be anchored the same way as for a prepend.
+      const didPaddingStartChange =
+        merged.paddingStart !== prevOptions.paddingStart
       const didEdgeKeysChange =
         didCountChange ||
+        didPaddingStartChange ||
         (prevCount > 0 &&
           nextCount > 0 &&
           (merged.getItemKey(0) !== prevFirstKey ||
