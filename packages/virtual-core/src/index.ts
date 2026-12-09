@@ -38,12 +38,14 @@ export interface ScrollToOptions {
   behavior?: ScrollBehavior
   /**
    * Called once when this scroll command is over. `reached` is `true` when
-   * the virtualizer settled at the target: `scrollOffset` is then within a
-   * pixel of it, and `range` and the virtual items are the ones for it. It is
-   * `false` when the command ended any other way: the user scrolled, another
-   * command replaced it, `cancelScroll()`, the scroll element went away
-   * (which includes an unmount), or the target was not reached in time. Runs
-   * in a microtask, never inside the call that started the command.
+   * the virtualizer settled at the target: at that moment `scrollOffset` is
+   * within a pixel of it, and `range` and the virtual items are the ones for
+   * it. It is `false` when the command ended any other way: the user
+   * scrolled, another command replaced it, `cancelScroll()`, the scroll
+   * element went away (which includes an unmount), or the target was not
+   * reached in time. Runs in a microtask, never inside the call that started
+   * the command, so a command started in the same task as the one that ended
+   * can have moved the list again by then.
    */
   onEnd?: (reached: boolean) => void
 }
