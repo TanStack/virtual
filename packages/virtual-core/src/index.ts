@@ -1480,6 +1480,13 @@ export class Virtualizer<
       ) {
         this.pendingWrite.target = 0
       }
+      // An offset command's target moved with the correction
+      // (`_followOffsetTarget`). Left there, reconcile would wait at 0 for
+      // it until the safety valve. An index or end target is worked out from
+      // the layout each frame.
+      if (this.scrollState !== null && this.scrollState.index == null) {
+        this.scrollState.lastTargetOffset = 0
+      }
       // The last notify carried the clamped target; no scroll event will
       // report 0.
       if (moved) this.notify(false)

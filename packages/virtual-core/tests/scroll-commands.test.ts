@@ -2216,3 +2216,32 @@ test('a correction on a list that fits its viewport is adopted as 0, with a noti
   v.scrollToIndex(2, { align: 'end' })
   expect(v['_awaitingCommandReadBack']()).toBe(false)
 })
+
+test('an offset command in flight when a fits-the-viewport correction is adopted still retires', () => {
+  // The correction moves an offset command's target with it (to 24). Adopting
+  // 0 has to bring the target back too, or reconcile waits at 0 for a target
+  // of 24 until the safety valve.
+  const { v, el, frames } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.scrollToOffset(0)
+  v.resizeItem(2, 124)
+  expect(v['scrollState']).toMatchObject({ index: null, lastTargetOffset: 24 })
+
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(0)
+  expect(v['scrollState']).toMatchObject({ lastTargetOffset: 0 })
+  frames(2)
+
+  expect(el.scrollTop).toBe(0)
+  expect(v['scrollState']).toBeNull()
+})
