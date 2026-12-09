@@ -1463,6 +1463,13 @@ export class Virtualizer<
     if (state === null || state.phase !== 'queued') return
     const { behavior } = state
     this.getMeasurements()
+    // An `auto` index target left unresolved because the row covered the
+    // viewport at the call is resolved here, so a smooth scroll passing
+    // through the row does not stop there.
+    if (state.index != null && state.align === 'auto') {
+      const offsetInfo = this.getOffsetForIndex(state.index, 'auto')
+      if (offsetInfo) state.align = offsetInfo[1]
+    }
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
     // The hold flushed just before can leave a clamp retry (#1258); it
@@ -1858,6 +1865,20 @@ export class Virtualizer<
         this.measurementsCache = this.options.initialMeasurementsCache
         this.measurementsCache.forEach((item) => {
           this.itemSizeCache.set(item.key, item.size)
+          // Keep the item's lane too: in 'estimate' mode it was picked before
+          // this size was known. Skip the first row, which always fills lanes
+          // in order, and lanes that don't fit this list or lane count.
+          if (
+            lanes > 1 &&
+            item.index >= lanes &&
+            item.index < count &&
+            Number.isInteger(item.lane) &&
+            item.lane >= 0 &&
+            item.lane < lanes &&
+            getItemKey(item.index) === item.key
+          ) {
+            this.laneAssignments.set(item.index, item.lane)
+          }
         })
       }
 
@@ -2397,17 +2418,19 @@ export class Virtualizer<
       // `_willUpdate` (#1266).
       this._flushHoldIfReady(true)
       this._retryClampedAdjustment()
-    } else if (
-      this.options.lanes > 1 &&
-      !this.options.useCachedMeasurements &&
-      !this.laneAssignments.has(index)
-    ) {
-      // Measured at its estimate, so no rebuild will cache its lane. A single
-      // lane has none to cache, a size under useCachedMeasurements is not a
-      // measurement, and a lane already cached (as always in 'estimate' mode)
-      // must not change.
-      const item = this.getMeasurements()[index]
-      if (item) this.laneAssignments.set(index, item.lane)
+    } else if (!this.options.useCachedMeasurements) {
+      // Measured at its estimate. The layout doesn't change, but record the
+      // measurement, or a later resize is taken for the first one. A size
+      // under useCachedMeasurements is not a measurement.
+      if (!this.itemSizeCache.has(key)) this.itemSizeCache.set(key, size)
+
+      // No rebuild will cache its lane either. A single lane has none to
+      // cache, and a lane already cached (as always in 'estimate' mode) must
+      // not change.
+      if (this.options.lanes > 1 && !this.laneAssignments.has(index)) {
+        const item = this.getMeasurements()[index]
+        if (item) this.laneAssignments.set(index, item.lane)
+      }
     }
   }
 
@@ -2660,9 +2683,16 @@ export class Virtualizer<
     if (!item) return
 
     if (align === 'auto') {
-      if (item.end >= scrollOffset + size - this.options.scrollPaddingEnd) {
-        align = 'end'
-      } else if (item.start <= scrollOffset + this.options.scrollPaddingStart) {
+      const viewStart = scrollOffset + this.options.scrollPaddingStart
+      const viewEnd = scrollOffset + size - this.options.scrollPaddingEnd
+      // Like `scrollIntoView({ block: 'nearest' })`, an item larger than the
+      // viewport shows its start, and stays where it is when it fills it.
+      const isLarger = size > 0 && item.size > viewEnd - viewStart
+      if (isLarger && item.start <= viewStart && item.end >= viewEnd) {
+        return [scrollOffset, align] as const
+      } else if (item.end >= viewEnd) {
+        align = isLarger ? 'start' : 'end'
+      } else if (item.start <= viewStart) {
         align = 'start'
       } else {
         return [scrollOffset, align] as const

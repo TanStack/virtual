@@ -627,3 +627,40 @@ test('a classic scrollbar: the overflow comes back at once and the command waits
   h.expireTail()
   expect(h.writes).toEqual([4500])
 })
+
+test('iOS 27: a waiting auto scrollToIndex to a row larger than the viewport keeps its start as the target', () => {
+  // A fling from 1000, now passing 1500 on its way down.
+  const h = makeDeferralHarness({ start: 1000, ios27: true })
+  h.touch('touchstart')
+  h.run(() => h.scroll(true, 990))
+  h.touch('touchend')
+  h.run(() => {
+    h.scroll(true, 1500)
+    // Row 30 now spans 1500-2500 and covers the viewport.
+    h.v.resizeItem(30, 1000)
+  })
+  h.writes.length = 0
+  h.run(() => {
+    h.v.scrollToIndex(30, { behavior: 'smooth' })
+    // The fling carries on past the row.
+    h.scroll(true, 2600)
+    h.scroll(false)
+  })
+  h.expireTail()
+  expect(h.writes).toEqual([1500])
+  h.run(() => {
+    // The smooth scroll passes the middle of the row.
+    h.scroll(true, 2000)
+    h.frame()
+  })
+  // Still the start of the row, not where the scroll is now.
+  expect(h.writes).toEqual([1500])
+  h.run(() => {
+    h.scroll(true, 1500)
+    h.frame()
+    h.frame()
+    h.scroll(false)
+  })
+  expect(h.rowTop(30)).toBe(0)
+  expect(h.v.scrollState).toBeNull()
+})

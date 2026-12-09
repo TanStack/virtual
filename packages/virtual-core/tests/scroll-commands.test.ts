@@ -2233,3 +2233,39 @@ test('isRtl: scrolling a horizontal window towards the end advances the range', 
   expect(v.getVirtualItems()[0]!.index).toBeLessThanOrEqual(30)
   expect(v.getVirtualItems().at(-1)!.index).toBeGreaterThanOrEqual(34)
 })
+
+test("scrollToIndex align 'auto' shows the top of an item taller than the viewport", () => {
+  const offsetFor = (scrollTop: number, index: number) => {
+    const el = makeMockScrollElement({
+      scrollTop,
+      scrollLeft: 0,
+      scrollHeight: 1700,
+      clientHeight: 500,
+    })
+    const v = new Virtualizer<any, any>({
+      count: 10,
+      // rows 0-2 and 4-9 are 100px, row 3 is 800px (300..1100)
+      estimateSize: (i) => (i === 3 ? 800 : 100),
+      getScrollElement: () => el,
+      scrollToFn: vi.fn(),
+      observeElementRect: (_i, cb) => {
+        cb({ width: 300, height: 500 })
+      },
+      observeElementOffset: (_i, cb) => {
+        cb(scrollTop, false)
+        return () => {}
+      },
+    })
+    v._willUpdate()
+    return v.getOffsetForIndex(index, 'auto')
+  }
+
+  // below the viewport: its top lands at the top, not its end at the bottom
+  expect(offsetFor(0, 3)).toEqual([300, 'start'])
+  // above the viewport: its top lands at the top
+  expect(offsetFor(1200, 3)).toEqual([300, 'start'])
+  // it already fills the viewport: nothing moves
+  expect(offsetFor(400, 3)).toEqual([400, 'auto'])
+  // an item that fits keeps aligning its end
+  expect(offsetFor(0, 5)).toEqual([800, 'end'])
+})
