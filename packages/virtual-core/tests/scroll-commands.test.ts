@@ -2981,3 +2981,48 @@ test('onEnd: scrollToEnd on an empty list reports true, as the list is at its en
   expect(onEnd).toHaveBeenCalledTimes(1)
   expect(onEnd).toHaveBeenCalledWith(true)
 })
+
+test.each([
+  {
+    command: 'scrollToEnd',
+    run: (v: Virtualizer<any, any>, onEnd: (reached: boolean) => void) =>
+      v.scrollToEnd({ onEnd }),
+  },
+  {
+    command: 'scrollToIndex',
+    run: (v: Virtualizer<any, any>, onEnd: (reached: boolean) => void) =>
+      v.scrollToIndex(2, { align: 'end', onEnd }),
+  },
+])(
+  'onEnd: $command reports true on an end-anchored list that fits its viewport after a row grew',
+  async ({ run }) => {
+    // Three rows estimated at 100px in a 400px viewport, anchored to the end.
+    // The last row grows by 24px: the write that keeps the end pinned is
+    // clamped to 0 with no scroll event. Left at 24, `scrollOffset` never
+    // matches a target of 0 and the command ends on the safety valve.
+    const onEnd = vi.fn()
+    const { v, el, frames } = setupHandDrivenScroll({
+      count: 3,
+      estimateSize: () => 100,
+      anchorTo: 'end',
+      observeElementRect: (_inst, cb) => {
+        cb({ width: 400, height: 400 })
+        return () => {}
+      },
+    })
+    el.clientHeight = 400
+    el.scrollHeight = 400
+
+    v.resizeItem(2, 124)
+    v.getTotalSize()
+    v._willUpdate()
+
+    run(v, onEnd)
+    frames(2)
+    await microtasks()
+
+    expect(el.scrollTop).toBe(0)
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    expect(onEnd).toHaveBeenCalledWith(true)
+  },
+)
