@@ -379,6 +379,23 @@ describe('<virtualizer> expanded return surface', () => {
     ).not.toThrow()
   })
 
+  test('scrollToEnd() passes onEnd through to the virtualizer', async () => {
+    const el = mountFixture(Surface, { count: 100 })
+    await waitFor(() =>
+      expect(
+        el.querySelectorAll("[data-testid='virtual-item']").length,
+      ).toBeGreaterThan(0),
+    )
+    const ended = el.querySelector("[data-testid='ended']")!
+    expect(ended.textContent).toBe('pending')
+    ;(
+      el.querySelector(
+        "[data-testid='do-scroll-end-report']",
+      ) as HTMLButtonElement
+    ).click()
+    await waitFor(() => expect(ended.textContent).not.toBe('pending'))
+  })
+
   test('rangeExtractor forces an extra index into the rendered window', async () => {
     const el = mountFixture(Surface, {
       count: 100,

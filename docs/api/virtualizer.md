@@ -451,12 +451,13 @@ scrollToOffset: (
   toOffset: number,
   options?: {
     align?: 'start' | 'center' | 'end' | 'auto',
-    behavior?: 'auto' | 'smooth'
+    behavior?: 'auto' | 'smooth',
+    onEnd?: (reached: boolean) => void
   }
 ) => void
 ```
 
-Scrolls the virtualizer to the pixel offset provided. You can optionally pass an alignment mode to anchor the scroll to a specific part of the scrollElement.
+Scrolls the virtualizer to the pixel offset provided. You can optionally pass an alignment mode to anchor the scroll to a specific part of the scrollElement. Pass [`onEnd`](#onend) to be told when the scroll is over.
 
 ### `scrollToIndex`
 
@@ -465,12 +466,13 @@ scrollToIndex: (
   index: number,
   options?: {
     align?: 'start' | 'center' | 'end' | 'auto',
-    behavior?: 'auto' | 'smooth'
+    behavior?: 'auto' | 'smooth',
+    onEnd?: (reached: boolean) => void
   }
 ) => void
 ```
 
-Scrolls the virtualizer to the items of the index provided. You can optionally pass an alignment mode to anchor the scroll to a specific part of the scrollElement.
+Scrolls the virtualizer to the items of the index provided. You can optionally pass an alignment mode to anchor the scroll to a specific part of the scrollElement. Pass [`onEnd`](#onend) to be told when the scroll is over.
 
 > 🧠 During smooth scrolling, the virtualizer only measures items within a buffer range around the scroll target. Items far from the target are skipped to prevent their size changes from shifting the target position and breaking the smooth animation.
 >
@@ -482,26 +484,58 @@ Scrolls the virtualizer to the items of the index provided. You can optionally p
 scrollBy: (
   delta: number,
   options?: {
-    behavior?: 'auto' | 'smooth'
+    behavior?: 'auto' | 'smooth',
+    onEnd?: (reached: boolean) => void
   }
 ) => void
 ```
 
-Scrolls the virtualizer by the specified number of pixels relative to the current scroll position.
+Scrolls the virtualizer by the specified number of pixels relative to the current scroll position. Pass [`onEnd`](#onend) to be told when the scroll is over.
 
 ### `scrollToEnd`
 
 ```tsx
 scrollToEnd: (
   options?: {
-    behavior?: 'auto' | 'smooth' | 'instant'
+    behavior?: 'auto' | 'smooth' | 'instant',
+    onEnd?: (reached: boolean) => void
   }
 ) => void
 ```
 
 Scrolls the virtualizer to the end of the content. For vertical lists this is the bottom; for horizontal lists this is the right edge.
 
-This is useful for "Jump to latest" controls in chat and log views.
+This is useful for "Jump to latest" controls in chat and log views. Pass [`onEnd`](#onend) to be told when the scroll is over.
+
+### `onEnd`
+
+```tsx
+onEnd?: (reached: boolean) => void
+```
+
+An option of `scrollToOffset`, `scrollToIndex`, `scrollBy` and `scrollToEnd`. These do not finish when they return: the virtualizer writes the position, waits for the browser to report it, and keeps correcting toward the target while items are measured. Pass `onEnd` to be told when that is over:
+
+```tsx
+virtualizer.scrollToIndex(index, {
+  align: 'start',
+  onEnd: (reached) => {
+    if (reached) highlightRow(index)
+  },
+})
+```
+
+`onEnd` is called once for the command it was passed to:
+
+- `reached` is `true` when the virtualizer settled at the target. `scrollOffset` is then within a pixel of it, and `range` and `getVirtualItems()` are the ones for it.
+- `reached` is `false` when the command ended any other way: the user scrolled, another scroll command replaced it, `cancelScroll()` was called, the scroll element went away, or the virtualizer gave up on a target it could not reach.
+
+It runs in a microtask, so never inside the call that started the command, and it is safe to start another scroll command from it. A command settles over animation frames, so in a tab the browser is not painting `onEnd` waits until it does.
+
+A few cases to know about:
+
+- The scroll element going away includes the component unmounting, so `onEnd(false)` can run after it has. Guard anything that must not run then.
+- The scroll that [`followOnAppend`](#followonappend) makes for appended items replaces a command in flight. A `scrollToEnd` carries on as that scroll and reports when it lands; any other command reports `false`.
+- On an empty list `scrollToIndex` reports `false`, as there is no item to go to, and `scrollToEnd` reports `true`.
 
 ### `cancelScroll`
 

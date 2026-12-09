@@ -6,6 +6,7 @@ import {
 } from '@tanstack/virtual-core'
 import type {
   Range,
+  ScrollToOptions,
   VirtualItem,
   VirtualizerOptions,
 } from '@tanstack/virtual-core'
@@ -82,6 +83,13 @@ export interface WindowVirtualizerInput {
     entry: ResizeObserverEntry | undefined,
     instance: Virtualizer<Window, Element>,
   ) => number
+}
+
+// A scroll command issued before the virtualizer exists (before mount, or
+// after destroy) has nothing to scroll. Its `onEnd` is still owed a call.
+export function endUnstarted(options?: Pick<ScrollToOptions, 'onEnd'>): void {
+  const onEnd = options?.onEnd
+  if (onEnd) queueMicrotask(() => onEnd(false))
 }
 
 // Single source of truth for the input -> virtual-core option mapping,

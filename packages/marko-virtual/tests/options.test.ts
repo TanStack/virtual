@@ -13,8 +13,11 @@ import {
   observeWindowRect,
   windowScroll,
 } from '@tanstack/virtual-core'
-import { buildOptions } from '../src/tags/virtualizer/options'
-import { buildOptions as buildWindowOptions } from '../src/tags/window-virtualizer/options'
+import { buildOptions, endUnstarted } from '../src/tags/virtualizer/options'
+import {
+  buildOptions as buildWindowOptions,
+  endUnstarted as endUnstartedWindow,
+} from '../src/tags/window-virtualizer/options'
 
 describe('buildOptions — input to virtual-core option mapping', () => {
   const noop = () => {}
@@ -373,5 +376,24 @@ describe('buildOptions (window) — input to virtual-core option mapping', () =>
     expect(opts.useCachedMeasurements).toBeUndefined()
     expect(opts.debug).toBeUndefined()
     expect(opts.measureElement).toBeUndefined()
+  })
+})
+
+describe('endUnstarted — a scroll command issued before the virtualizer exists', () => {
+  test.each([
+    { tag: 'virtualizer', end: endUnstarted },
+    { tag: 'window-virtualizer', end: endUnstartedWindow },
+  ])('$tag: reports false through onEnd, in a microtask', async ({ end }) => {
+    const onEnd = vi.fn()
+    end({ onEnd })
+    expect(onEnd).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    expect(onEnd).toHaveBeenCalledWith(false)
+  })
+
+  test('does nothing without an onEnd', () => {
+    expect(() => endUnstarted()).not.toThrow()
+    expect(() => endUnstartedWindow({})).not.toThrow()
   })
 })

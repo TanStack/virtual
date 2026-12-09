@@ -1,0 +1,8 @@
+---
+'@tanstack/virtual-core': minor
+'@tanstack/marko-virtual': minor
+---
+
+Add an `onEnd` option to `scrollToOffset`, `scrollToIndex`, `scrollBy` and `scrollToEnd`. It is called once when that command is over, with `true` when the virtualizer settled at the target and `false` when the user scrolled, another command replaced it, `cancelScroll()` was called, the scroll element went away or the target was never reached.
+
+The Marko tags pass it through, accept it on `scrollToEnd`, and report `false` for a command issued before the virtualizer exists.
