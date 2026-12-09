@@ -1,5 +1,39 @@
 # @tanstack/virtual-core
 
+## 3.19.17
+
+### Patch Changes
+
+- [#1423](https://github.com/TanStack/virtual/pull/1423) [`264aba1`](https://github.com/TanStack/virtual/commit/264aba1c96baf1086d79b466bbf495536db55607) - Keep observing an element that `measureElement` receives under a new key. When rendered rows were reordered and a DOM node came back with another row's index (or `getItemKey` returned a different key for its index), the node could be unobserved while still mounted, so later size changes never reached the virtualizer and its key kept the other row's size. The node is now moved to its new key and re-observed, so the `ResizeObserver` reports its size for that key.
+
+- [#1417](https://github.com/TanStack/virtual/pull/1417) [`181257e`](https://github.com/TanStack/virtual/commit/181257e734ca8df0c32e53f4ae41c648957508b7) - Read a row's index attribute in a microtask when `measureElement` gets a row that is not attached yet and has no index. Solid calls the ref before its render effects set `data-index`, so the row was skipped with a "Missing attribute" warning and never measured. The warning is still logged when the attribute is missing after that.
+
+- [#1420](https://github.com/TanStack/virtual/pull/1420) [`ff96797`](https://github.com/TanStack/virtual/commit/ff967974a7b906cb9e483ffafde89f585f8149a6) - Fix `resizeItem()` called after `measure()` and before the next layout read: it now measures against the cleared layout, so rows above it no longer keep their old sizes and a size equal to the cleared one is no longer dropped.
+
+## 3.19.16
+
+### Patch Changes
+
+- [#1413](https://github.com/TanStack/virtual/pull/1413) [`09ee96c`](https://github.com/TanStack/virtual/commit/09ee96c33f19b146f19bdc5cd4e5b9414dbebca1) - Fix the ResizeObserver loop error when the scroll element shrinks in a framework that removes rows without clearing their refs, such as Solid: rows that a render detaches inside the scroll element's ResizeObserver delivery are now unobserved before the browser delivers again.
+
+## 3.19.15
+
+### Patch Changes
+
+- [#1409](https://github.com/TanStack/virtual/pull/1409) [`f78d04a`](https://github.com/TanStack/virtual/commit/f78d04a7af537c4b14de79d11ca4750e0ed01266) - Fix a scroll command stopping short of a target near the top while a scroll correction is held (iOS touch, or a bounce). For example, `scrollToIndex(0)` right after a tap that grew a row above the viewport ended the size of that growth below the top. The held correction is now written first, then the command.
+
+- [#1412](https://github.com/TanStack/virtual/pull/1412) [`5a6a279`](https://github.com/TanStack/virtual/commit/5a6a279dfd1856a4a33794d75504f52a60cb828f) - Fix the ResizeObserver loop error when a list shrinks in a framework that renders in a microtask, such as Vue: a row that the framework detaches right after it clears the row's ref is now unobserved before the browser delivers again.
+
+## 3.19.14
+
+### Patch Changes
+
+- [#1403](https://github.com/TanStack/virtual/pull/1403) [`38ca5d9`](https://github.com/TanStack/virtual/commit/38ca5d9cf968f4d9581509bd553c4aee2fdafc78) - Use the current layout when deciding whether an item resize should adjust the scroll position after layout options change.
+
+- [#1400](https://github.com/TanStack/virtual/pull/1400) [`d40d8c8`](https://github.com/TanStack/virtual/commit/d40d8c8fd584b0db9fedbdef4f1fc961e65b380d) - Fix wheel scrolling in WebKit dropping wheel events, or the reader's place, when rows are measured or prepended on the way. Scroll corrections are now held for 150ms after a wheel event and written when the wheel rests, or when the element reaches the top of the list. A write at the top of the list can still cost a wheel event or two.
+
+- [#1395](https://github.com/TanStack/virtual/pull/1395) [`4f32cb3`](https://github.com/TanStack/virtual/commit/4f32cb3168dc3beaa30c91535466d6c0d3844e31) - Pass the virtualizer to `initialOffset` when it is a function. The Lit and Svelte window virtualizers use it to read the current `horizontal` option, so a list whose axis changed while `enabled: false` starts from the correct window scroll position when it is enabled again. The Marko tags accept the same callback type.
+
 ## 3.19.13
 
 ### Patch Changes

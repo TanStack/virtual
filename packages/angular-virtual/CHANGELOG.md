@@ -1,5 +1,33 @@
 # @tanstack/angular-virtual
 
+## 6.1.18
+
+### Patch Changes
+
+- Updated dependencies [[`264aba1`](https://github.com/TanStack/virtual/commit/264aba1c96baf1086d79b466bbf495536db55607), [`181257e`](https://github.com/TanStack/virtual/commit/181257e734ca8df0c32e53f4ae41c648957508b7), [`ff96797`](https://github.com/TanStack/virtual/commit/ff967974a7b906cb9e483ffafde89f585f8149a6)]:
+  - @tanstack/virtual-core@3.19.17
+
+## 6.1.17
+
+### Patch Changes
+
+- Updated dependencies [[`09ee96c`](https://github.com/TanStack/virtual/commit/09ee96c33f19b146f19bdc5cd4e5b9414dbebca1)]:
+  - @tanstack/virtual-core@3.19.16
+
+## 6.1.16
+
+### Patch Changes
+
+- Updated dependencies [[`f78d04a`](https://github.com/TanStack/virtual/commit/f78d04a7af537c4b14de79d11ca4750e0ed01266), [`5a6a279`](https://github.com/TanStack/virtual/commit/5a6a279dfd1856a4a33794d75504f52a60cb828f)]:
+  - @tanstack/virtual-core@3.19.15
+
+## 6.1.15
+
+### Patch Changes
+
+- Updated dependencies [[`38ca5d9`](https://github.com/TanStack/virtual/commit/38ca5d9cf968f4d9581509bd553c4aee2fdafc78), [`d40d8c8`](https://github.com/TanStack/virtual/commit/d40d8c8fd584b0db9fedbdef4f1fc961e65b380d), [`4f32cb3`](https://github.com/TanStack/virtual/commit/4f32cb3168dc3beaa30c91535466d6c0d3844e31)]:
+  - @tanstack/virtual-core@3.19.14
+
 ## 6.1.14
 
 ### Patch Changes

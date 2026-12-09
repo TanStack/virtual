@@ -1691,6 +1691,229 @@ test('iOS hold: a resize landing between a command and its read-back does not fl
   })
 })
 
+// A command whose target is above the element's reach while a correction is
+// held: written the hold short, it would clamp at the element's 0 (#1405).
+for (const behavior of ['auto', 'smooth'] as const) {
+  test(`iOS hold (#1405): scrollToIndex(0) (${behavior}) after a tap reaches the top under a held correction`, () => {
+    withFakeIOSUserAgent(() => {
+      const { v, el, scrollToFn, scroll, touch } = makeIOSTouchVirtualizer({
+        scrollTop: 200,
+      })
+      // The element clamps a write to its range; a smooth one reports later.
+      scrollToFn.mockImplementation(
+        (offset: number, { adjustments = 0, behavior: b } = {}) => {
+          if (b !== 'smooth') el.scrollTop = Math.max(0, offset + adjustments)
+        },
+      )
+      touch('touchstart')
+      touch('touchend') // a tap: its tail holds the correction
+      v.resizeItem(0, 100) // above the viewport: held
+      expect(v['_holdOffset']).toBe(50)
+
+      v.scrollToIndex(0, { align: 'start', behavior })
+      // The hold is written first, where the reader is, then the command.
+      expect(
+        scrollToFn.mock.calls.map(([offset, opts]) => [
+          offset + (opts.adjustments ?? 0),
+          opts.behavior,
+        ]),
+      ).toEqual([
+        [250, undefined],
+        [0, behavior],
+      ])
+      scroll(0, behavior === 'smooth')
+      scroll(0, false)
+
+      expect(v['_holdOffset']).toBe(0)
+      expect(v.scrollOffset).toBe(0)
+      expect(v['getMeasurements']()[0]!.start - el.scrollTop).toBe(0)
+      expect(v.scrollState).not.toBeNull()
+    })
+  })
+}
+
+// After a tap at 200 that grew row 0 by 50 (held), with an element that
+// clamps writes to its range.
+function tapHold50() {
+  const h = makeIOSTouchVirtualizer({ scrollTop: 200 })
+  h.scrollToFn.mockImplementation(
+    (offset: number, { adjustments = 0, behavior } = {}) => {
+      if (behavior !== 'smooth')
+        h.el.scrollTop = Math.max(0, offset + adjustments)
+    },
+  )
+  h.touch('touchstart')
+  h.touch('touchend')
+  h.v.resizeItem(0, 100)
+  expect(h.v['_holdOffset']).toBe(50)
+  const writes = () =>
+    h.scrollToFn.mock.calls.map(
+      ([offset, opts]) => offset + (opts.adjustments ?? 0),
+    )
+  return { ...h, writes }
+}
+
+for (const target of [0, 20, 49]) {
+  test(`iOS hold (#1405): scrollToOffset(${target}) below the hold lands`, () => {
+    withFakeIOSUserAgent(() => {
+      const { v, el, scroll, writes } = tapHold50()
+      v.scrollToOffset(target)
+      expect(writes()).toEqual([250, target])
+      scroll(target, false)
+      expect(v['_holdOffset']).toBe(0)
+      expect(v.scrollOffset).toBe(target)
+      expect(el.scrollTop).toBe(target)
+    })
+  })
+}
+
+test('iOS hold (#1405): a target equal to the hold keeps the old path', () => {
+  withFakeIOSUserAgent(() => {
+    const { v, writes } = tapHold50()
+    // Written the hold short: 50 - 50 = 0, which the element can take.
+    v.scrollToOffset(50)
+    expect(writes()).toEqual([0])
+    expect(v['_holdOffset']).toBe(50)
+  })
+})
+
+test('iOS hold (#1405): a negative hold keeps the old path', () => {
+  withFakeIOSUserAgent(() => {
+    const { v, scrollToFn, touch } = makeIOSTouchVirtualizer({
+      scrollTop: 200,
+    })
+    touch('touchstart')
+    touch('touchend')
+    v.resizeItem(0, 20) // above the viewport, shrinks: held
+    expect(v['_holdOffset']).toBe(-30)
+    v.scrollToIndex(0, { align: 'start' })
+    // One write, the hold short (0 + 30); the hold is written later.
+    expect(
+      scrollToFn.mock.calls.map(([o, opts]) => o + (opts.adjustments ?? 0)),
+    ).toEqual([30])
+    expect(v['_holdOffset']).toBe(-30)
+  })
+})
+
+test('iOS hold (#1405): under a finger still down the hold is not written first', () => {
+  withFakeIOSUserAgent(() => {
+    const { v, scrollToFn, touch } = makeIOSTouchVirtualizer({
+      scrollTop: 200,
+    })
+    touch('touchstart') // the finger stays down: iOS ignores writes
+    v.resizeItem(0, 100)
+    expect(v['_holdOffset']).toBe(50)
+    v.scrollToIndex(0, { align: 'start' })
+    // A known limit: written the hold short, as before.
+    expect(
+      scrollToFn.mock.calls.map(([o, opts]) => o + (opts.adjustments ?? 0)),
+    ).toEqual([-50])
+    expect(v['_holdOffset']).toBe(50)
+  })
+})
+
+test('iOS 27 hold (#1405): scrollToIndex(0) waiting for a fling lands when the tail closes', () => {
+  // A fling from 2000, now passing 1500, that grew row 0 by 50.
+  const h = makeDeferralHarness({ start: 2000, ios27: true })
+  h.touch('touchstart')
+  h.run(() => h.scroll(true, 2010))
+  h.touch('touchend')
+  h.run(() => h.scroll(true, 1500))
+  h.run(() => h.v.resizeItem(0, 100))
+  expect(h.v['_holdOffset']).toBe(50)
+  h.writes.length = 0
+
+  h.run(() => h.v.scrollToIndex(0, { align: 'start' }))
+  expect(h.writes).toEqual([])
+  h.run(() => h.scroll(false))
+  // The hold is written first, then the command, at the top.
+  h.expireTail()
+  expect(h.writes).toEqual([1550, 0])
+  h.run(() => {
+    h.scroll(false, 0)
+    h.frame()
+    h.frame()
+  })
+  expect(h.v['_holdOffset']).toBe(0)
+  expect(h.rowTop(0)).toBe(0)
+  expect(h.v.scrollState).toBeNull()
+})
+
+// The same with a consumer that commits the sizer after the hold's notify
+// (not inside `onChange`): the element keeps its old max for the command's
+// write. 10 rows of 50, viewport 200, max 300; 4 rows above the viewport
+// grow by 200 each, so the hold is 800 and row 3 starts at 750.
+function lateSizerUnderHold() {
+  const h = makeDeferralHarness({ ios: true, start: 200 })
+  // As an adapter does: the sizer commits, then `_willUpdate` runs.
+  const commit = () => {
+    h.el.scrollHeight = h.v.getTotalSize()
+    h.run(() => h.v._willUpdate())
+  }
+  h.run(() => {
+    h.v.setOptions({
+      ...h.v.options,
+      count: 10,
+      scrollToFn: (offset, { adjustments = 0 }) => {
+        h.writes.push(offset + adjustments)
+        h.el.scrollTop = Math.max(
+          0,
+          Math.min(offset + adjustments, h.el.scrollHeight - h.el.clientHeight),
+        )
+      },
+    })
+    h.v._willUpdate()
+  })
+  commit()
+  h.run(() => h.scroll(false, 200))
+  h.touch('touchstart')
+  h.touch('touchend')
+  h.run(() => h.scroll(true, 200))
+  h.run(() => {
+    for (let i = 0; i < 4; i++) h.v.resizeItem(i, 250)
+  })
+  expect(h.v['_holdOffset']).toBe(800)
+  h.writes.length = 0
+  return { h, commit }
+}
+
+test('iOS hold (#1405): scrollToIndex below the hold lands once a late sizer commits', () => {
+  const { h, commit } = lateSizerUnderHold()
+  h.run(() => h.v.scrollToIndex(3, { align: 'start' }))
+  // Written at the max the element has, not past it.
+  expect(h.writes).toEqual([1000, 300])
+  h.run(() => h.scroll(false))
+  commit()
+  h.run(() => {
+    for (let i = 0; i < 10; i++) {
+      h.advance(16)
+      h.frame()
+      h.scroll(false)
+    }
+  })
+  expect(h.el.scrollTop).toBe(750)
+  expect(h.rowTop(3)).toBe(0)
+  expect(h.v.scrollState).toBeNull()
+})
+
+test('iOS hold (#1405): scrollToOffset below the hold ends at the max a late sizer leaves', () => {
+  const { h, commit } = lateSizerUnderHold()
+  h.run(() => h.v.scrollToOffset(760))
+  expect(h.writes).toEqual([1000, 300])
+  h.run(() => h.scroll(false))
+  commit()
+  h.run(() => {
+    for (let i = 0; i < 10; i++) {
+      h.advance(16)
+      h.frame()
+      h.scroll(false)
+    }
+  })
+  // As if issued after the flush: clamped to the max, and done.
+  expect(h.el.scrollTop).toBe(300)
+  expect(h.v.scrollState).toBeNull()
+})
+
 // A compensation write clamped by a not-yet-grown sizer is retried once the
 // sizer grows (#1258). That retry is a write like any other: it must wait
 // while a touch owns the scroll, and go out once the tail closes (#1327).
