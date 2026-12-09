@@ -536,6 +536,7 @@ A few cases to know about:
 - The scroll element going away includes the component unmounting, so `onEnd(false)` can run after it has. Guard anything that must not run then.
 - The scroll that [`followOnAppend`](#followonappend) makes for appended items replaces a command in flight. A `scrollToEnd` carries on as that scroll and reports when it lands; any other command reports `false`.
 - On an empty list `scrollToIndex` reports `false`, as there is no item to go to, and `scrollToEnd` reports `true`.
+- A user scroll ends an instant `scrollToIndex` or `scrollToEnd` straight away. It does not end a `scrollToOffset`, a `scrollBy`, or a smooth scroll that is still travelling: `onEnd` then reports `false` only when the virtualizer gives up on the target, about five seconds later, or `true` if the position is back at the target before that.
 
 ### `cancelScroll`
 

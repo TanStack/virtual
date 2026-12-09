@@ -2443,6 +2443,76 @@ test('onEnd: the user scrolling away reports false', async () => {
   expect(v['scrollState']).toBeNull()
 })
 
+// A known limit: only an instant index or end command yields to a user scroll
+// (`externalRetiresCommand`). These pin what `onEnd` reports for the others
+// until that changes.
+test.each([
+  {
+    command: 'scrollToOffset',
+    run: (v: Virtualizer<any, any>, onEnd: (reached: boolean) => void) =>
+      v.scrollToOffset(1000, { onEnd }),
+    reports: [1000],
+  },
+  {
+    command: 'scrollBy',
+    run: (v: Virtualizer<any, any>, onEnd: (reached: boolean) => void) =>
+      v.scrollBy(1000, { onEnd }),
+    reports: [1000],
+  },
+  {
+    command: 'a smooth scrollToIndex still travelling',
+    run: (v: Virtualizer<any, any>, onEnd: (reached: boolean) => void) =>
+      v.scrollToIndex(40, { align: 'start', behavior: 'smooth', onEnd }),
+    reports: [400, 900],
+  },
+])(
+  'onEnd: the user scrolling away from $command reports false only when reconcile gives up',
+  async ({ run, reports }) => {
+    vi.useFakeTimers()
+    try {
+      const onEnd = vi.fn()
+      const { v, scroll, frames } = setupHandDrivenScroll()
+
+      run(v, onEnd)
+      for (const offset of reports) scroll(offset, true)
+      // The user wheels back up, and stays there.
+      scroll(300, true)
+      scroll(300, false)
+      frames(5)
+      await microtasks()
+      expect(onEnd).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(5001)
+      frames(1)
+      await microtasks()
+      expect(onEnd).toHaveBeenCalledTimes(1)
+      expect(onEnd).toHaveBeenCalledWith(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
+test('onEnd: an offset command the user scrolled away from reports true if they come back to its target', async () => {
+  const onEnd = vi.fn()
+  const { v, scroll, frames } = setupHandDrivenScroll()
+
+  v.scrollToOffset(1000, { onEnd })
+  scroll(1000, true)
+  scroll(700, true)
+  frames(5)
+  await microtasks()
+  expect(onEnd).not.toHaveBeenCalled()
+
+  // Same limit: the command is still in flight, so being at its target again
+  // reads as having reached it.
+  scroll(1000, true)
+  frames(2)
+  await microtasks()
+  expect(onEnd).toHaveBeenCalledTimes(1)
+  expect(onEnd).toHaveBeenCalledWith(true)
+})
+
 test('onEnd: a target never reached reports false when reconcile gives up', async () => {
   vi.useFakeTimers()
   try {
