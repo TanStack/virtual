@@ -651,6 +651,20 @@ test('#1218: re-measuring a viewport-spanning item does not drift scroll', () =>
   expect(scrollToFn).not.toHaveBeenCalled()
 })
 
+test('#1218: re-measuring a spanning item first measured at its estimate does not drift scroll', () => {
+  // The first measurement matches the estimate, so the size does not change,
+  // but the item has been measured and a later growth is not a first measurement.
+  const { v, scrollToFn } = makeAdjustmentVirtualizer(175)
+  v.resizeItem(3, 50)
+  scrollToFn.mockClear()
+
+  const before = v.scrollOffset
+  v.resizeItem(3, 160)
+
+  expect(v.scrollOffset).toBe(before)
+  expect(scrollToFn).not.toHaveBeenCalled()
+})
+
 test('#1218: re-measuring an entirely-above item still anchors (no regression)', () => {
   // Item 1: start=50, end=100 — fully above the fold at 175.
   const { v } = makeAdjustmentVirtualizer(175)
