@@ -1,5 +1,17 @@
 # @tanstack/virtual-core
 
+## 3.19.18
+
+### Patch Changes
+
+- [#1426](https://github.com/TanStack/virtual/pull/1426) [`f0e4273`](https://github.com/TanStack/virtual/commit/f0e4273c94555a2a7f7b5491583ac43ce8b05177) - `scrollToIndex` with `align: 'auto'` now shows the start of an item larger than the viewport, like `scrollIntoView({ block: 'nearest' })`, and doesn't move when the item already fills the viewport. Before, it aligned the end of the item to the bottom of the viewport, so its top was out of view.
+
+- [#1425](https://github.com/TanStack/virtual/pull/1425) [`4c7bc6a`](https://github.com/TanStack/virtual/commit/4c7bc6ab3e23f80e5ee7312b7f7a09e945ac4a38) - Record the size of an item measured at exactly its estimate. It was only cached when it differed from the estimate, so a later resize of that item was handled as its first measurement: an item spanning the top of the viewport moved the scroll position by its growth, and the synchronous `measureElement` path read the DOM size again on every render.
+
+- [#1427](https://github.com/TanStack/virtual/pull/1427) [`81d7767`](https://github.com/TanStack/virtual/commit/81d7767d09551f754bcb015ddee7b0d545679f50) - Restore each item's lane from `initialMeasurementsCache` when `lanes` is above 1. Only the sizes were restored, so in the default `laneAssignmentMode: 'estimate'` the lanes were picked again from the measured sizes, and a `takeSnapshot()` restored into a different layout than the one it was taken from.
+
+- [#1429](https://github.com/TanStack/virtual/pull/1429) [`b5d5bf5`](https://github.com/TanStack/virtual/commit/b5d5bf53f74b1127e9741b0fae868ac7238786ed) - Support `isRtl` on horizontal window virtualizers. In a `dir="rtl"` document `window.scrollX` is 0 at the start and negative towards the end, like an RTL element's `scrollLeft`, but the window was read and written as is: scrolling never advanced the range and `scrollToIndex`, `scrollToOffset` and `scrollBy` were clamped to the start. The window offset is now negated under `isRtl`, as for elements, and so is the `window.scrollX` the window virtualizers read for their default `initialOffset`.
+
 ## 3.19.17
 
 ### Patch Changes

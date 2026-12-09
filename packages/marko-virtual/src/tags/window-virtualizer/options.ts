@@ -119,7 +119,7 @@ export function buildOptions(
       (() =>
         typeof document !== 'undefined'
           ? input.horizontal
-            ? window.scrollX
+            ? window.scrollX * (input.isRtl ? -1 : 1)
             : window.scrollY
           : 0),
     initialRect: input.initialRect,
