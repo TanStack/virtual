@@ -229,6 +229,370 @@ for (const behavior of ['auto', 'smooth'] as const) {
   })
 }
 
+test('WebKit (#1406): a hold made while a smooth command travels is written, and the command lands', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    // A smooth write leaves the element where it is; the test moves it
+    // along the way as the animation would.
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        h.writes.push(offset + adjustments)
+        if (behavior !== 'smooth') {
+          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+        }
+      },
+    })
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    expect(h.writes).toEqual([0])
+    h.scroll(true, 1500)
+    h.frame()
+
+    h.el._dispatch('wheel')
+    prepend(h)
+    expect(h.v['_holdOffset']).toBe(600)
+
+    // The animation travels on to where it was aimed, row 0 600px short.
+    h.scroll(true, 1000)
+    h.frame()
+    // Where the reader sees row 34, as exposed.
+    const shown = () =>
+      h.v.getVirtualItems().find((item) => item.index === 34)!.start -
+      h.el.scrollTop
+    const top = shown()
+    h.writes.length = 0
+
+    // The wheel rests: the hold is written where the reader is, which stops
+    // the animation, and the command is written again from there.
+    h.expireTail()
+    expect(h.writes).toEqual([1600, 0])
+    expect(shown()).toBe(top)
+    for (const offset of [800, 0]) {
+      h.scroll(true, offset)
+      h.frame()
+    }
+    h.scroll(false)
+    for (let i = 0; i < 5; i++) h.frame()
+
+    expect(h.v['_holdOffset']).toBe(0)
+    expect(h.el.scrollTop).toBe(0)
+    expect(h.rowTop(0)).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
+test('WebKit (#1406): a smooth command aimed before a wheel hold lands when the element reaches the top under the wheel', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        h.writes.push(offset + adjustments)
+        if (behavior !== 'smooth') {
+          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+        }
+      },
+    })
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+    h.el._dispatch('wheel')
+    prepend(h)
+    h.writes.length = 0
+
+    // The animation reaches the top, the layout 600px short of row 0.
+    h.el._dispatch('wheel')
+    h.scroll(true, 0)
+    h.frame()
+    expect(h.writes).toEqual([])
+    h.frame()
+    expect(h.writes).toEqual([600, 0])
+    for (const offset of [300, 0]) {
+      h.scroll(true, offset)
+      h.frame()
+    }
+    h.scroll(false)
+    for (let i = 0; i < 5; i++) h.frame()
+
+    expect(h.v['_holdOffset']).toBe(0)
+    expect(h.el.scrollTop).toBe(0)
+    expect(h.rowTop(0)).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
+test('WebKit (#1406): a smooth command retargeted under the wheel hold lands', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        h.writes.push(offset + adjustments)
+        if (behavior !== 'smooth') {
+          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+        }
+      },
+    })
+    h.v.scrollToIndex(5, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+    h.el._dispatch('wheel')
+    prepend(h)
+    expect(h.v['_holdOffset']).toBe(600)
+
+    // A row above the target is measured: reconcile retargets the smooth
+    // command under the hold, past what the element can reach.
+    h.v.resizeItem(2, 70)
+    h.frame()
+    h.scroll(true, 1000)
+    h.frame()
+
+    // The animation travels to the last write.
+    h.expireTail()
+    h.scroll(true, Math.max(0, h.writes.at(-1)!))
+    h.frame()
+    h.scroll(false)
+    for (let i = 0; i < 10; i++) {
+      h.frame()
+      h.scroll(false)
+    }
+
+    expect(h.v['_holdOffset']).toBe(0)
+    expect(h.rowTop(5)).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
+for (const behavior of ['auto', 'smooth'] as const) {
+  test(`WebKit (#1406): a command (${behavior}) started from the flush's onChange is not overwritten`, () => {
+    withUserAgent(SAFARI, () => {
+      const h = endAnchoredAt2000()
+      let held = false
+      let started = false
+      const calls: Array<[number, ScrollBehavior | undefined]> = []
+      h.v.setOptions({
+        ...h.v.options,
+        scrollToFn: (offset, { adjustments = 0, behavior: b }) => {
+          h.writes.push(offset + adjustments)
+          calls.push([offset + adjustments, b])
+          if (b !== 'smooth') {
+            h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+          }
+        },
+        // The consumer starts a new command while the hold is written.
+        onChange: (v) => {
+          if (v['_holdOffset'] !== 0) held = true
+          else if (held && !started) {
+            started = true
+            v.scrollToOffset(3000, { behavior })
+          }
+        },
+      })
+      h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+      h.scroll(true, 1500)
+      h.frame()
+      h.el._dispatch('wheel')
+      prepend(h)
+      h.scroll(true, 1000)
+      h.frame()
+      calls.length = 0
+
+      h.expireTail()
+      expect(started).toBe(true)
+      // Nothing is written after the new command.
+      expect(calls.at(-1)).toEqual([3000, behavior])
+      if (behavior === 'smooth') h.scroll(true, 3000)
+      h.scroll(false, 3000)
+      for (let i = 0; i < 5; i++) h.frame()
+      expect(h.v.scrollOffset).toBe(3000)
+      expect(h.v.scrollState).toBeNull()
+    })
+  })
+}
+
+test('WebKit (#1406): a re-aimed scrollToOffset ends at the max a late sizer leaves', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    // The consumer commits the sizer after the notify, not inside `onChange`:
+    // scrollHeight only moves on commit().
+    const max = () => h.el.scrollHeight - h.el.clientHeight
+    const commit = () => {
+      h.el.scrollHeight = h.v.getTotalSize()
+    }
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        h.writes.push(offset + adjustments)
+        if (behavior !== 'smooth') {
+          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, max()))
+        }
+      },
+    })
+    h.v.scrollToOffset(4700, { behavior: 'smooth' })
+    h.scroll(true, 3000)
+    h.frame()
+    h.el._dispatch('wheel')
+    prepend(h)
+    commit()
+    h.scroll(true, 3500)
+    h.frame()
+    h.writes.length = 0
+
+    // The hold is written and the command again, before the sizer has grown
+    // by the hold: the command is written at the max the element has.
+    h.expireTail()
+    expect(h.writes).toEqual([4100, 4800])
+    h.scroll(true, 4800)
+    commit()
+    h.frame()
+    h.scroll(false)
+    for (let i = 0; i < 10; i++) {
+      h.frame()
+      h.scroll(false)
+    }
+
+    expect(h.el.scrollTop).toBe(4800)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
+// A smooth write leaves the element where it is; a test moves it along the
+// way as the animation would. An instant write clamps to the range.
+function animateSmooth(h: ReturnType<typeof endAnchoredAt2000>) {
+  h.v.setOptions({
+    ...h.v.options,
+    scrollToFn: (offset, { adjustments = 0, behavior }) => {
+      h.writes.push(offset + adjustments)
+      if (behavior !== 'smooth') {
+        h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+      }
+    },
+  })
+}
+
+test('WebKit (#1406): a smooth command is aimed again after each wheel burst', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    animateSmooth(h)
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+
+    h.el._dispatch('wheel')
+    prepend(h)
+    h.scroll(true, 1000)
+    h.frame()
+    h.writes.length = 0
+    h.expireTail()
+    expect(h.writes).toEqual([1600, 0])
+
+    // A second burst while the command travels again.
+    h.scroll(true, 1200)
+    h.frame()
+    h.el._dispatch('wheel')
+    h.v.setOptions({ ...h.v.options, count: 124, getItemKey: (i) => i - 24 })
+    h.v._willUpdate()
+    expect(h.v['_holdOffset']).toBe(600)
+    h.scroll(true, 800)
+    h.frame()
+    h.writes.length = 0
+    h.expireTail()
+    expect(h.writes).toEqual([1400, 0])
+
+    h.scroll(true, 0)
+    h.frame()
+    h.scroll(false)
+    for (let i = 0; i < 5; i++) h.frame()
+    expect(h.v['_holdOffset']).toBe(0)
+    expect(h.rowTop(0)).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
+test('WebKit (#1406): the wheel hold ending in a bounce at the top writes nothing', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    animateSmooth(h)
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+    h.el._dispatch('wheel')
+    prepend(h)
+    h.writes.length = 0
+
+    // The element bounces past the top: WebKit would drop a write.
+    h.scroll(true, -20)
+    h.frame()
+    h.frame()
+    h.expireTail()
+    expect(h.writes).toEqual([])
+    expect(h.v['_holdOffset']).toBe(600)
+  })
+})
+
+test('WebKit (#1406): a re-aimed offset target a trim moved below 0 lands at the top', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    animateSmooth(h)
+    h.v.scrollToOffset(100, { behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+
+    // 12 rows of 50px above the reader are trimmed under the wheel: the
+    // anchor is held, and the offset target moves with it to -500.
+    h.el._dispatch('wheel')
+    h.v.setOptions({ ...h.v.options, count: 88, getItemKey: (i) => i + 12 })
+    h.v._willUpdate()
+    expect(h.v['_holdOffset']).toBe(-600)
+    h.scroll(true, 1000)
+    h.frame()
+    h.writes.length = 0
+
+    h.expireTail()
+    expect(h.writes).toEqual([400, 0])
+    h.scroll(true, 0)
+    h.frame()
+    h.scroll(false)
+    for (let i = 0; i < 5; i++) h.frame()
+    expect(h.el.scrollTop).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
+test("WebKit (#1406): a command cancelled from the flush's onChange is not written again", () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    let held = false
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        h.writes.push(offset + adjustments)
+        if (behavior !== 'smooth') {
+          h.el.scrollTop = Math.max(0, Math.min(offset + adjustments, 4800))
+        }
+      },
+      onChange: (v) => {
+        if (v['_holdOffset'] !== 0) held = true
+        else if (held) v.cancelScroll()
+      },
+    })
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 1500)
+    h.frame()
+    h.el._dispatch('wheel')
+    prepend(h)
+    h.scroll(true, 1000)
+    h.frame()
+    h.writes.length = 0
+
+    // The hold is written where the reader is, and nothing after it.
+    h.expireTail()
+    expect(h.writes).toEqual([1600])
+    expect(h.v['_holdOffset']).toBe(0)
+    expect(h.v.scrollState).toBeNull()
+  })
+})
+
 test('WebKit: a correction with no wheel input is written at once', () => {
   withUserAgent(SAFARI, () => {
     const h = endAnchoredAt2000()
