@@ -2660,6 +2660,17 @@ export class Virtualizer<
     const layoutMax =
       this._getLayoutTotalSize() + this.options.scrollMargin - this.getSize()
     if (layoutMax > 0) return false
+    // The range read below is the committed sizer's only if the adapter drew
+    // this layout. An adapter that calls `_willUpdate` before it draws (Solid
+    // in `onChange`, Vue and Lit from `setOptions`) still has the old sizer,
+    // and other content after the list can give the new one a range.
+    if (
+      this._drawnListEnd !==
+      Math.max(this._getLayoutTotalSize() - this._holdOffset, 0) +
+        this.options.scrollMargin
+    ) {
+      return false
+    }
     const elementMax = this._elementMaxScrollOffset()
     return elementMax !== null && elementMax <= 0.5
   }
