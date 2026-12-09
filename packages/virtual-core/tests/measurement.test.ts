@@ -165,6 +165,50 @@ test('measure() should fully invalidate when a later index was dirtied without a
   expect(m[2]!.size).toBe(50)
 })
 
+test('measure() should fully invalidate when an item is resized before the next getMeasurements()', () => {
+  const virtualizer = new Virtualizer({
+    count: 6,
+    estimateSize: () => 50,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  virtualizer.resizeItem(0, 999)
+  virtualizer['getMeasurements']()
+
+  virtualizer.measure()
+  virtualizer.resizeItem(2, 888)
+
+  const m = virtualizer['getMeasurements']()
+  expect(m[0]!.size).toBe(50)
+  expect(m[2]!.start).toBe(100)
+  expect(m[2]!.size).toBe(888)
+  expect(virtualizer.getTotalSize()).toBe(50 * 5 + 888)
+})
+
+test('resizeItem() right after measure() should keep a size equal to the one measure() cleared', () => {
+  const virtualizer = new Virtualizer({
+    count: 6,
+    estimateSize: () => 50,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  virtualizer.resizeItem(0, 200)
+  virtualizer['getMeasurements']()
+
+  virtualizer.measure()
+  virtualizer.resizeItem(0, 200)
+
+  const m = virtualizer['getMeasurements']()
+  expect(m[0]!.size).toBe(200)
+  expect(m[1]!.start).toBe(200)
+})
+
 test('measure() should trigger a re-measurement on subsequent getMeasurements', () => {
   let sizeFn = (i: number) => 50
   const virtualizer = new Virtualizer({
@@ -595,6 +639,196 @@ test('RO callback should not delete cache entry if node was replaced by React', 
   expect(virtualizer.elementsCache.get(3)).toBe(nodeB)
 })
 
+// A ResizeObserver mock that follows the spec where these tests need it:
+// observing a new element queues one initial entry, observing an element that
+// is already observed does nothing, and unobserving drops any queued entry.
+function createMovedNodeHarness(
+  options: { getItemKey?: (index: number) => number | string } = {},
+) {
+  const observed = new Set<HTMLElement>()
+  const queued = new Set<HTMLElement>()
+  let roCallback: ResizeObserverCallback | null = null
+  const MockResizeObserver = vi.fn(function (cb: ResizeObserverCallback) {
+    roCallback = cb
+    return {
+      observe: (el: HTMLElement) => {
+        if (!observed.has(el)) {
+          observed.add(el)
+          queued.add(el)
+        }
+      },
+      unobserve: (el: HTMLElement) => {
+        observed.delete(el)
+        queued.delete(el)
+      },
+      disconnect: () => {
+        observed.clear()
+        queued.clear()
+      },
+    }
+  })
+
+  const mockWindow = {
+    requestAnimationFrame: vi.fn(),
+    cancelAnimationFrame: vi.fn(),
+    performance: { now: () => Date.now() },
+    ResizeObserver: MockResizeObserver,
+  }
+
+  const mockScrollElement = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollWidth: 1000,
+    scrollHeight: 5000,
+    offsetWidth: 400,
+    offsetHeight: 600,
+    ownerDocument: { defaultView: mockWindow },
+  } as unknown as HTMLDivElement
+
+  const virtualizer = new Virtualizer<HTMLDivElement, HTMLElement>({
+    count: 10,
+    // Differs from every node height below, so each first measurement is stored.
+    estimateSize: () => 50,
+    getScrollElement: () => mockScrollElement,
+    scrollToFn: vi.fn(),
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 600 })
+      return () => {}
+    },
+    observeElementOffset: (_inst, cb) => {
+      cb(0, false)
+      return () => {}
+    },
+    ...options,
+  })
+
+  virtualizer._willUpdate()
+
+  const createNode = (index: number, height: number) => {
+    const node = {
+      index,
+      offsetHeight: height,
+      isConnected: true,
+      getAttribute: () => String(node.index),
+    }
+    return node as unknown as HTMLElement & { index: number }
+  }
+
+  // Deliver the queued entries the way the browser would on the next frame.
+  const flushResizeObserver = () => {
+    const entries = [...queued].map(
+      (target) =>
+        ({
+          target,
+          borderBoxSize: [{ blockSize: target.offsetHeight, inlineSize: 400 }],
+        }) as unknown as ResizeObserverEntry,
+    )
+    queued.clear()
+    if (entries.length) {
+      roCallback!(entries, {} as ResizeObserver)
+    }
+  }
+
+  // Change a node's height; only an observed node gets an entry for it.
+  const resizeNode = (node: HTMLElement, height: number) => {
+    ;(node as any).offsetHeight = height
+    if (observed.has(node)) {
+      queued.add(node)
+    }
+  }
+
+  return { virtualizer, observed, createNode, resizeNode, flushResizeObserver }
+}
+
+test('measureElement keeps observing nodes that trade indexes (index keys)', () => {
+  // Rows are keyed by item in the framework and by index in the virtualizer.
+  // After a reorder the same two DOM nodes come back with each other's index.
+  const { virtualizer, observed, createNode, flushResizeObserver } =
+    createMovedNodeHarness()
+
+  const nodeA = createNode(1, 40)
+  const nodeB = createNode(2, 100)
+  virtualizer.measureElement(nodeA)
+  virtualizer.measureElement(nodeB)
+  flushResizeObserver()
+  expect(virtualizer.itemSizeCache.get(1)).toBe(40)
+  expect(virtualizer.itemSizeCache.get(2)).toBe(100)
+
+  nodeB.index = 1
+  nodeA.index = 2
+  virtualizer.measureElement(nodeB)
+  virtualizer.measureElement(nodeA)
+  flushResizeObserver()
+
+  expect(virtualizer.elementsCache.get(1)).toBe(nodeB)
+  expect(virtualizer.elementsCache.get(2)).toBe(nodeA)
+  expect(observed.has(nodeA)).toBe(true)
+  expect(observed.has(nodeB)).toBe(true)
+  expect(virtualizer.itemSizeCache.get(1)).toBe(100)
+  expect(virtualizer.itemSizeCache.get(2)).toBe(40)
+})
+
+test('measureElement keeps observing nodes whose keys trade places (item keys)', () => {
+  // Rows are keyed by index in the framework and by item in the virtualizer.
+  // After a reorder each DOM node keeps its index but stands for the other key.
+  let order = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']
+  const { virtualizer, observed, createNode, resizeNode, flushResizeObserver } =
+    createMovedNodeHarness({ getItemKey: (index) => order[index]! })
+
+  const node0 = createNode(0, 40)
+  const node1 = createNode(1, 100)
+  virtualizer.measureElement(node0)
+  virtualizer.measureElement(node1)
+  flushResizeObserver()
+  expect(virtualizer.itemSizeCache.get('a')).toBe(40)
+  expect(virtualizer.itemSizeCache.get('b')).toBe(100)
+
+  order = ['b', 'a', ...order.slice(2)]
+  virtualizer.setOptions({ ...virtualizer.options })
+  virtualizer.measureElement(node0)
+  virtualizer.measureElement(node1)
+  flushResizeObserver()
+
+  expect(virtualizer.elementsCache.get('b')).toBe(node0)
+  expect(virtualizer.elementsCache.get('a')).toBe(node1)
+  expect(observed.has(node0)).toBe(true)
+  expect(observed.has(node1)).toBe(true)
+
+  // node0 now renders item b and grows; the resize must still reach the cache.
+  resizeNode(node0, 220)
+  flushResizeObserver()
+  expect(virtualizer.itemSizeCache.get('b')).toBe(220)
+})
+
+test('measureElement drops the old key of a node that moved to a new index', () => {
+  // The row above was removed: the surviving node moves up one index and a
+  // new node later mounts at the index it left.
+  const { virtualizer, observed, createNode, flushResizeObserver } =
+    createMovedNodeHarness()
+
+  const nodeA = createNode(1, 40)
+  const nodeB = createNode(2, 100)
+  virtualizer.measureElement(nodeA)
+  virtualizer.measureElement(nodeB)
+  flushResizeObserver()
+  ;(nodeA as any).isConnected = false
+  virtualizer.measureElement(null)
+  nodeB.index = 1
+  virtualizer.measureElement(nodeB)
+
+  const nodeC = createNode(2, 70)
+  virtualizer.measureElement(nodeC)
+  flushResizeObserver()
+
+  expect(observed.has(nodeA)).toBe(false)
+  expect(observed.has(nodeB)).toBe(true)
+  expect(observed.has(nodeC)).toBe(true)
+  expect(virtualizer.elementsCache.get(1)).toBe(nodeB)
+  expect(virtualizer.elementsCache.get(2)).toBe(nodeC)
+  expect(virtualizer.itemSizeCache.get(1)).toBe(100)
+  expect(virtualizer.itemSizeCache.get(2)).toBe(70)
+})
+
 test('ignores connected stale ref and ResizeObserver measurements after count shrinks', () => {
   let roCallback: ResizeObserverCallback | null = null
   const MockResizeObserver = vi.fn(function (cb: ResizeObserverCallback) {
@@ -972,6 +1206,32 @@ test('measures new rows synchronously but observes them after resize delivery', 
   expect(observe).toHaveBeenCalledWith(node(11), { box: 'border-box' })
 })
 
+test('observes a row whose index is set after its ref after resize delivery', async () => {
+  let lateIndex: string | null = null
+  const late = {
+    getAttribute: (name: string) => (name === 'data-index' ? lateIndex : null),
+    isConnected: false,
+  }
+  const { virtualizer, sizes, deliver, observe, flush } = setupResizeBatch(
+    (instance, sync) => {
+      if (sync && !late.isConnected) {
+        // Solid calls the ref before its render effects set `data-index`.
+        instance.measureElement(late)
+        lateIndex = '12'
+        late.isConnected = true
+      }
+    },
+  )
+  sizes.set(12, 140)
+  sizes.set(3, 200)
+  deliver([3])
+  await flushMicrotasks()
+  expect(virtualizer.getMeasurements()[12]!.size).toBe(140)
+  expect(observe.mock.calls.map(([target]) => target)).not.toContain(late)
+  flush()
+  expect(observe).toHaveBeenCalledWith(late, { box: 'border-box' })
+})
+
 test.each(['removed', 'replaced', 'disconnected'] as const)(
   'does not register a deferred row after it is %s',
   (action) => {
@@ -998,6 +1258,213 @@ test.each(['removed', 'replaced', 'disconnected'] as const)(
     expect(observe.mock.calls.map(([target]) => target)).not.toContain(node(10))
   },
 )
+
+// ─── Rows that a render detaches in a microtask of a delivery ────────────────
+
+// The microtasks of a delivery all run before the browser gathers the next
+// observations, so `flushMicrotasks` stands for that moment.
+const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve))
+
+// A framework that renders in a microtask after `onChange`, as Vue does, and
+// unmounts a row as React and Vue do: the ref gets null first, the element
+// leaves the document after. With `syncWithoutNullRef` it renders inside
+// `onChange` and never gives the ref null, as Solid does.
+function setupMicrotaskRender({ syncWithoutNullRef = false } = {}) {
+  const observers: Array<{
+    callback: ResizeObserverCallback
+    targets: Set<any>
+  }> = []
+  const mockWindow = {
+    requestAnimationFrame: vi.fn(),
+    cancelAnimationFrame: vi.fn(),
+    performance: { now: () => Date.now() },
+    ResizeObserver: vi.fn(function (callback: ResizeObserverCallback) {
+      const targets = new Set<any>()
+      observers.push({ callback, targets })
+      return {
+        observe: (target: any) => targets.add(target),
+        unobserve: (target: any) => targets.delete(target),
+        disconnect: () => targets.clear(),
+      }
+    }),
+  }
+  const el = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollWidth: 400,
+    scrollHeight: 5000,
+    clientWidth: 400,
+    clientHeight: 500,
+    isConnected: true,
+    ownerDocument: { defaultView: mockWindow },
+  }
+  const nodes = new Map<number, any>()
+  const node = (i: number) => {
+    if (!nodes.has(i)) {
+      nodes.set(i, {
+        getAttribute: (name: string) =>
+          name === 'data-index' ? String(i) : null,
+        isConnected: true,
+      })
+    }
+    return nodes.get(i)
+  }
+  const mounted = new Set<number>()
+  const render = () => {
+    const wanted = virtualizer.getVirtualItems().map((item) => item.index)
+    for (const index of [...mounted]) {
+      if (wanted.includes(index)) continue
+      if (!syncWithoutNullRef) virtualizer.measureElement(null)
+      node(index).isConnected = false
+      mounted.delete(index)
+    }
+    for (const index of wanted) {
+      if (mounted.has(index)) continue
+      mounted.add(index)
+      virtualizer.measureElement(node(index))
+    }
+  }
+  const virtualizer = new Virtualizer({
+    count: 100,
+    estimateSize: () => 50,
+    overscan: 0,
+    getScrollElement: () => el as unknown as HTMLDivElement,
+    scrollToFn: vi.fn(),
+    measureElement: () => 50,
+    observeElementRect,
+    observeElementOffset: (_instance, cb) => {
+      cb(0, false)
+      return () => {}
+    },
+    onChange: () => (syncWithoutNullRef ? render() : queueMicrotask(render)),
+  })
+  virtualizer._willUpdate()
+  render()
+
+  const observed = () => observers.flatMap(({ targets }) => [...targets])
+  const detachedObserved = () =>
+    observed().filter((target) => !target.isConnected)
+  return {
+    virtualizer,
+    el,
+    node,
+    mounted,
+    observers,
+    observed,
+    detachedObserved,
+  }
+}
+
+test('stops observing rows that a microtask render detaches in a scroll element delivery', async () => {
+  const { el, node, mounted, observers, observed, detachedObserved } =
+    setupMicrotaskRender()
+  expect([...mounted]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+
+  el.clientHeight = 200
+  observers.find(({ targets }) => targets.has(el))!.callback([], {} as any)
+  await flushMicrotasks()
+
+  expect([...mounted]).toEqual([0, 1, 2, 3])
+  expect(detachedObserved()).toEqual([])
+  expect(observed()).toContain(node(3))
+})
+
+test('stops observing rows that a sync render detaches in a scroll element delivery without clearing their refs', () => {
+  const {
+    virtualizer,
+    el,
+    node,
+    mounted,
+    observers,
+    observed,
+    detachedObserved,
+  } = setupMicrotaskRender({ syncWithoutNullRef: true })
+  expect([...mounted]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+
+  el.clientHeight = 200
+  observers.find(({ targets }) => targets.has(el))!.callback([], {} as any)
+
+  expect([...mounted]).toEqual([0, 1, 2, 3])
+  expect(detachedObserved()).toEqual([])
+  expect([...virtualizer.elementsCache.keys()]).toEqual([0, 1, 2, 3])
+  expect(observed()).toContain(node(3))
+})
+
+test('keeps rows that are not attached yet when the scroll element is first read', () => {
+  const observe = vi.fn()
+  const mockWindow = {
+    requestAnimationFrame: vi.fn(),
+    cancelAnimationFrame: vi.fn(),
+    performance: { now: () => Date.now() },
+    ResizeObserver: vi.fn(function () {
+      return { observe, unobserve: vi.fn(), disconnect: vi.fn() }
+    }),
+  }
+  const el = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollWidth: 400,
+    scrollHeight: 5000,
+    clientWidth: 400,
+    clientHeight: 500,
+    ownerDocument: { defaultView: mockWindow },
+  } as unknown as HTMLDivElement
+  const virtualizer = new Virtualizer({
+    count: 100,
+    estimateSize: () => 50,
+    initialRect: { width: 400, height: 500 },
+    getScrollElement: () => el,
+    scrollToFn: vi.fn(),
+    observeElementRect,
+    observeElementOffset: (_instance, cb) => {
+      cb(0, false)
+      return () => {}
+    },
+  })
+  const row = {
+    getAttribute: (name: string) => (name === 'data-index' ? '0' : null),
+    isConnected: false,
+  } as unknown as HTMLElement
+
+  virtualizer.measureElement(row)
+  virtualizer._willUpdate()
+
+  expect(virtualizer.elementsCache.get(0)).toBe(row)
+  expect(observe).toHaveBeenCalledWith(row, { box: 'border-box' })
+})
+
+test('stops observing rows that a microtask render detaches in a row delivery', async () => {
+  const { virtualizer, unobserve, node, sizes, deliver } = setupResizeBatch(
+    (instance, sync) => {
+      if (!sync) return
+      queueMicrotask(() => {
+        instance.measureElement(null)
+        node(5).isConnected = false
+      })
+    },
+  )
+  sizes.set(3, 200)
+  deliver([3])
+  await flushMicrotasks()
+
+  expect(unobserve).toHaveBeenCalledWith(node(5))
+  expect(virtualizer.elementsCache.has(5)).toBe(false)
+})
+
+test('queues one microtask for any number of null refs', async () => {
+  const { virtualizer } = setupMicrotaskRender()
+  await flushMicrotasks()
+  const queue = vi.spyOn(globalThis, 'queueMicrotask')
+  try {
+    for (let i = 0; i < 5; i++) virtualizer.measureElement(null)
+    expect(queue).toHaveBeenCalledTimes(1)
+    await flushMicrotasks()
+    virtualizer.measureElement(null)
+    expect(queue).toHaveBeenCalledTimes(2)
+  } finally {
+    queue.mockRestore()
+  }
+})
 
 // ─── useAnimationFrameWithResizeObserver: frames of the scroll element's window
 
@@ -1306,3 +1773,69 @@ test('indexAttribute defaults to data-index and warns when the attribute is miss
   )
   warn.mockRestore()
 })
+
+test.each([
+  { attribute: '3', observed: true },
+  { attribute: null, observed: false },
+])(
+  'reads the index of a row that is not attached yet after its ref: %o',
+  async ({ attribute, observed }) => {
+    const observe = vi.fn()
+    const mockWindow = {
+      requestAnimationFrame: vi.fn(),
+      cancelAnimationFrame: vi.fn(),
+      performance: { now: () => Date.now() },
+      ResizeObserver: vi.fn(function () {
+        return { observe, unobserve: vi.fn(), disconnect: vi.fn() }
+      }),
+    }
+    const el = {
+      scrollTop: 0,
+      scrollLeft: 0,
+      scrollHeight: 5000,
+      clientHeight: 400,
+      ownerDocument: { defaultView: mockWindow },
+    } as unknown as HTMLDivElement
+    const virtualizer = new Virtualizer({
+      count: 10,
+      estimateSize: () => 50,
+      getScrollElement: () => el,
+      scrollToFn: vi.fn(),
+      observeElementRect: (_instance, cb) => {
+        cb({ width: 400, height: 400 })
+        return () => {}
+      },
+      observeElementOffset: (_instance, cb) => {
+        cb(0, false)
+        return () => {}
+      },
+    })
+    virtualizer._willUpdate()
+
+    const attributes: Record<string, string> = {}
+    const row = {
+      getAttribute: (name: string) => attributes[name] ?? null,
+      isConnected: false,
+    } as unknown as HTMLElement
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      // Solid calls the ref before its render effects set `data-index`.
+      virtualizer.measureElement(row)
+      if (attribute !== null) attributes['data-index'] = attribute
+      expect(warn).not.toHaveBeenCalled()
+      await flushMicrotasks()
+
+      if (observed) {
+        expect(warn).not.toHaveBeenCalled()
+        expect(virtualizer.elementsCache.get(3)).toBe(row)
+        expect(observe).toHaveBeenCalledWith(row, { box: 'border-box' })
+      } else {
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(virtualizer.elementsCache.size).toBe(0)
+        expect(observe).not.toHaveBeenCalled()
+      }
+    } finally {
+      warn.mockRestore()
+    }
+  },
+)

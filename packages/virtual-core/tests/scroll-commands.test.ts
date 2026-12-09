@@ -4,6 +4,8 @@ import {
   elementScroll,
   observeElementOffset,
   observeElementRect,
+  observeWindowOffset,
+  windowScroll,
 } from '../src/index'
 import { makeMockScrollElement } from './helpers'
 import type { VirtualizerOptions } from '../src/index'
@@ -2150,3 +2152,314 @@ test.each([
     expect(v.getVirtualItems().at(-1)!.index).toBeGreaterThanOrEqual(54)
   },
 )
+
+test('a correction clamped at the top during a command is not left waiting for a scroll event', () => {
+  // Three rows estimated at 100px in a 400px viewport, anchored to the end:
+  // the list fits, so it is at the end at offset 0. A row measuring smaller
+  // keeps the end pinned with a write to -8, which the browser clamps to 0
+  // from an element already there, so no scroll event reports it.
+  const { v, el } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.scrollToIndex(2, { align: 'end' })
+  expect(el.scrollTop).toBe(0)
+  expect(v['_awaitingCommandReadBack']()).toBe(false)
+
+  v.resizeItem(0, 92)
+  expect(el.scrollTop).toBe(0)
+  expect(v.scrollOffset).toBe(0)
+  // The recorded write matches the clamp, so it does not read as one the
+  // element has yet to report.
+  expect(v['_awaitingCommandReadBack']()).toBe(false)
+})
+
+test('an offset command in flight when a correction is clamped at the top still retires', () => {
+  // As above, with a `scrollToOffset(0)` in flight: the correction moves the
+  // command's target with it, to -8. Left there, reconcile waits at 0 for a
+  // position the element cannot reach.
+  const { v, el, frames } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.scrollToOffset(0)
+  v.resizeItem(0, 92)
+  expect(v['scrollState']).toMatchObject({ index: null, lastTargetOffset: 0 })
+  frames(2)
+
+  expect(el.scrollTop).toBe(0)
+  expect(v.scrollOffset).toBe(0)
+  expect(v['scrollState']).toBeNull()
+})
+
+test('a correction on a list that fits its viewport is adopted as 0, with a notify', () => {
+  // Three rows estimated at 100px in a 400px viewport, anchored to the end.
+  // The last row grows by 24px: the end stays pinned with a write to 24,
+  // which the browser clamps to 0 from an element already there, so no
+  // scroll event reports it and the sizer never grows past the viewport.
+  const onChange = vi.fn()
+  const { v, el } = setupHandDrivenScroll({
+    onChange,
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.resizeItem(2, 124)
+  expect(el.scrollTop).toBe(0)
+  expect(onChange.mock.lastCall![0].scrollOffset).toBe(24)
+
+  // The consumer renders: the sizer is committed, still shorter than the
+  // viewport, so 0 is the only position.
+  onChange.mockClear()
+  v.getTotalSize()
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(0)
+  expect(onChange).toHaveBeenCalledTimes(1)
+  expect(onChange.mock.calls[0][0].scrollOffset).toBe(0)
+
+  // A command to the end writes 0, where the element already is. It is not
+  // left waiting for a scroll event that cannot come.
+  v.scrollToIndex(2, { align: 'end' })
+  expect(v['_awaitingCommandReadBack']()).toBe(false)
+})
+
+test('an offset command in flight when a fits-the-viewport correction is adopted still retires', () => {
+  // The correction moves an offset command's target with it (to 24). Adopting
+  // 0 has to bring the target back too, or reconcile waits at 0 for a target
+  // of 24 until the safety valve.
+  const { v, el, frames } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.scrollToOffset(0)
+  v.resizeItem(2, 124)
+  expect(v['scrollState']).toMatchObject({ index: null, lastTargetOffset: 24 })
+
+  v.getTotalSize()
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(0)
+  expect(v['scrollState']).toMatchObject({ lastTargetOffset: 0 })
+  frames(2)
+
+  expect(el.scrollTop).toBe(0)
+  expect(v['scrollState']).toBeNull()
+})
+
+test('a fits-the-viewport correction is not adopted before the adapter draws the new sizer', () => {
+  // `_willUpdate` can run before the adapter draws (Vue and Lit call it from
+  // `setOptions`, Solid inside `onChange`). The element still has the old
+  // sizer then, so its range says nothing about the new one.
+  const { v, el } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+  v.getTotalSize()
+
+  v.resizeItem(2, 124)
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(24)
+
+  // The adapter draws and commits: still shorter than the viewport.
+  v.getTotalSize()
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(0)
+})
+
+test.each([
+  ['after the sizer is committed', false],
+  ['inside onChange, before the sizer is committed', true],
+])(
+  'a correction on a list made scrollable by content after it keeps the end pinned: _willUpdate %s',
+  (_name, willUpdateFirst) => {
+    // Three 100px rows and a 90px footer in a 400px viewport: the element
+    // has no range. The last row grows by 24px, which gives it one of 14px
+    // once the sizer is committed. The clamped write must stay pending for
+    // that, not be adopted as 0 against the old sizer.
+    const FOOTER = 90
+    let mounted = false
+    const commit = (inst: Virtualizer<any, any>) => {
+      el.scrollHeight = Math.max(400, inst.getTotalSize() + FOOTER)
+    }
+    const { v, el } = setupHandDrivenScroll({
+      count: 3,
+      estimateSize: () => 100,
+      anchorTo: 'end',
+      observeElementRect: (_inst, cb) => {
+        cb({ width: 400, height: 400 })
+        return () => {}
+      },
+      onChange: (inst) => {
+        if (!mounted || !willUpdateFirst) return
+        inst._willUpdate()
+        commit(inst)
+      },
+    })
+    el.clientHeight = 400
+    el.scrollHeight = 400
+    v.getTotalSize()
+    mounted = true
+
+    v.resizeItem(2, 124)
+    if (!willUpdateFirst) {
+      commit(v)
+      v._willUpdate()
+    }
+
+    expect(el.scrollTop).toBe(14)
+  },
+)
+
+// The window of a dir="rtl" document scrolls the same way: scrollX is 0 at the
+// start and negative towards the end, clamped to
+// [-(scrollWidth - innerWidth), 0].
+function setupRtlWindow() {
+  const rafCallbacks: Array<FrameRequestCallback> = []
+  const win = makeMockScrollElement({
+    scrollX: 0,
+    scrollY: 0,
+    innerWidth: 500,
+    innerHeight: 120,
+    document: { documentElement: { scrollWidth: 10000, scrollHeight: 120 } },
+    requestAnimationFrame: (cb: FrameRequestCallback) => rafCallbacks.push(cb),
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  })
+  win.window = win
+  win.scrollTo = ({ left }: ScrollToOptions) => {
+    win.scrollX = Math.min(0, Math.max(left!, win.innerWidth - 10000))
+    rafCallbacks.push(() => win._dispatch('scroll'))
+  }
+  const v = new Virtualizer<Window, HTMLDivElement>({
+    count: 100,
+    horizontal: true,
+    isRtl: true,
+    estimateSize: () => 100,
+    getScrollElement: () => win,
+    scrollToFn: windowScroll,
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 500, height: 120 })
+      return () => {}
+    },
+    observeElementOffset: observeWindowOffset,
+  })
+  v._willUpdate()
+  v.getVirtualItems()
+  const settle = () => {
+    for (let i = 0; i < 10 && rafCallbacks.length > 0; i++) {
+      rafCallbacks.splice(0).forEach((cb) => cb(0))
+    }
+  }
+  settle()
+  return { v, win, settle }
+}
+
+test.each([
+  {
+    command: 'scrollToIndex',
+    run: (v: Virtualizer<any, any>) => v.scrollToIndex(50, { align: 'start' }),
+  },
+  {
+    command: 'scrollToOffset',
+    run: (v: Virtualizer<any, any>) => v.scrollToOffset(5000),
+  },
+  { command: 'scrollBy', run: (v: Virtualizer<any, any>) => v.scrollBy(5000) },
+])(
+  'isRtl: $command moves a horizontal window with the default windowScroll',
+  ({ run }) => {
+    const { v, win, settle } = setupRtlWindow()
+
+    run(v)
+    settle()
+
+    expect(win.scrollX).toBe(-5000)
+    expect(v.scrollOffset).toBe(5000)
+    expect(v.getVirtualItems()[0]!.index).toBeLessThanOrEqual(50)
+    expect(v.getVirtualItems().at(-1)!.index).toBeGreaterThanOrEqual(54)
+  },
+)
+
+test('isRtl: scrolling a horizontal window towards the end advances the range', () => {
+  const { v, win } = setupRtlWindow()
+
+  win.scrollX = -3000
+  win._dispatch('scroll')
+
+  expect(v.scrollOffset).toBe(3000)
+  expect(v.getVirtualItems()[0]!.index).toBeLessThanOrEqual(30)
+  expect(v.getVirtualItems().at(-1)!.index).toBeGreaterThanOrEqual(34)
+})
+
+test("scrollToIndex align 'auto' shows the top of an item taller than the viewport", () => {
+  const offsetFor = (scrollTop: number, index: number) => {
+    const el = makeMockScrollElement({
+      scrollTop,
+      scrollLeft: 0,
+      scrollHeight: 1700,
+      clientHeight: 500,
+    })
+    const v = new Virtualizer<any, any>({
+      count: 10,
+      // rows 0-2 and 4-9 are 100px, row 3 is 800px (300..1100)
+      estimateSize: (i) => (i === 3 ? 800 : 100),
+      getScrollElement: () => el,
+      scrollToFn: vi.fn(),
+      observeElementRect: (_i, cb) => {
+        cb({ width: 300, height: 500 })
+      },
+      observeElementOffset: (_i, cb) => {
+        cb(scrollTop, false)
+        return () => {}
+      },
+    })
+    v._willUpdate()
+    return v.getOffsetForIndex(index, 'auto')
+  }
+
+  // below the viewport: its top lands at the top, not its end at the bottom
+  expect(offsetFor(0, 3)).toEqual([300, 'start'])
+  // above the viewport: its top lands at the top
+  expect(offsetFor(1200, 3)).toEqual([300, 'start'])
+  // it already fills the viewport: nothing moves
+  expect(offsetFor(400, 3)).toEqual([400, 'auto'])
+  // an item that fits keeps aligning its end
+  expect(offsetFor(0, 5)).toEqual([800, 'end'])
+})
