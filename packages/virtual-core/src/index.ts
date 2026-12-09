@@ -256,9 +256,10 @@ export const observeWindowOffset = (
   instance: Virtualizer<Window, any>,
   cb: ObserveOffsetCallBack,
 ) =>
-  observeOffset(instance, cb, (win) =>
-    instance.options.horizontal ? win.scrollX : win.scrollY,
-  )
+  observeOffset(instance, cb, (win) => {
+    const { horizontal, isRtl } = instance.options
+    return horizontal ? win.scrollX * ((isRtl && -1) || 1) : win.scrollY
+  })
 
 export const measureElement = <TItemElement extends Element>(
   element: TItemElement,
@@ -318,14 +319,10 @@ const scrollWithAdjustments = <
 ) => {
   const { scrollElement, options } = instance
   const adjustedOffset = offset + adjustments
-  const isRtlElement =
-    options.horizontal &&
-    options.isRtl &&
-    scrollElement !== null &&
-    'ownerDocument' in scrollElement
+  const isRtl = options.horizontal && options.isRtl
 
   scrollElement?.scrollTo?.({
-    [options.horizontal ? 'left' : 'top']: isRtlElement
+    [options.horizontal ? 'left' : 'top']: isRtl
       ? -adjustedOffset
       : adjustedOffset,
     behavior,
@@ -1498,7 +1495,7 @@ export class Virtualizer<
       return horizontal ? el.scrollLeft! * ((isRtl && -1) || 1) : el.scrollTop
     }
     if (typeof el.scrollY === 'number') {
-      return horizontal ? el.scrollX! : el.scrollY
+      return horizontal ? el.scrollX! * ((isRtl && -1) || 1) : el.scrollY
     }
     return null
   }
