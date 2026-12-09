@@ -3026,3 +3026,29 @@ test.each([
     expect(onEnd).toHaveBeenCalledWith(true)
   },
 )
+
+test('onEnd: a scrollToEnd made on an empty list goes to the end of rows that arrive without a follow', async () => {
+  const onEnd = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll({ count: 0 })
+  el.scrollHeight = 200
+
+  v.scrollToEnd({ onEnd })
+  // The rows arrive before the command has settled, with no follow to take
+  // it over. At offset 0 it would retire as reached, at the top of the list.
+  v.setOptions({ ...v.options, count: 100 })
+  el.scrollHeight = 5000
+  v._willUpdate()
+
+  frame()
+  await microtasks()
+  expect(onEnd).not.toHaveBeenCalled()
+  expect(el.scrollTop).toBe(4800)
+
+  scroll(4800, true)
+  frame()
+  frame()
+  await microtasks()
+  expect(onEnd).toHaveBeenCalledTimes(1)
+  expect(onEnd).toHaveBeenCalledWith(true)
+  expect(v.isAtEnd()).toBe(true)
+})

@@ -1729,6 +1729,18 @@ export class Virtualizer<
       return
     }
 
+    // A `scrollToEnd` made on an empty list had no last item to aim at. Rows
+    // have arrived since without a follow taking it over, so it becomes a
+    // command to the last one rather than retiring as reached at offset 0.
+    if (
+      this.scrollState.toEnd &&
+      this.scrollState.index == null &&
+      this.options.count > 0
+    ) {
+      this.scrollState.index = this.options.count - 1
+      this.scrollState.align = 'end'
+    }
+
     // A resize since the last render leaves measurementsCache stale until
     // something reads getMeasurements(); rebuild it (memoized) so an index
     // target reflects it even when no render ran in between.
@@ -2897,8 +2909,9 @@ export class Virtualizer<
       return
     }
 
-    // No last item to aim at, so an offset command. Still an end command for
-    // a follow on append, which takes it over along with its `onEnd`.
+    // No last item to aim at, so an offset command. Still an end command:
+    // a follow on append takes it over along with its `onEnd`, and reconcile
+    // aims it at the last item if rows arrive without one.
     this._startScroll(
       { index: null, align: 'start', toEnd: true },
       this.getOffsetForAlignment(
