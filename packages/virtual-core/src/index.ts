@@ -98,6 +98,10 @@ const createFrameQueue = (targetWindow: Window) => {
   }
 }
 
+// How many neighbours on each side of an end-anchored item are remembered, so
+// the reader can be re-anchored when that item disappears in the same update.
+const ANCHOR_FALLBACK_SPAN = 32
+
 export const defaultKeyExtractor = (index: number) => index
 
 export const defaultRangeExtractor = (range: Range) => {
@@ -862,6 +866,7 @@ export class Virtualizer<
       | Required<VirtualizerOptions<TScrollElement, TItemElement>>
       | undefined
     let anchor: [Key, number] | null = null
+    let anchorFallbacks: Array<[Key, number]> = []
     let followOnAppend: ScrollBehavior | null = null
     let edgeKeysChanged = false
 
@@ -897,7 +902,39 @@ export class Virtualizer<
             : null
 
         if (item) {
-          anchor = [item.key, this.getScrollOffset() - item.start]
+          const scrollOffset = this.getScrollOffset()
+          anchor = [item.key, scrollOffset - item.start]
+          // The anchored item can be removed or merged by the same update. Keep
+          // its nearest neighbours (those after it first, then those before)
+          // with their offsets, so the reader can be re-anchored on one of them.
+          // This has to be read now: the measurements are rebuilt in place.
+          anchorFallbacks = []
+          for (
+            let i = item.index + 1;
+            i < Math.min(prevCount, item.index + 1 + ANCHOR_FALLBACK_SPAN);
+            i++
+          ) {
+            const neighbour = measurements[i]
+            if (neighbour) {
+              anchorFallbacks.push([
+                getPreviousKey(i),
+                scrollOffset - neighbour.start,
+              ])
+            }
+          }
+          for (
+            let i = item.index - 1;
+            i >= Math.max(0, item.index - ANCHOR_FALLBACK_SPAN);
+            i--
+          ) {
+            const neighbour = measurements[i]
+            if (neighbour) {
+              anchorFallbacks.push([
+                getPreviousKey(i),
+                scrollOffset - neighbour.start,
+              ])
+            }
+          }
         }
 
         const behavior =
@@ -956,12 +993,31 @@ export class Virtualizer<
       this.scrollOffset !== null &&
       !this._awaitingCommandReadBack()
     ) {
-      const [anchorKey, anchorOffset] = anchor
+      const anchorKey = anchor[0]
+      let anchorOffset = anchor[1]
       const newMeasurements = this.getMeasurements()
       const { count, getItemKey } = this.options
       let idx = 0
       while (idx < count && getItemKey(idx) !== anchorKey) {
         idx++
+      }
+      if (idx >= count && anchorFallbacks.length > 0) {
+        // The anchored item is gone: anchor on the nearest neighbour that
+        // survived, in a single pass over the new keys.
+        const rank = new Map<Key, number>()
+        anchorFallbacks.forEach(([key], i) => rank.set(key, i))
+        let bestRank = -1
+        for (let i = 0; i < count; i++) {
+          const r = rank.get(getItemKey(i))
+          if (r !== undefined && (bestRank === -1 || r < bestRank)) {
+            bestRank = r
+            idx = i
+            if (r === 0) break
+          }
+        }
+        if (bestRank !== -1) {
+          anchorOffset = anchorFallbacks[bestRank]![1]
+        }
       }
       if (idx < count) {
         const anchorItem = newMeasurements[idx]

@@ -724,3 +724,35 @@ test('#1258: cleanup drops a pending clamped write', () => {
 
   expect(virtualizer['_clampedAdjustment']).toBeNull()
 })
+
+test('anchorTo:end anchors on the next remaining item when the anchored item is removed in the same update', () => {
+  const messages = Array.from({ length: 10 }, (_, i) => ({ id: `m-${i}` }))
+  const { setMessages, scrollToFn, virtualizer } = createChatVirtualizer({
+    messages,
+    offset: 200,
+  })
+
+  // The item at the scroll offset is m-4.
+  const older = Array.from({ length: 4 }, (_, i) => ({ id: `p-${i}` }))
+  setMessages([...older, ...messages.filter((m) => m.id !== 'm-4')])
+
+  // m-5 sat 50px below the top. To keep it there the offset becomes 350.
+  expect(scrollToFn.mock.calls.at(-1)?.[0]).toBe(350)
+  expect(virtualizer.scrollOffset).toBe(350)
+})
+
+test('anchorTo:end anchors on the previous remaining item when nothing after the anchored item remains', () => {
+  const messages = Array.from({ length: 10 }, (_, i) => ({ id: `m-${i}` }))
+  const { setMessages, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 100,
+  })
+
+  // m-2 is at the scroll offset; m-2 .. m-9 all disappear, m-1 stays.
+  const older = Array.from({ length: 3 }, (_, i) => ({ id: `p-${i}` }))
+  setMessages([...older, ...messages.slice(0, 2)])
+
+  // m-1 started at 50, so it sat 50px above the viewport top (offset 100).
+  // It now starts at 200 (after p-0..p-2 and m-0), so the offset becomes 250.
+  expect(scrollToFn.mock.calls.at(-1)?.[0]).toBe(250)
+})
