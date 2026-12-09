@@ -4,6 +4,8 @@ import {
   elementScroll,
   observeElementOffset,
   observeElementRect,
+  observeWindowOffset,
+  windowScroll,
 } from '../src/index'
 import { makeMockScrollElement } from './helpers'
 import type { VirtualizerOptions } from '../src/index'
@@ -2270,4 +2272,121 @@ test('an offset command in flight when a fits-the-viewport correction is adopted
 
   expect(el.scrollTop).toBe(0)
   expect(v['scrollState']).toBeNull()
+})
+
+// The window of a dir="rtl" document scrolls the same way: scrollX is 0 at the
+// start and negative towards the end, clamped to
+// [-(scrollWidth - innerWidth), 0].
+function setupRtlWindow() {
+  const rafCallbacks: Array<FrameRequestCallback> = []
+  const win = makeMockScrollElement({
+    scrollX: 0,
+    scrollY: 0,
+    innerWidth: 500,
+    innerHeight: 120,
+    document: { documentElement: { scrollWidth: 10000, scrollHeight: 120 } },
+    requestAnimationFrame: (cb: FrameRequestCallback) => rafCallbacks.push(cb),
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  })
+  win.window = win
+  win.scrollTo = ({ left }: ScrollToOptions) => {
+    win.scrollX = Math.min(0, Math.max(left!, win.innerWidth - 10000))
+    rafCallbacks.push(() => win._dispatch('scroll'))
+  }
+  const v = new Virtualizer<Window, HTMLDivElement>({
+    count: 100,
+    horizontal: true,
+    isRtl: true,
+    estimateSize: () => 100,
+    getScrollElement: () => win,
+    scrollToFn: windowScroll,
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 500, height: 120 })
+      return () => {}
+    },
+    observeElementOffset: observeWindowOffset,
+  })
+  v._willUpdate()
+  v.getVirtualItems()
+  const settle = () => {
+    for (let i = 0; i < 10 && rafCallbacks.length > 0; i++) {
+      rafCallbacks.splice(0).forEach((cb) => cb(0))
+    }
+  }
+  settle()
+  return { v, win, settle }
+}
+
+test.each([
+  {
+    command: 'scrollToIndex',
+    run: (v: Virtualizer<any, any>) => v.scrollToIndex(50, { align: 'start' }),
+  },
+  {
+    command: 'scrollToOffset',
+    run: (v: Virtualizer<any, any>) => v.scrollToOffset(5000),
+  },
+  { command: 'scrollBy', run: (v: Virtualizer<any, any>) => v.scrollBy(5000) },
+])(
+  'isRtl: $command moves a horizontal window with the default windowScroll',
+  ({ run }) => {
+    const { v, win, settle } = setupRtlWindow()
+
+    run(v)
+    settle()
+
+    expect(win.scrollX).toBe(-5000)
+    expect(v.scrollOffset).toBe(5000)
+    expect(v.getVirtualItems()[0]!.index).toBeLessThanOrEqual(50)
+    expect(v.getVirtualItems().at(-1)!.index).toBeGreaterThanOrEqual(54)
+  },
+)
+
+test('isRtl: scrolling a horizontal window towards the end advances the range', () => {
+  const { v, win } = setupRtlWindow()
+
+  win.scrollX = -3000
+  win._dispatch('scroll')
+
+  expect(v.scrollOffset).toBe(3000)
+  expect(v.getVirtualItems()[0]!.index).toBeLessThanOrEqual(30)
+  expect(v.getVirtualItems().at(-1)!.index).toBeGreaterThanOrEqual(34)
+})
+
+test("scrollToIndex align 'auto' shows the top of an item taller than the viewport", () => {
+  const offsetFor = (scrollTop: number, index: number) => {
+    const el = makeMockScrollElement({
+      scrollTop,
+      scrollLeft: 0,
+      scrollHeight: 1700,
+      clientHeight: 500,
+    })
+    const v = new Virtualizer<any, any>({
+      count: 10,
+      // rows 0-2 and 4-9 are 100px, row 3 is 800px (300..1100)
+      estimateSize: (i) => (i === 3 ? 800 : 100),
+      getScrollElement: () => el,
+      scrollToFn: vi.fn(),
+      observeElementRect: (_i, cb) => {
+        cb({ width: 300, height: 500 })
+      },
+      observeElementOffset: (_i, cb) => {
+        cb(scrollTop, false)
+        return () => {}
+      },
+    })
+    v._willUpdate()
+    return v.getOffsetForIndex(index, 'auto')
+  }
+
+  // below the viewport: its top lands at the top, not its end at the bottom
+  expect(offsetFor(0, 3)).toEqual([300, 'start'])
+  // above the viewport: its top lands at the top
+  expect(offsetFor(1200, 3)).toEqual([300, 'start'])
+  // it already fills the viewport: nothing moves
+  expect(offsetFor(400, 3)).toEqual([400, 'auto'])
+  // an item that fits keeps aligning its end
+  expect(offsetFor(0, 5)).toEqual([800, 'end'])
 })

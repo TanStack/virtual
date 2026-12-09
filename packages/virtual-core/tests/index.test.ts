@@ -4,6 +4,7 @@ import {
   observeElementOffset,
   observeElementRect,
 } from '../src/index'
+import type { VirtualItem } from '../src/index'
 
 test('should export the Virtualizer class', () => {
   expect(Virtualizer).toBeDefined()
@@ -582,6 +583,82 @@ test('takeSnapshot: works with lanes>1 too', () => {
   expect(snap.length).toBe(2)
   expect(snap[0]!.size).toBe(80)
   expect(snap[1]!.size).toBe(90)
+})
+
+test('takeSnapshot: restores the lanes of a multi-lane layout', () => {
+  for (const laneAssignmentMode of ['estimate', 'measured'] as const) {
+    const make = (initialMeasurementsCache: Array<VirtualItem> = []) =>
+      new Virtualizer({
+        count: 8,
+        lanes: 2,
+        laneAssignmentMode,
+        estimateSize: () => 50,
+        initialMeasurementsCache,
+        getScrollElement: () => null,
+        scrollToFn: vi.fn(),
+        observeElementRect: vi.fn(),
+        observeElementOffset: vi.fn(),
+      })
+
+    const v1 = make()
+    v1['getMeasurements']()
+    for (let i = 0; i < 8; i++) v1.resizeItem(i, i === 0 ? 200 : 50 + i)
+    const before = v1['getMeasurements']()
+
+    const v2 = make(v1.takeSnapshot())
+    expect(v2['getMeasurements']()).toEqual(before)
+  }
+})
+
+test('initialMeasurementsCache: ignores lanes that do not fit the current layout', () => {
+  const v = new Virtualizer({
+    count: 4,
+    lanes: 2,
+    estimateSize: () => 50,
+    getItemKey: (i) => ['b', 'c', 'd', 'e'][i]!,
+    initialMeasurementsCache: [
+      // Taken with another lane count.
+      { index: 1, key: 'c', start: 50, size: 50, end: 100, lane: 0 },
+      { index: 2, key: 'd', start: 0, size: 50, end: 50, lane: 2 },
+      // Another item is at this index now.
+      { index: 3, key: 'd', start: 100, size: 50, end: 150, lane: 0 },
+    ],
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  expect(v['getMeasurements']().map((m) => [m.lane, m.start])).toEqual([
+    [0, 0],
+    [1, 0],
+    [0, 50],
+    [1, 50],
+  ])
+})
+
+test('initialMeasurementsCache: ignores negative and non-integer lanes', () => {
+  for (const lane of [-1, 0.5]) {
+    const v = new Virtualizer({
+      count: 3,
+      lanes: 2,
+      estimateSize: () => 50,
+      initialMeasurementsCache: [
+        { index: 2, key: 2, start: 0, size: 200, end: 200, lane },
+      ],
+      getScrollElement: () => null,
+      scrollToFn: vi.fn(),
+      observeElementRect: vi.fn(),
+      observeElementOffset: vi.fn(),
+    })
+
+    expect(v['getMeasurements']().map((m) => [m.lane, m.start])).toEqual([
+      [0, 0],
+      [1, 0],
+      [0, 50],
+    ])
+    expect(v.getTotalSize()).toBe(250)
+  }
 })
 
 test('initialMeasurementsCache: an emptied and refilled list keeps sizes measured since mount', () => {

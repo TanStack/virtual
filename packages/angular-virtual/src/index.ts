@@ -226,7 +226,7 @@ export function injectWindowVirtualizer<TItemElement extends Element>(
       initialOffset: () =>
         typeof document !== 'undefined'
           ? resolvedOptions.horizontal
-            ? window.scrollX
+            ? window.scrollX * (resolvedOptions.isRtl ? -1 : 1)
             : window.scrollY
           : 0,
       ...resolvedOptions,
