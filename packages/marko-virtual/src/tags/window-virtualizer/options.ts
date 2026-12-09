@@ -86,10 +86,12 @@ export interface WindowVirtualizerInput {
 }
 
 // A scroll command issued before the virtualizer exists (before mount, or
-// after destroy) has nothing to scroll. Its `onEnd` is still owed a call.
-export function endUnstarted(options?: Pick<ScrollToOptions, 'onEnd'>): void {
-  const onEnd = options?.onEnd
-  if (onEnd) queueMicrotask(() => onEnd(false))
+// after destroy) has nothing to scroll. Its `onSettled` is still owed a call.
+export function settleUnstarted(
+  options?: Pick<ScrollToOptions, 'onSettled'>,
+): void {
+  const onSettled = options?.onSettled
+  if (onSettled) queueMicrotask(() => onSettled(false))
 }
 
 // Single source of truth for the input -> virtual-core option mapping,

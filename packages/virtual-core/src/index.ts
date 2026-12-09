@@ -38,7 +38,7 @@ export interface ScrollToOptions {
   behavior?: ScrollBehavior
   /**
    * Called once when this scroll command is over. `reached` is `true` when
-   * the virtualizer settled at the target: at that moment `scrollOffset` is
+   * the virtualizer arrived at the target: at that moment `scrollOffset` is
    * within a pixel of it, and `range` and the virtual items are the ones for
    * it. It is `false` when the command ended any other way: the user
    * scrolled, another command replaced it, `cancelScroll()`, the scroll
@@ -47,14 +47,14 @@ export interface ScrollToOptions {
    * the command, so a command started in the same task as the one that ended
    * can have moved the list again by then.
    */
-  onEnd?: (reached: boolean) => void
+  onSettled?: (reached: boolean) => void
 }
 
 type ScrollToOffsetOptions = ScrollToOptions
 
 type ScrollToIndexOptions = ScrollToOptions
 
-type ScrollToEndOptions = Pick<ScrollToOptions, 'behavior' | 'onEnd'>
+type ScrollToEndOptions = Pick<ScrollToOptions, 'behavior' | 'onSettled'>
 
 export interface Range {
   startIndex: number
@@ -438,9 +438,9 @@ type ScrollState = {
   stableFrames: number
   phase: ScrollPhase
 
-  // `ScrollToOptions.onEnd`, and what to call it with: `reached` is set where
+  // `ScrollToOptions.onSettled`, and what to call it with: `reached` is set where
   // a command is retired at its target, and is false for every other end.
-  onEnd?: (reached: boolean) => void
+  onSettled?: (reached: boolean) => void
   reached?: boolean
 
   // A `queued` command's view of the fling it waits for: the scroll events
@@ -510,7 +510,7 @@ export class Virtualizer<
   isScrolling = false
   private _scrollState: ScrollState | null = null
   // The in-flight command. Assigning here is the one way a command ends,
-  // whichever code path ends it, so its `onEnd` is called from the setter. A
+  // whichever code path ends it, so its `onSettled` is called from the setter. A
   // microtask keeps it out of the operation that ended the command, which
   // may still be updating the position or about to notify.
   private get scrollState(): ScrollState | null {
@@ -519,9 +519,9 @@ export class Virtualizer<
   private set scrollState(next: ScrollState | null) {
     const prev = this._scrollState
     this._scrollState = next
-    if (prev !== null && prev !== next && prev.onEnd) {
-      const { onEnd, reached = false } = prev
-      queueMicrotask(() => onEnd(reached))
+    if (prev !== null && prev !== next && prev.onSettled) {
+      const { onSettled, reached = false } = prev
+      queueMicrotask(() => onSettled(reached))
     }
   }
   measurementsCache: Array<VirtualItem> = []
@@ -1440,11 +1440,11 @@ export class Virtualizer<
       } else {
         // The follow replaces any command in flight. For one already heading
         // to the end it is the same journey, so it takes over that command's
-        // `onEnd` rather than reporting it as not reached.
+        // `onSettled` rather than reporting it as not reached.
         const replaced = this.scrollState
-        const onEnd = replaced?.toEnd ? replaced.onEnd : undefined
-        if (replaced && onEnd) replaced.onEnd = undefined
-        this.scrollToEnd({ behavior: anchor.behavior, onEnd })
+        const onSettled = replaced?.toEnd ? replaced.onSettled : undefined
+        if (replaced && onSettled) replaced.onSettled = undefined
+        this.scrollToEnd({ behavior: anchor.behavior, onSettled })
       }
     }
 
@@ -2842,14 +2842,18 @@ export class Virtualizer<
 
   scrollToOffset = (
     toOffset: number,
-    { align = 'start', behavior = 'auto', onEnd }: ScrollToOffsetOptions = {},
+    {
+      align = 'start',
+      behavior = 'auto',
+      onSettled,
+    }: ScrollToOffsetOptions = {},
   ) => {
     this._startScroll(
       { index: null, align },
       this.getOffsetForAlignment(toOffset, align),
       behavior,
       'absolute',
-      onEnd,
+      onSettled,
     )
   }
 
@@ -2858,7 +2862,7 @@ export class Virtualizer<
     {
       align: initialAlign = 'auto',
       behavior = 'auto',
-      onEnd,
+      onSettled,
     }: ScrollToIndexOptions = {},
   ) => {
     index = Math.max(0, Math.min(index, this.options.count - 1))
@@ -2866,17 +2870,17 @@ export class Virtualizer<
     const offsetInfo = this.getOffsetForIndex(index, initialAlign)
     // No target (an empty list), so nothing is written.
     if (!offsetInfo) {
-      if (onEnd) queueMicrotask(() => onEnd(false))
+      if (onSettled) queueMicrotask(() => onSettled(false))
       return
     }
     const [offset, align] = offsetInfo
 
-    this._startScroll({ index, align }, offset, behavior, 'absolute', onEnd)
+    this._startScroll({ index, align }, offset, behavior, 'absolute', onSettled)
   }
 
   scrollBy = (
     delta: number,
-    { behavior = 'auto', onEnd }: ScrollToOffsetOptions = {},
+    { behavior = 'auto', onSettled }: ScrollToOffsetOptions = {},
   ) => {
     // Build on a position we just wrote even before its scroll event arrives.
     // Clamp: a write past either edge that leaves the element where it was
@@ -2891,11 +2895,11 @@ export class Virtualizer<
       offset,
       behavior,
       'relative',
-      onEnd,
+      onSettled,
     )
   }
 
-  scrollToEnd = ({ behavior = 'auto', onEnd }: ScrollToEndOptions = {}) => {
+  scrollToEnd = ({ behavior = 'auto', onSettled }: ScrollToEndOptions = {}) => {
     if (this.options.count > 0) {
       // Target the browser's max scroll rather than the last item's end-align
       // offset, so paddingEnd is included and isAtEnd() holds afterwards.
@@ -2904,13 +2908,13 @@ export class Virtualizer<
         Math.max(this.getMaxScrollOffset(), 0),
         behavior,
         'absolute',
-        onEnd,
+        onSettled,
       )
       return
     }
 
     // No last item to aim at, so an offset command. Still an end command:
-    // a follow on append takes it over along with its `onEnd`, and reconcile
+    // a follow on append takes it over along with its `onSettled`, and reconcile
     // aims it at the last item if rows arrive without one.
     this._startScroll(
       { index: null, align: 'start', toEnd: true },
@@ -2920,7 +2924,7 @@ export class Virtualizer<
       ),
       behavior,
       'absolute',
-      onEnd,
+      onSettled,
     )
   }
 
@@ -2942,7 +2946,7 @@ export class Virtualizer<
     offset: number,
     behavior: ScrollBehavior,
     kind: 'absolute' | 'relative',
-    onEnd?: (reached: boolean) => void,
+    onSettled?: (reached: boolean) => void,
   ) {
     // The command takes over from the wheel: end the wheel hold and write
     // what it held first. The command is written `_holdOffset` short of its
@@ -3003,7 +3007,7 @@ export class Virtualizer<
           phase: 'queued',
           behavior,
           samples: [],
-          onEnd,
+          onSettled,
         }
         this.scheduleScrollReconcile()
         return
@@ -3040,7 +3044,7 @@ export class Virtualizer<
         behavior,
         target.index != null && approxEqual(offset, this.getScrollOffset()),
       ),
-      onEnd,
+      onSettled,
     }
     this._scrollToOffset(offset, { behavior })
     this.scheduleScrollReconcile()

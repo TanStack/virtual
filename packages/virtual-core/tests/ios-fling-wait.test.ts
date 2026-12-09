@@ -47,18 +47,18 @@ test('iOS 27: a scrollToIndex mid-fling waits for the tail, and the fling does n
   expect(h.v.scrollState).toBeNull()
 })
 
-test('iOS 27: a command that waited for the tail reports through onEnd once it has landed', async () => {
+test('iOS 27: a command that waited for the tail reports through onSettled once it has landed', async () => {
   const h = flingOnIOS27()
-  const onEnd = vi.fn()
+  const onSettled = vi.fn()
   h.run(() => {
-    h.v.scrollToIndex(90, { align: 'start', onEnd })
+    h.v.scrollToIndex(90, { align: 'start', onSettled })
     h.scroll(true, 1200)
     h.frame()
     h.scroll(false)
   })
   await Promise.resolve()
   // Still waiting for the fling: neither written nor over.
-  expect(onEnd).not.toHaveBeenCalled()
+  expect(onSettled).not.toHaveBeenCalled()
   h.expireTail()
   h.run(() => {
     h.scroll(true, 4500)
@@ -67,15 +67,15 @@ test('iOS 27: a command that waited for the tail reports through onEnd once it h
     h.scroll(false)
   })
   await Promise.resolve()
-  expect(onEnd).toHaveBeenCalledTimes(1)
-  expect(onEnd).toHaveBeenCalledWith(true)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
 })
 
-test('iOS 27: a drag that cancels a waiting command reports false through onEnd', async () => {
+test('iOS 27: a drag that cancels a waiting command reports false through onSettled', async () => {
   const h = flingOnIOS27()
-  const onEnd = vi.fn()
+  const onSettled = vi.fn()
   h.run(() => {
-    h.v.scrollToIndex(90, { align: 'start', onEnd })
+    h.v.scrollToIndex(90, { align: 'start', onSettled })
     h.scroll(false)
   })
   h.touch('touchstart')
@@ -85,8 +85,8 @@ test('iOS 27: a drag that cancels a waiting command reports false through onEnd'
   h.expireTail()
   await Promise.resolve()
   expect(h.writes).toEqual([])
-  expect(onEnd).toHaveBeenCalledTimes(1)
-  expect(onEnd).toHaveBeenCalledWith(false)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
 })
 
 // A fling whose element records its inline overflow-y, set by the app to
