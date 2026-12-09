@@ -1342,6 +1342,8 @@ export class Virtualizer<
           // animation run; the next scroll event re-syncs the tracked offset.
           // A smooth scroll that has already landed (reconcile not yet
           // retired it) still gets the anchor sync.
+          // The clamp retry recorded above would write over the animation.
+          this._clampedAdjustment = null
         } else {
           this._followAnchor(anchor.delta)
           this._scrollToOffset(this.getScrollOffset())

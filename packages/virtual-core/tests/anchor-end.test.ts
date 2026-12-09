@@ -233,6 +233,29 @@ test('anchorTo:end retires a stale clamp retry when the anchor corrects the offs
   expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([280])
 })
 
+test('anchorTo:end does not retry a clamped anchor over a travelling smooth scroll', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m${i}` }))
+  const { virtualizer, scrollElement, scrollToFn, setPaddingStart } =
+    createChatVirtualizer({
+      messages,
+      offset: 1740,
+      viewportSize: 300,
+      itemSize: 100,
+      paddingStart: 40,
+    })
+
+  virtualizer.scrollToIndex(0, { behavior: 'smooth' })
+  scrollToFn.mockClear()
+
+  // The anchor target (1780) is past the old sizer's max (1740), and the
+  // anchor sync is skipped while the smooth scroll travels.
+  setPaddingStart(80, 2040)
+  ;(scrollElement as any).scrollHeight = 2080
+  virtualizer._willUpdate()
+
+  expect(scrollToFn).not.toHaveBeenCalled()
+})
+
 test('anchorTo:end does not yank a scrolled-up user when items append', () => {
   const messages = Array.from({ length: 8 }, (_, i) => ({ id: `m-${i}` }))
   const { setMessages, scrollToFn } = createChatVirtualizer({
