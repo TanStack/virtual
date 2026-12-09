@@ -1189,6 +1189,7 @@ export class Virtualizer<
             this.scrollDirection !== 'backward' &&
             this.isPinnedToEnd()
           this.scrollRect = rect
+          const prevHold = this._holdOffset
           // Before a command's read-back, leave the shrink to the command, as
           // resizeItem does: reconcile retargets an index or end command from
           // the new layout, and an offset command lands where it was written.
@@ -1206,7 +1207,15 @@ export class Virtualizer<
                 : Math.min(shrink, this.getDistanceFromEnd()),
             )
           }
-          this.maybeNotify()
+          if (this._holdOffset !== prevHold) {
+            // The shrink was held (iOS, under a finger): every row is exposed
+            // shifted by it, which `maybeNotify` does not see when the range
+            // is unchanged. Notify as resizeItem does.
+            this.calculateRange()
+            this.notify(true)
+          } else {
+            this.maybeNotify()
+          }
           // A render inside a delivery can detach rows without a ref-null
           // callback (Solid never makes one). Drop them as the row observer
           // does. The first call is the initial read, not a delivery, and
