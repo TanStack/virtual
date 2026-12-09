@@ -1466,6 +1466,13 @@ export class Virtualizer<
     if (state === null || state.phase !== 'queued') return
     const { behavior } = state
     this.getMeasurements()
+    // An `auto` index target left unresolved because the row covered the
+    // viewport at the call is resolved here, so a smooth scroll passing
+    // through the row does not stop there.
+    if (state.index != null && state.align === 'auto') {
+      const offsetInfo = this.getOffsetForIndex(state.index, 'auto')
+      if (offsetInfo) state.align = offsetInfo[1]
+    }
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
     // The hold flushed just before can leave a clamp retry (#1258); it
@@ -2665,9 +2672,16 @@ export class Virtualizer<
     if (!item) return
 
     if (align === 'auto') {
-      if (item.end >= scrollOffset + size - this.options.scrollPaddingEnd) {
-        align = 'end'
-      } else if (item.start <= scrollOffset + this.options.scrollPaddingStart) {
+      const viewStart = scrollOffset + this.options.scrollPaddingStart
+      const viewEnd = scrollOffset + size - this.options.scrollPaddingEnd
+      // Like `scrollIntoView({ block: 'nearest' })`, an item larger than the
+      // viewport shows its start, and stays where it is when it fills it.
+      const isLarger = size > 0 && item.size > viewEnd - viewStart
+      if (isLarger && item.start <= viewStart && item.end >= viewEnd) {
+        return [scrollOffset, align] as const
+      } else if (item.end >= viewEnd) {
+        align = isLarger ? 'start' : 'end'
+      } else if (item.start <= viewStart) {
         align = 'start'
       } else {
         return [scrollOffset, align] as const
