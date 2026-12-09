@@ -393,7 +393,7 @@ describe('<virtualizer> expanded return surface', () => {
         "[data-testid='do-scroll-end-report']",
       ) as HTMLButtonElement
     ).click()
-    await waitFor(() => expect(ended.textContent).not.toBe('pending'))
+    await waitFor(() => expect(ended.textContent).toBe('true'))
   })
 
   test('rangeExtractor forces an extra index into the rendered window', async () => {
