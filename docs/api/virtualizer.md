@@ -534,8 +534,10 @@ It runs in a microtask, so never inside the call that started the command, and i
 A few cases to know about:
 
 - The scroll element going away includes the component unmounting, so `onEnd(false)` can run after it has. Guard anything that must not run then.
-- The scroll that [`followOnAppend`](#followonappend) makes for appended items replaces a command in flight. A `scrollToEnd` carries on as that scroll and reports when it lands; any other command reports `false`.
-- On an empty list `scrollToIndex` reports `false`, as there is no item to go to, and `scrollToEnd` reports `true`.
+- A command made before the virtualizer has its scroll element, or with `enabled: false`, reports `false`: nothing is scrolled.
+- A target is clamped to what the list can scroll to, so a `scrollToOffset` past the end reports `true` at the end.
+- The scroll that [`followOnAppend`](#followonappend) makes for appended items replaces a command in flight. A `scrollToEnd` carries on as that scroll and reports when it lands; any other command reports `false`. While items keep being appended before each of these scrolls has landed, the `scrollToEnd` does not report: it reports once they stop.
+- On an empty list `scrollToIndex` reports `false`, as there is no item to go to, and `scrollToEnd` reports `true`. If items arrive before that `scrollToEnd` is over, it goes to their end and reports from there.
 - A user scroll ends an instant `scrollToIndex` or `scrollToEnd` straight away. It does not end a `scrollToOffset`, a `scrollBy`, or a smooth scroll that is still travelling: `onEnd` then reports `false` only when the virtualizer gives up on the target, about five seconds later, or `true` if the position is back at the target before that.
 
 ### `cancelScroll`
