@@ -2153,6 +2153,200 @@ test.each([
   },
 )
 
+test('a correction clamped at the top during a command is not left waiting for a scroll event', () => {
+  // Three rows estimated at 100px in a 400px viewport, anchored to the end:
+  // the list fits, so it is at the end at offset 0. A row measuring smaller
+  // keeps the end pinned with a write to -8, which the browser clamps to 0
+  // from an element already there, so no scroll event reports it.
+  const { v, el } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.scrollToIndex(2, { align: 'end' })
+  expect(el.scrollTop).toBe(0)
+  expect(v['_awaitingCommandReadBack']()).toBe(false)
+
+  v.resizeItem(0, 92)
+  expect(el.scrollTop).toBe(0)
+  expect(v.scrollOffset).toBe(0)
+  // The recorded write matches the clamp, so it does not read as one the
+  // element has yet to report.
+  expect(v['_awaitingCommandReadBack']()).toBe(false)
+})
+
+test('an offset command in flight when a correction is clamped at the top still retires', () => {
+  // As above, with a `scrollToOffset(0)` in flight: the correction moves the
+  // command's target with it, to -8. Left there, reconcile waits at 0 for a
+  // position the element cannot reach.
+  const { v, el, frames } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.scrollToOffset(0)
+  v.resizeItem(0, 92)
+  expect(v['scrollState']).toMatchObject({ index: null, lastTargetOffset: 0 })
+  frames(2)
+
+  expect(el.scrollTop).toBe(0)
+  expect(v.scrollOffset).toBe(0)
+  expect(v['scrollState']).toBeNull()
+})
+
+test('a correction on a list that fits its viewport is adopted as 0, with a notify', () => {
+  // Three rows estimated at 100px in a 400px viewport, anchored to the end.
+  // The last row grows by 24px: the end stays pinned with a write to 24,
+  // which the browser clamps to 0 from an element already there, so no
+  // scroll event reports it and the sizer never grows past the viewport.
+  const onChange = vi.fn()
+  const { v, el } = setupHandDrivenScroll({
+    onChange,
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.resizeItem(2, 124)
+  expect(el.scrollTop).toBe(0)
+  expect(onChange.mock.lastCall![0].scrollOffset).toBe(24)
+
+  // The consumer renders: the sizer is committed, still shorter than the
+  // viewport, so 0 is the only position.
+  onChange.mockClear()
+  v.getTotalSize()
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(0)
+  expect(onChange).toHaveBeenCalledTimes(1)
+  expect(onChange.mock.calls[0][0].scrollOffset).toBe(0)
+
+  // A command to the end writes 0, where the element already is. It is not
+  // left waiting for a scroll event that cannot come.
+  v.scrollToIndex(2, { align: 'end' })
+  expect(v['_awaitingCommandReadBack']()).toBe(false)
+})
+
+test('an offset command in flight when a fits-the-viewport correction is adopted still retires', () => {
+  // The correction moves an offset command's target with it (to 24). Adopting
+  // 0 has to bring the target back too, or reconcile waits at 0 for a target
+  // of 24 until the safety valve.
+  const { v, el, frames } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+
+  v.scrollToOffset(0)
+  v.resizeItem(2, 124)
+  expect(v['scrollState']).toMatchObject({ index: null, lastTargetOffset: 24 })
+
+  v.getTotalSize()
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(0)
+  expect(v['scrollState']).toMatchObject({ lastTargetOffset: 0 })
+  frames(2)
+
+  expect(el.scrollTop).toBe(0)
+  expect(v['scrollState']).toBeNull()
+})
+
+test('a fits-the-viewport correction is not adopted before the adapter draws the new sizer', () => {
+  // `_willUpdate` can run before the adapter draws (Vue and Lit call it from
+  // `setOptions`, Solid inside `onChange`). The element still has the old
+  // sizer then, so its range says nothing about the new one.
+  const { v, el } = setupHandDrivenScroll({
+    count: 3,
+    estimateSize: () => 100,
+    anchorTo: 'end',
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 400 })
+      return () => {}
+    },
+  })
+  el.clientHeight = 400
+  el.scrollHeight = 400
+  v.getTotalSize()
+
+  v.resizeItem(2, 124)
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(24)
+
+  // The adapter draws and commits: still shorter than the viewport.
+  v.getTotalSize()
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(0)
+})
+
+test.each([
+  ['after the sizer is committed', false],
+  ['inside onChange, before the sizer is committed', true],
+])(
+  'a correction on a list made scrollable by content after it keeps the end pinned: _willUpdate %s',
+  (_name, willUpdateFirst) => {
+    // Three 100px rows and a 90px footer in a 400px viewport: the element
+    // has no range. The last row grows by 24px, which gives it one of 14px
+    // once the sizer is committed. The clamped write must stay pending for
+    // that, not be adopted as 0 against the old sizer.
+    const FOOTER = 90
+    let mounted = false
+    const commit = (inst: Virtualizer<any, any>) => {
+      el.scrollHeight = Math.max(400, inst.getTotalSize() + FOOTER)
+    }
+    const { v, el } = setupHandDrivenScroll({
+      count: 3,
+      estimateSize: () => 100,
+      anchorTo: 'end',
+      observeElementRect: (_inst, cb) => {
+        cb({ width: 400, height: 400 })
+        return () => {}
+      },
+      onChange: (inst) => {
+        if (!mounted || !willUpdateFirst) return
+        inst._willUpdate()
+        commit(inst)
+      },
+    })
+    el.clientHeight = 400
+    el.scrollHeight = 400
+    v.getTotalSize()
+    mounted = true
+
+    v.resizeItem(2, 124)
+    if (!willUpdateFirst) {
+      commit(v)
+      v._willUpdate()
+    }
+
+    expect(el.scrollTop).toBe(14)
+  },
+)
+
 // The window of a dir="rtl" document scrolls the same way: scrollX is 0 at the
 // start and negative towards the end, clamped to
 // [-(scrollWidth - innerWidth), 0].
