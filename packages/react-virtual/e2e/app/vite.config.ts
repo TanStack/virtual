@@ -14,6 +14,10 @@ export default defineConfig({
           __dirname,
           'scroll-margin-anchor/index.html',
         ),
+        'scroll-margin-lists': path.resolve(
+          __dirname,
+          'scroll-margin-lists/index.html',
+        ),
         chat: path.resolve(__dirname, 'chat/index.html'),
         'chat-resize': path.resolve(__dirname, 'chat-resize/index.html'),
         'measure-element': path.resolve(
