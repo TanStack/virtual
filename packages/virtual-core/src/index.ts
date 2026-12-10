@@ -952,7 +952,10 @@ export class Virtualizer<
       // looked up under the new keys, and every row without a measured size
       // reads `estimateSize` again, so rows above the reader can come back a
       // different size with the count and the edge keys unchanged. Not with
-      // a scrollMargin change, which is the browser's to anchor (see above).
+      // a scrollMargin change, which is the browser's to anchor (see above):
+      // a render that changes both gets no correction for the sizes either.
+      // Taking the margin change out of the anchor would be right only once
+      // the browser's scroll event is in.
       const didGetItemKeyChange =
         merged.getItemKey !== prevOptions.getItemKey &&
         merged.scrollMargin === prevOptions.scrollMargin

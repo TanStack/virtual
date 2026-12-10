@@ -257,6 +257,16 @@ test.each([
   expect(chat.writes).toEqual([480])
 })
 
+test('a scrollMargin change is left to the browser, also with new estimates', () => {
+  const chat = createChat({ offset: 425, options: { scrollMargin: 30 } })
+
+  // Row 0 grows by 30 in the render that moves the list down by 40.
+  chat.render({ estimates: { 0: 80 }, options: { scrollMargin: 70 } })
+
+  expect(chat.writes).toEqual([])
+  expect(chat.virtualizer.scrollOffset).toBe(425)
+})
+
 test('the reading row stays put with two lanes', () => {
   const chat = createChat({ offset: 200, options: { lanes: 2 } })
   expect(chat.rowTop('m-8')).toBe(0)
