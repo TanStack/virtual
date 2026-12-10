@@ -1455,6 +1455,28 @@ test('mounted nodes that trade indexes are re-measurements', () => {
   expect(virtualizer.scrollOffset).toBe(520)
 })
 
+test('a remounted node that moves to another key before its first report is a re-measurement', () => {
+  const { virtualizer, mount, deliver, scroll, leave } = setupRemount(1)
+  leave()
+  scroll(1000)
+  scroll(520)
+  // Row 5 remounts and reports; row 4's new node has not reported yet.
+  const row5 = mount(5, 100)
+  deliver(row5, 100)
+  const row4 = mount(4, 100)
+
+  // A reorder swaps the two nodes. Row 5's size was just measured, so the
+  // next report for it is a re-measurement. Row 5 (500..600) spans the top
+  // of the viewport, so it is not corrected (#1218).
+  row4.index = 5
+  row5.index = 4
+  virtualizer.measureElement(row4 as unknown as HTMLDivElement)
+  virtualizer.measureElement(row5 as unknown as HTMLDivElement)
+  deliver(row4, 300)
+
+  expect(virtualizer.scrollOffset).toBe(520)
+})
+
 test('a new row that grows before its first ResizeObserver entry is a re-measurement (#1218)', () => {
   const { virtualizer, mount, deliver, scroll } = setupRemount()
   // Rows 20..29 are new. Row 24 starts at 2200 and spans the fold at 2220.

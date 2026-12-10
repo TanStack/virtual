@@ -2316,11 +2316,9 @@ export class Virtualizer<
       this.observer.observe(node)
       this.elementsCache.set(key, node)
       this.elementKeys.set(node, key)
-      if (
-        prevNode === undefined &&
-        prevKey === undefined &&
-        this.itemSizeCache.has(key)
-      ) {
+      if (prevKey !== undefined) {
+        this._remountedNodes.delete(node)
+      } else if (prevNode === undefined && this.itemSizeCache.has(key)) {
         this._remountedNodes.add(node)
       }
     }
