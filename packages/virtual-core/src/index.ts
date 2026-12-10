@@ -466,7 +466,7 @@ const isSmoothScroll = (state: ScrollState | null): state is ScrollState =>
 // not), or follow an append to the end. A prepend that qualifies for both
 // only follows.
 type PendingScrollAnchor =
-  | { kind: 'anchor'; delta: number; keysMoved: boolean }
+  | { kind: 'anchor'; delta: number; shift: number; keysMoved: boolean }
   | { kind: 'follow'; behavior: ScrollBehavior }
 
 function isAppendWithTrim(
@@ -1029,6 +1029,10 @@ export class Virtualizer<
     // retargets an index or end command from the new layout; an offset
     // command lands where it was written (#1307, step 5).
     let anchorDelta: number | null = null
+    // How far the anchor row moved. The delta is more than that by a clamped
+    // compensation the anchor started from: the element still owes it, the
+    // rows and a command's target did not move by it.
+    let anchorShift = 0
     if (
       anchor &&
       this.scrollOffset !== null &&
@@ -1061,7 +1065,16 @@ export class Virtualizer<
           // A no-op end scroll emits no event to correct a reading-anchor offset.
           if (!followOnAppend && newOffset !== this.scrollOffset) {
             anchorDelta = newOffset - this.scrollOffset
+            anchorShift = newOffset - (anchorStart + anchorOffset)
             this.scrollOffset = newOffset
+            // The clamped compensation is in `scrollOffset` now; a second
+            // `setOptions` before the commit starts from there.
+            if (this._clampedAdjustment !== null) {
+              this._clampedAdjustment = {
+                ...this._clampedAdjustment,
+                target: newOffset,
+              }
+            }
           }
         }
       }
@@ -1081,6 +1094,7 @@ export class Virtualizer<
         this.pendingScrollAnchor = {
           kind: 'anchor',
           delta: anchorDelta + (pending?.delta ?? 0),
+          shift: anchorShift + (pending?.shift ?? 0),
           keysMoved: edgeKeysChanged || (pending?.keysMoved ?? false),
         }
       } else {
@@ -1090,7 +1104,7 @@ export class Virtualizer<
         // shifted back by it, so the reader's row stays put, and the flush
         // writes it once a write is possible.
         this._holdOffset += anchorDelta
-        this._followAnchor(anchorDelta, edgeKeysChanged)
+        this._followAnchor(anchorShift, edgeKeysChanged)
       }
     }
   }
@@ -1489,11 +1503,11 @@ export class Virtualizer<
         // an update scheduled from a layout effect commits before paint.
         if (!this._canWriteScroll()) {
           this._holdOffset += anchor.delta
-          this._followAnchor(anchor.delta, anchor.keysMoved)
+          this._followAnchor(anchor.shift, anchor.keysMoved)
           this.notify(false)
         } else if (
           isSmoothScroll(this.scrollState) &&
-          !this._landedBeforeAnchor(this.scrollState, anchor.delta)
+          !this._landedBeforeAnchor(this.scrollState, anchor.shift)
         ) {
           // A smooth programmatic scroll is still travelling. Writing scrollTop
           // here would cancel the browser's animation, and Chromium drops a
@@ -1506,7 +1520,7 @@ export class Virtualizer<
           // The clamp retry recorded above would write over the animation.
           this._clampedAdjustment = null
         } else {
-          this._followAnchor(anchor.delta, anchor.keysMoved)
+          this._followAnchor(anchor.shift, anchor.keysMoved)
           this._scrollToOffset(this.getScrollOffset())
         }
       } else {
@@ -3308,12 +3322,13 @@ export class Virtualizer<
   private _followAnchor = (delta: number, keysMoved: boolean) => {
     this._followOffsetTarget(delta)
     const state = this.scrollState
-    if (
-      keysMoved &&
-      state?.index != null &&
-      !state.toEnd &&
-      this._landedBeforeAnchor(state, delta)
-    ) {
+    if (state?.index == null || state.toEnd) return
+    if (!keysMoved) {
+      // The viewport left the offset the command last wrote. Reconcile
+      // writes when its target differs from that, also when the row itself
+      // is where it was.
+      state.lastTargetOffset += delta
+    } else if (this._landedBeforeAnchor(state, delta)) {
       state.reached = true
       this.scrollState = null
     }

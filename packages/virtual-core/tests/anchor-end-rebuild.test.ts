@@ -348,6 +348,45 @@ test('an index command that had landed is aimed at its row again', () => {
   expect(chat.virtualizer.scrollOffset).toBe(530)
 })
 
+test('an index command is written again where its target did not move', async () => {
+  const chat = createChat({ offset: 0 })
+  let settled: boolean | null = null
+  chat.virtualizer.scrollToIndex(12, {
+    align: 'end',
+    onSettled: (ok) => (settled = ok),
+  })
+  chat.flush()
+
+  // Row 0 grows by what row 11 loses: the anchor moves the viewport with
+  // the reading row, and row m-12 ends where it did.
+  chat.render({ estimates: { 0: 80, 11: 20 } })
+  for (let i = 0; i < 4; i++) {
+    chat.frame()
+    chat.flush()
+  }
+
+  await Promise.resolve()
+
+  expect(chat.scrollTop).toBe(450)
+  expect(settled).toBe(true)
+})
+
+test('a scroll event between two size changes and their commit counts both', () => {
+  const chat = createChat({ offset: 400 })
+
+  chat.setOptions({ estimates: { 0: 80 } })
+  chat.setOptions({ estimates: { 0: 80, 1: 60 } })
+  // The reader moves 10px before the layout effect.
+  chat.scroll(410)
+  expect(chat.virtualizer.scrollOffset).toBe(450)
+
+  chat.drawSizer()
+  chat.virtualizer._willUpdate()
+  chat.flush()
+
+  expect(chat.scrollTop).toBe(450)
+})
+
 test('a prepend and a size change before one commit keep the reading row', () => {
   const chat = createChat({ offset: 0 })
   chat.virtualizer.scrollToIndex(12, { align: 'end' })
@@ -428,6 +467,45 @@ test.each([
     expect(chat.virtualizer.isAtEnd()).toBe(true)
   },
 )
+
+test('two size changes before one commit keep a clamped compensation', () => {
+  const chat = clampedGrowth()
+  chat.scroll(130)
+
+  chat.setOptions({ estimates: { 0: 80 } })
+  chat.render({ estimates: { 0: 80, 1: 60 } })
+
+  // The end of the grown list: 80 + 60 + 2 * 50 + 120 + 80 - 200.
+  expect(chat.scrollTop).toBe(240)
+  expect(chat.virtualizer.isAtEnd()).toBe(true)
+})
+
+test('an offset command settles after a clamped compensation and a size change', async () => {
+  const chat = createChat({
+    count: 5,
+    offset: 100,
+    options: { paddingEnd: 80, scrollEndThreshold: 0 },
+  })
+  let settled: boolean | null = null
+  chat.virtualizer.scrollToOffset(130, { onSettled: (ok) => (settled = ok) })
+  chat.flush()
+
+  // The compensation moves the command's target to 200 and is clamped.
+  chat.virtualizer.resizeItem(4, 120)
+  chat.scroll(130)
+
+  chat.render({ estimates: { 0: 80 } })
+  for (let i = 0; i < 4; i++) {
+    chat.frame()
+    chat.flush()
+  }
+
+  // `onSettled` is called in a microtask.
+  await Promise.resolve()
+
+  expect(chat.scrollTop).toBe(230)
+  expect(settled).toBe(true)
+})
 
 test('a compensation write clamped after the anchor moved keeps its retry', () => {
   const chat = createChat({ count: 4, offset: 0 })
