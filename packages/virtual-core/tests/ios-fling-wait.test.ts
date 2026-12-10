@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { makeDeferralHarness } from './helpers'
 import flings from './fixtures/ios27-flings.json'
 
@@ -45,6 +45,48 @@ test('iOS 27: a scrollToIndex mid-fling waits for the tail, and the fling does n
   })
   expect(h.rowTop(90)).toBe(0)
   expect(h.v.scrollState).toBeNull()
+})
+
+test('iOS 27: a command that waited for the tail reports through onSettled once it has landed', async () => {
+  const h = flingOnIOS27()
+  const onSettled = vi.fn()
+  h.run(() => {
+    h.v.scrollToIndex(90, { align: 'start', onSettled })
+    h.scroll(true, 1200)
+    h.frame()
+    h.scroll(false)
+  })
+  await Promise.resolve()
+  // Still waiting for the fling: neither written nor over.
+  expect(onSettled).not.toHaveBeenCalled()
+  h.expireTail()
+  h.run(() => {
+    h.scroll(true, 4500)
+    h.frame()
+    h.frame()
+    h.scroll(false)
+  })
+  await Promise.resolve()
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('iOS 27: a drag that cancels a waiting command reports false through onSettled', async () => {
+  const h = flingOnIOS27()
+  const onSettled = vi.fn()
+  h.run(() => {
+    h.v.scrollToIndex(90, { align: 'start', onSettled })
+    h.scroll(false)
+  })
+  h.touch('touchstart')
+  h.run(() => h.scroll(true, 1300))
+  h.touch('touchend')
+  h.run(() => h.scroll(false))
+  h.expireTail()
+  await Promise.resolve()
+  expect(h.writes).toEqual([])
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
 })
 
 // A fling whose element records its inline overflow-y, set by the app to

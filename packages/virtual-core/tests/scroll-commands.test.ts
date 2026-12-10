@@ -2463,3 +2463,592 @@ test("scrollToIndex align 'auto' shows the top of an item taller than the viewpo
   // an item that fits keeps aligning its end
   expect(offsetFor(0, 5)).toEqual([800, 'end'])
 })
+
+// ─── `onSettled`: a scroll command reports when it is over
+
+// `onSettled` runs in a microtask.
+const microtasks = () => Promise.resolve()
+
+test.each([
+  {
+    command: 'scrollToOffset',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToOffset(1000, { onSettled }),
+    target: 1000,
+    frames: 1,
+  },
+  {
+    command: 'scrollBy',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollBy(1000, { onSettled }),
+    target: 1000,
+    frames: 1,
+  },
+  {
+    // An index target waits a second frame for late measurements.
+    command: 'scrollToIndex',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToIndex(20, { align: 'start', onSettled }),
+    target: 1000,
+    frames: 2,
+  },
+  {
+    command: 'scrollToEnd',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToEnd({ onSettled }),
+    target: 4800,
+    frames: 2,
+  },
+])(
+  'onSettled: $command reports true once it has arrived at its target',
+  async ({ run, target, frames }) => {
+    const onSettled = vi.fn()
+    const { v, el, scroll, frame } = setupHandDrivenScroll()
+
+    run(v, onSettled)
+    expect(el.scrollTop).toBe(target)
+    await microtasks()
+    // Written, but neither read back nor seen at rest by reconcile.
+    expect(onSettled).not.toHaveBeenCalled()
+
+    scroll(target, true)
+    for (let i = 0; i < frames; i++) {
+      await microtasks()
+      expect(onSettled).not.toHaveBeenCalled()
+      frame()
+    }
+    // Not from inside the frame that retired the command.
+    expect(onSettled).not.toHaveBeenCalled()
+    await microtasks()
+
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+    expect(v.scrollOffset).toBe(target)
+    expect(v['scrollState']).toBeNull()
+  },
+)
+
+test('onSettled: a command to where the list already is reports true without a scroll event', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll()
+  el.scrollTop = 1000
+  scroll(1000, false)
+
+  v.scrollToOffset(1000, { onSettled })
+  frame()
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: a smooth scroll reports true when the animation has landed, not while it travels', async () => {
+  const onSettled = vi.fn()
+  const { v, scroll, frame } = setupHandDrivenScroll()
+
+  v.scrollToOffset(2000, { behavior: 'smooth', onSettled })
+  for (const offset of [400, 1200, 1900]) {
+    scroll(offset, true)
+    frame()
+    await microtasks()
+    expect(onSettled).not.toHaveBeenCalled()
+  }
+  scroll(2000, true)
+  frame()
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: a target that moves while the command settles is reported once, where it ended up', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll()
+
+  v.scrollToIndex(20, { align: 'start', onSettled })
+  scroll(1000, true)
+  frame()
+  // A row above the target grows: reconcile retargets and starts over.
+  v.resizeItem(10, 100)
+  frame()
+  await microtasks()
+  expect(onSettled).not.toHaveBeenCalled()
+  expect(el.scrollTop).toBe(1050)
+
+  scroll(1050, true)
+  frame()
+  frame()
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(v.scrollOffset).toBe(1050)
+})
+
+test('onSettled: a command replaced by another reports false, and the new one reports for itself', async () => {
+  const first = vi.fn()
+  const second = vi.fn()
+  const { v, scroll, frame } = setupHandDrivenScroll()
+
+  v.scrollToOffset(1000, { onSettled: first })
+  v.scrollToOffset(2000, { onSettled: second })
+  await microtasks()
+  expect(first).toHaveBeenCalledTimes(1)
+  expect(first).toHaveBeenCalledWith(false)
+  expect(second).not.toHaveBeenCalled()
+
+  scroll(2000, true)
+  frame()
+  await microtasks()
+  expect(first).toHaveBeenCalledTimes(1)
+  expect(second).toHaveBeenCalledTimes(1)
+  expect(second).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: cancelScroll reports false', async () => {
+  const onSettled = vi.fn()
+  const { v, frames } = setupHandDrivenScroll()
+
+  v.scrollToOffset(1000, { onSettled })
+  v.cancelScroll()
+  await microtasks()
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+
+  // Nothing is left to report later.
+  frames(3)
+  await microtasks()
+  expect(onSettled).toHaveBeenCalledTimes(1)
+})
+
+test('onSettled: the user scrolling away reports false', async () => {
+  const onSettled = vi.fn()
+  const { v, scroll, frame } = setupHandDrivenScroll()
+
+  v.scrollToIndex(20, { align: 'start', onSettled })
+  scroll(1000, true)
+  frame()
+  // The user wheels up before the command has been seen at rest twice.
+  scroll(700, true)
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+  expect(v['scrollState']).toBeNull()
+})
+
+// A known limit: only an instant index or end command yields to a user scroll
+// (`externalRetiresCommand`). These pin what `onSettled` reports for the others
+// until that changes.
+test.each([
+  {
+    command: 'scrollToOffset',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToOffset(1000, { onSettled }),
+    reports: [1000],
+  },
+  {
+    command: 'scrollBy',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollBy(1000, { onSettled }),
+    reports: [1000],
+  },
+  {
+    command: 'a smooth scrollToIndex still travelling',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToIndex(40, { align: 'start', behavior: 'smooth', onSettled }),
+    reports: [400, 900],
+  },
+])(
+  'onSettled: the user scrolling away from $command reports false only when reconcile gives up',
+  async ({ run, reports }) => {
+    vi.useFakeTimers()
+    try {
+      const onSettled = vi.fn()
+      const { v, scroll, frames } = setupHandDrivenScroll()
+
+      run(v, onSettled)
+      for (const offset of reports) scroll(offset, true)
+      // The user wheels back up, and stays there.
+      scroll(300, true)
+      scroll(300, false)
+      frames(5)
+      await microtasks()
+      expect(onSettled).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(5001)
+      frames(1)
+      await microtasks()
+      expect(onSettled).toHaveBeenCalledTimes(1)
+      expect(onSettled).toHaveBeenCalledWith(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
+test('onSettled: an offset command the user scrolled away from reports true if they come back to its target', async () => {
+  const onSettled = vi.fn()
+  const { v, scroll, frames } = setupHandDrivenScroll()
+
+  v.scrollToOffset(1000, { onSettled })
+  scroll(1000, true)
+  scroll(700, true)
+  frames(5)
+  await microtasks()
+  expect(onSettled).not.toHaveBeenCalled()
+
+  // Same limit: the command is still in flight, so being at its target again
+  // reads as having reached it.
+  scroll(1000, true)
+  frames(2)
+  await microtasks()
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: a target never reached reports false when reconcile gives up', async () => {
+  vi.useFakeTimers()
+  try {
+    const onSettled = vi.fn()
+    const { v, browser, frames } = setupHandDrivenScroll()
+    browser.ignoreWrites = true
+
+    v.scrollToOffset(3000, { onSettled })
+    frames(3)
+    await microtasks()
+    expect(onSettled).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(5001)
+    frames(1)
+    await microtasks()
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(false)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('onSettled: the scroll element going away reports false', async () => {
+  const onSettled = vi.fn()
+  const { v } = setupHandDrivenScroll()
+  const unmount = v._didMount()
+
+  v.scrollToOffset(1000, { onSettled })
+  unmount()
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+})
+
+test('onSettled: scrollToIndex with no row to go to, and a command before there is a scroll element, report false', async () => {
+  const empty = vi.fn()
+  const { v } = setupHandDrivenScroll({ count: 0 })
+  v.scrollToIndex(5, { onSettled: empty })
+  await microtasks()
+  expect(empty).toHaveBeenCalledTimes(1)
+  expect(empty).toHaveBeenCalledWith(false)
+
+  // No scroll element yet, so nothing can be written or reconciled.
+  const unmounted = vi.fn()
+  const detached = new Virtualizer({
+    count: 100,
+    estimateSize: () => 50,
+    getScrollElement: () => null,
+    scrollToFn: () => {},
+    observeElementRect: () => () => {},
+    observeElementOffset: () => () => {},
+  })
+  detached.scrollToOffset(1000, { onSettled: unmounted })
+  await microtasks()
+  expect(unmounted).toHaveBeenCalledTimes(1)
+  expect(unmounted).toHaveBeenCalledWith(false)
+})
+
+test('onSettled: an index command that had landed reports true when a prepend ends it', async () => {
+  // The anchor ends the command, as its index now names other rows, but the
+  // reader is on the rows it was aimed at.
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    getItemKey: (i) => i,
+  })
+
+  v.scrollToIndex(20, { align: 'start', onSettled })
+  scroll(1000, true)
+  scroll(1000, false)
+  frame()
+  await microtasks()
+  expect(onSettled).not.toHaveBeenCalled()
+
+  el.scrollHeight = 5600
+  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
+  v._willUpdate()
+  await microtasks()
+
+  expect(el.scrollTop).toBe(1600)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: a command started from onSettled runs and reports like any other', async () => {
+  const { v, el, scroll, frame } = setupHandDrivenScroll()
+  const second = vi.fn()
+  const first = vi.fn(() => v.scrollToOffset(2000, { onSettled: second }))
+
+  v.scrollToOffset(1000, { onSettled: first })
+  scroll(1000, true)
+  frame()
+  await microtasks()
+  expect(first).toHaveBeenCalledTimes(1)
+  expect(el.scrollTop).toBe(2000)
+  expect(second).not.toHaveBeenCalled()
+
+  scroll(2000, true)
+  frame()
+  await microtasks()
+  expect(first).toHaveBeenCalledTimes(1)
+  expect(second).toHaveBeenCalledTimes(1)
+  expect(second).toHaveBeenCalledWith(true)
+})
+
+// A scroller that reports a write before the write returns (a JS scroll
+// library, a test double): `report` says what it reports for a write.
+// `el` here records the writes.
+function setupSyncScroller(
+  report: (written: number) => number,
+  extra: Partial<VirtualizerOptions<any, any>> = {},
+) {
+  const sync = { on: false }
+  const el = { scrollTop: 0 }
+  let scroll: (offset: number, isScrolling: boolean) => void = () => {}
+  const h = setupHandDrivenScroll({
+    scrollToFn: (offset, { adjustments = 0 }) => {
+      el.scrollTop = offset + adjustments
+      if (sync.on) scroll(report(offset + adjustments), true)
+    },
+    ...extra,
+  })
+  scroll = h.scroll
+  return { ...h, el, sync }
+}
+
+test('onSettled: cancelScroll from inside the final landing write does not break the command it ends', async () => {
+  const onSettled = vi.fn()
+  let cancel = false
+  const { v, scroll, frame, sync } = setupSyncScroller((written) => written, {
+    onChange: (instance) => {
+      if (cancel) instance.cancelScroll()
+    },
+  })
+
+  v.scrollToOffset(1000, { onSettled })
+  // Landed within the tolerance, so reconcile writes the exact target.
+  scroll(1000.6, true)
+  scroll(1000.6, false)
+  sync.on = true
+  cancel = true
+  // The write is reported at once, `isScrolling` changes, and the consumer
+  // cancels from that `onChange`: the command is gone when the write returns.
+  expect(() => frame()).not.toThrow()
+  await microtasks()
+
+  // It had settled when reconcile retired it.
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(v['scrollState']).toBeNull()
+})
+
+test('onSettled: a command started from inside the final landing write is not retired with the one it replaces', async () => {
+  const first = vi.fn()
+  const second = vi.fn()
+  let startSecond = false
+  const { v, el, scroll, frame, sync } = setupSyncScroller(
+    (written) => written,
+    {
+      onChange: (instance) => {
+        if (!startSecond) return
+        startSecond = false
+        instance.scrollToOffset(3000, { onSettled: second })
+      },
+    },
+  )
+
+  v.scrollToOffset(1000, { onSettled: first })
+  scroll(1000.6, true)
+  scroll(1000.6, false)
+  sync.on = true
+  startSecond = true
+  // The final write is reported at once, `isScrolling` changes, and the
+  // consumer starts another command from that `onChange`.
+  frame()
+  await microtasks()
+
+  expect(first).toHaveBeenCalledTimes(1)
+  expect(first).toHaveBeenCalledWith(true)
+  expect(el.scrollTop).toBe(3000)
+  expect(v['scrollState']).not.toBeNull()
+  expect(second).not.toHaveBeenCalled()
+
+  frame()
+  await microtasks()
+  expect(second).toHaveBeenCalledTimes(1)
+  expect(second).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: followOnAppend takes over a scrollToEnd and reports it once the follow has landed', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    followOnAppend: true,
+    getItemKey: (i) => i,
+  })
+
+  v.scrollToEnd({ onSettled })
+  scroll(4800, true)
+  // A row is appended before the command has settled.
+  v.setOptions({ ...v.options, count: 101 })
+  el.scrollHeight = 5050
+  v._willUpdate()
+  await microtasks()
+  expect(el.scrollTop).toBe(4850)
+  expect(onSettled).not.toHaveBeenCalled()
+
+  scroll(4850, true)
+  frame()
+  frame()
+  await microtasks()
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: followOnAppend takes over a scrollToEnd made on an empty list', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll({
+    count: 0,
+    anchorTo: 'end',
+    followOnAppend: true,
+    getItemKey: (i) => i,
+  })
+  el.scrollHeight = 200
+
+  v.scrollToEnd({ onSettled })
+  // The first rows arrive before the command has settled.
+  v.setOptions({ ...v.options, count: 10 })
+  el.scrollHeight = 500
+  v._willUpdate()
+  await microtasks()
+  expect(el.scrollTop).toBe(300)
+  expect(onSettled).not.toHaveBeenCalled()
+
+  scroll(300, true)
+  frame()
+  frame()
+  await microtasks()
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: followOnAppend replacing a command that was not heading to the end reports false', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    followOnAppend: true,
+    getItemKey: (i) => i,
+  })
+
+  v.scrollToOffset(4800, { onSettled })
+  scroll(4800, true)
+  v.setOptions({ ...v.options, count: 101 })
+  el.scrollHeight = 5050
+  v._willUpdate()
+  await microtasks()
+
+  expect(el.scrollTop).toBe(4850)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+})
+
+test('onSettled: scrollToEnd on an empty list reports true, as the list is at its end', async () => {
+  const onSettled = vi.fn()
+  const { v, frame } = setupHandDrivenScroll({ count: 0 })
+
+  v.scrollToEnd({ onSettled })
+  frame()
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test.each([
+  {
+    command: 'scrollToEnd',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToEnd({ onSettled }),
+  },
+  {
+    command: 'scrollToIndex',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToIndex(2, { align: 'end', onSettled }),
+  },
+])(
+  'onSettled: $command reports true on an end-anchored list that fits its viewport after a row grew',
+  async ({ run }) => {
+    // Three rows estimated at 100px in a 400px viewport, anchored to the end.
+    // The last row grows by 24px: the write that keeps the end pinned is
+    // clamped to 0 with no scroll event. Left at 24, `scrollOffset` never
+    // matches a target of 0 and the command ends on the safety valve.
+    const onSettled = vi.fn()
+    const { v, el, frames } = setupHandDrivenScroll({
+      count: 3,
+      estimateSize: () => 100,
+      anchorTo: 'end',
+      observeElementRect: (_inst, cb) => {
+        cb({ width: 400, height: 400 })
+        return () => {}
+      },
+    })
+    el.clientHeight = 400
+    el.scrollHeight = 400
+
+    v.resizeItem(2, 124)
+    v.getTotalSize()
+    v._willUpdate()
+
+    run(v, onSettled)
+    frames(2)
+    await microtasks()
+
+    expect(el.scrollTop).toBe(0)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+  },
+)
+
+test('onSettled: a scrollToEnd made on an empty list goes to the end of rows that arrive without a follow', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll({ count: 0 })
+  el.scrollHeight = 200
+
+  v.scrollToEnd({ onSettled })
+  // The rows arrive before the command has settled, with no follow to take
+  // it over. At offset 0 it would retire as reached, at the top of the list.
+  v.setOptions({ ...v.options, count: 100 })
+  el.scrollHeight = 5000
+  v._willUpdate()
+
+  frame()
+  await microtasks()
+  expect(onSettled).not.toHaveBeenCalled()
+  expect(el.scrollTop).toBe(4800)
+
+  scroll(4800, true)
+  frame()
+  frame()
+  await microtasks()
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(v.isAtEnd()).toBe(true)
+})

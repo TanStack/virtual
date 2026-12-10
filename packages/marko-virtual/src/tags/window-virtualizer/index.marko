@@ -1,6 +1,6 @@
 import { Virtualizer } from "@tanstack/virtual-core"
 import type { Range, VirtualItem, ScrollToOptions } from "@tanstack/virtual-core"
-import { buildOptions, renderSlice } from "./options"
+import { buildOptions, settleUnstarted, renderSlice } from "./options"
 
 export interface WindowVirtualizerHandle {
   virtualItems: VirtualItem[]
@@ -11,7 +11,7 @@ export interface WindowVirtualizerHandle {
   scrollToOffset: (offset: number, options?: ScrollToOptions) => void
   measure: () => void
   resizeItem: (index: number, size: number) => void
-  scrollToEnd: (options?: { behavior?: ScrollToOptions['behavior'] }) => void
+  scrollToEnd: (options?: Pick<ScrollToOptions, 'behavior' | 'onSettled'>) => void
   cancelScroll: () => void
   isAtEnd: (threshold?: number) => boolean
   getDistanceFromEnd: () => number
@@ -110,11 +110,11 @@ export interface Input {
   totalSize: size,
   range: range,
   measureElement: v?.measureElement,
-  scrollToIndex: (index: number, options?: ScrollToOptions) => v?.scrollToIndex(index, options),
-  scrollToOffset: (offset: number, options?: ScrollToOptions) => v?.scrollToOffset(offset, options),
+  scrollToIndex: (index: number, options?: ScrollToOptions) => v ? v.scrollToIndex(index, options) : settleUnstarted(options),
+  scrollToOffset: (offset: number, options?: ScrollToOptions) => v ? v.scrollToOffset(offset, options) : settleUnstarted(options),
   measure: () => v?.measure(),
   resizeItem: (index: number, itemSize: number) => v?.resizeItem(index, itemSize),
-  scrollToEnd: (options?: { behavior?: ScrollToOptions['behavior'] }) => v?.scrollToEnd(options),
+  scrollToEnd: (options?: Pick<ScrollToOptions, 'behavior' | 'onSettled'>) => v ? v.scrollToEnd(options) : settleUnstarted(options),
   cancelScroll: () => v?.cancelScroll(),
   isAtEnd: (threshold?: number) => v?.isAtEnd(threshold) ?? false,
   getDistanceFromEnd: () => v?.getDistanceFromEnd() ?? Infinity,

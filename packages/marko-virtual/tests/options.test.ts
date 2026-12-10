@@ -13,8 +13,11 @@ import {
   observeWindowRect,
   windowScroll,
 } from '@tanstack/virtual-core'
-import { buildOptions } from '../src/tags/virtualizer/options'
-import { buildOptions as buildWindowOptions } from '../src/tags/window-virtualizer/options'
+import { buildOptions, settleUnstarted } from '../src/tags/virtualizer/options'
+import {
+  buildOptions as buildWindowOptions,
+  settleUnstarted as settleUnstartedWindow,
+} from '../src/tags/window-virtualizer/options'
 
 describe('buildOptions — input to virtual-core option mapping', () => {
   const noop = () => {}
@@ -373,5 +376,27 @@ describe('buildOptions (window) — input to virtual-core option mapping', () =>
     expect(opts.useCachedMeasurements).toBeUndefined()
     expect(opts.debug).toBeUndefined()
     expect(opts.measureElement).toBeUndefined()
+  })
+})
+
+describe('settleUnstarted — a scroll command issued before the virtualizer exists', () => {
+  test.each([
+    { tag: 'virtualizer', settle: settleUnstarted },
+    { tag: 'window-virtualizer', settle: settleUnstartedWindow },
+  ])(
+    '$tag: reports false through onSettled, in a microtask',
+    async ({ settle }) => {
+      const onSettled = vi.fn()
+      settle({ onSettled })
+      expect(onSettled).not.toHaveBeenCalled()
+      await Promise.resolve()
+      expect(onSettled).toHaveBeenCalledTimes(1)
+      expect(onSettled).toHaveBeenCalledWith(false)
+    },
+  )
+
+  test('does nothing without an onSettled', () => {
+    expect(() => settleUnstarted()).not.toThrow()
+    expect(() => settleUnstartedWindow({})).not.toThrow()
   })
 })
