@@ -910,7 +910,9 @@ export class Virtualizer<
     const prevOptions = this.options as
       | Required<VirtualizerOptions<TScrollElement, TItemElement>>
       | undefined
-    let anchor: [Key, number] | null = null
+    let anchor:
+      | [key: Key, offsetInRow: number, start: number, index: number]
+      | null = null
     let followOnAppend: ScrollBehavior | null = null
     let edgeKeysChanged = false
 
@@ -946,7 +948,22 @@ export class Virtualizer<
       const didPaddingStartChange =
         merged.paddingStart !== prevOptions.paddingStart
 
-      if (didEdgeKeysChange || didPaddingStartChange) {
+      // A new `getItemKey` rebuilds the layout from the first row: sizes are
+      // looked up under the new keys, and every row without a measured size
+      // reads `estimateSize` again, so rows above the reader can come back a
+      // different size with the count and the edge keys unchanged. Only
+      // where nothing else owns the position: a scrollMargin change is the
+      // browser's to anchor (see above), and a scroll command, an anchor or
+      // a follow waiting for its commit, or a clamped compensation waiting
+      // for its retry (#1258) each leave this render as it was.
+      const didGetItemKeyChange =
+        merged.getItemKey !== prevOptions.getItemKey &&
+        merged.scrollMargin === prevOptions.scrollMargin &&
+        this.scrollState === null &&
+        this.pendingScrollAnchor === null &&
+        this._clampedAdjustment === null
+
+      if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
         const item =
           prevCount > 0
@@ -955,7 +972,12 @@ export class Virtualizer<
             : null
 
         if (item) {
-          anchor = [item.key, this.getScrollOffset() - item.start]
+          anchor = [
+            item.key,
+            this.getScrollOffset() - item.start,
+            item.start,
+            item.index,
+          ]
         }
 
         const behavior =
@@ -966,8 +988,11 @@ export class Virtualizer<
         if (
           behavior &&
           nextCount > 0 &&
-          this.isAtEnd(prevOptions.scrollEndThreshold) &&
-          (prevCount === 0 || merged.getItemKey(nextCount - 1) !== prevLastKey)
+          // The key check first: `isAtEnd` reads the element's layout, and
+          // a new `getItemKey` brings every render here.
+          (prevCount === 0 ||
+            merged.getItemKey(nextCount - 1) !== prevLastKey) &&
+          this.isAtEnd(prevOptions.scrollEndThreshold)
         ) {
           if (
             nextCount > prevCount ||
@@ -1014,16 +1039,26 @@ export class Virtualizer<
       this.scrollOffset !== null &&
       !this._awaitingCommandReadBack()
     ) {
-      const [anchorKey, anchorOffset] = anchor
+      const [anchorKey, anchorOffset, anchorStart, anchorIndex] = anchor
       const newMeasurements = this.getMeasurements()
       const { count, getItemKey } = this.options
-      let idx = 0
+      // The row is at its old index unless rows before it came or went.
+      let idx =
+        anchorIndex < count && getItemKey(anchorIndex) === anchorKey
+          ? anchorIndex
+          : 0
       while (idx < count && getItemKey(idx) !== anchorKey) {
         idx++
       }
       if (idx < count) {
         const anchorItem = newMeasurements[idx]
-        if (anchorItem) {
+        // A rebuild that left the row where it was (an inline `getItemKey`
+        // on an unchanged render) changes nothing; resolving it anyway
+        // would clamp a rubber-band offset to 0 on every render.
+        if (
+          anchorItem &&
+          (edgeKeysChanged || anchorItem.start !== anchorStart)
+        ) {
           // Clamp to the reachable range's lower bound — anchorOffset may
           // have been derived from a transiently negative scrollOffset
           // (rubber-band), and a negative tracked offset never self-heals
