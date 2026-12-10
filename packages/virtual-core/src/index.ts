@@ -466,7 +466,7 @@ const isSmoothScroll = (state: ScrollState | null): state is ScrollState =>
 // not), or follow an append to the end. A prepend that qualifies for both
 // only follows.
 type PendingScrollAnchor =
-  | { kind: 'anchor'; delta: number }
+  | { kind: 'anchor'; delta: number; keysMoved: boolean }
   | { kind: 'follow'; behavior: ScrollBehavior }
 
 function isAppendWithTrim(
@@ -962,19 +962,20 @@ export class Virtualizer<
 
       if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
+        // A compensation write the browser clamped (#1258) still aims past
+        // the offset its read-back reported. The rows did not change places
+        // here, so the reader belongs where that write was going.
+        const offset =
+          didEdgeKeysChange || didPaddingStartChange
+            ? this.getScrollOffset()
+            : (this._clampedAdjustment?.target ?? this.getScrollOffset())
         const item =
           prevCount > 0
-            ? (this.getVirtualItemForOffset(this.getScrollOffset()) ??
-              measurements[0])
+            ? (this.getVirtualItemForOffset(offset) ?? measurements[0])
             : null
 
         if (item) {
-          anchor = [
-            item.key,
-            this.getScrollOffset() - item.start,
-            item.start,
-            item.index,
-          ]
+          anchor = [item.key, offset - item.start, item.start, item.index]
         }
 
         const behavior =
@@ -1073,7 +1074,11 @@ export class Virtualizer<
       this.pendingScrollAnchor = { kind: 'follow', behavior: followOnAppend }
     } else if (anchorDelta !== null) {
       if (this._canWriteScroll()) {
-        this.pendingScrollAnchor = { kind: 'anchor', delta: anchorDelta }
+        this.pendingScrollAnchor = {
+          kind: 'anchor',
+          delta: anchorDelta,
+          keysMoved: edgeKeysChanged,
+        }
       } else {
         // The element cannot take the write (a touch owns it on iOS, it is
         // overscrolled, or wheel input runs in WebKit). Hold the delta
@@ -1081,7 +1086,7 @@ export class Virtualizer<
         // shifted back by it, so the reader's row stays put, and the flush
         // writes it once a write is possible.
         this._holdOffset += anchorDelta
-        this._followAnchor(anchorDelta)
+        this._followAnchor(anchorDelta, edgeKeysChanged)
       }
     }
   }
@@ -1480,7 +1485,7 @@ export class Virtualizer<
         // an update scheduled from a layout effect commits before paint.
         if (!this._canWriteScroll()) {
           this._holdOffset += anchor.delta
-          this._followAnchor(anchor.delta)
+          this._followAnchor(anchor.delta, anchor.keysMoved)
           this.notify(false)
         } else if (
           isSmoothScroll(this.scrollState) &&
@@ -1497,7 +1502,7 @@ export class Virtualizer<
           // The clamp retry recorded above would write over the animation.
           this._clampedAdjustment = null
         } else {
-          this._followAnchor(anchor.delta)
+          this._followAnchor(anchor.delta, anchor.keysMoved)
           this._scrollToOffset(this.getScrollOffset())
         }
       } else {
@@ -3292,11 +3297,14 @@ export class Virtualizer<
   // A prepend's anchor moves the viewport with the rows it shows. An offset
   // target moves with it. An index command that had landed is done: the
   // reader stays on the rows it was aimed at, and its index now names
-  // others. An end target is still the end.
-  private _followAnchor = (delta: number) => {
+  // others. An end target is still the end. Where the keys kept their
+  // indexes (`keysMoved` false: the rows only changed size), the index
+  // still names its row, and reconcile aims at it in the new layout.
+  private _followAnchor = (delta: number, keysMoved: boolean) => {
     this._followOffsetTarget(delta)
     const state = this.scrollState
     if (
+      keysMoved &&
       state?.index != null &&
       !state.toEnd &&
       this._landedBeforeAnchor(state, delta)

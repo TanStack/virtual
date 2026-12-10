@@ -42,6 +42,7 @@ function createChat({
   let bouncing = false
   let emit: (offset: number, isScrolling: boolean) => void = () => {}
   const writes: Array<number> = []
+  const frames: Array<FrameRequestCallback> = []
 
   const maxScrollTop = () => Math.max(scrollHeight - VIEWPORT, 0)
   const scrollElement = {
@@ -61,7 +62,7 @@ function createChat({
     clientWidth: 400,
     ownerDocument: {
       defaultView: {
-        requestAnimationFrame: () => 1,
+        requestAnimationFrame: (cb: FrameRequestCallback) => frames.push(cb),
         cancelAnimationFrame: () => {},
         performance: { now: () => Date.now() },
       },
@@ -145,6 +146,10 @@ function createChat({
       this.setOptions(next)
       commit()
       flush()
+    },
+    // One animation frame: a scroll command is reconciled in it.
+    frame() {
+      for (const cb of frames.splice(0)) cb(0)
     },
     // A scroll event from the user: a gesture, or a rubber-band bounce.
     scroll(nextOffset: number, isScrolling = false) {
@@ -325,6 +330,24 @@ test('a scroll command waiting for its read-back keeps its target', () => {
   expect(chat.virtualizer.scrollOffset).toBe(600)
 })
 
+test('an index command that had landed is aimed at its row again', () => {
+  const chat = createChat({ offset: 0 })
+  // Row m-12 at the bottom of the viewport: 13 * 50 - 200.
+  chat.virtualizer.scrollToIndex(12, { align: 'end' })
+  chat.flush()
+  expect(chat.scrollTop).toBe(450)
+
+  // A row above the reader and one in the viewport grow before the command
+  // is reconciled: the index still names its row.
+  chat.render({ estimates: { 0: 80, 11: 100 } })
+  chat.frame()
+  chat.flush()
+
+  // 80 + 10 * 50 + 100 + 50 - 200.
+  expect(chat.scrollTop).toBe(530)
+  expect(chat.virtualizer.scrollOffset).toBe(530)
+})
+
 // 5 rows and 80px of paddingEnd: a 330px sizer, the end is at 130. The last
 // row grows by 70 and the compensation write to 200 is clamped at 130, since
 // the sizer has not grown yet (#1258). The retry belongs to the old layout.
@@ -347,7 +370,8 @@ test.each([
   'a clamped compensation write is retried in the rebuilt layout (%s)',
   (_name, readBack) => {
     const chat = clampedGrowth()
-    if (readBack) chat.flush()
+    // The clamped position is reported; the compensation still aims at 200.
+    if (readBack) chat.scroll(130)
 
     chat.render({ estimates: { 0: 80 } })
 
