@@ -962,7 +962,7 @@ export class Virtualizer<
       // compensation with it. Before the read-back `scrollOffset` is still
       // the write's target. A target past the layout's own end is not a
       // retry to wait for: a prepend into a list shorter than the viewport
-      // leaves one, and it stays until the reader scrolls.
+      // leaves one, and it stays while the reader sits at the end.
       const clamped = this._clampedAdjustment
       const didGetItemKeyChange =
         merged.getItemKey !== prevOptions.getItemKey &&
@@ -996,7 +996,7 @@ export class Virtualizer<
         if (
           behavior &&
           nextCount > 0 &&
-          // The key check first: `isAtEnd` reads the element's layout, and
+          // The key check first: the at-end check reads the element's layout, and
           // a new `getItemKey` brings every render here.
           (prevCount === 0 ||
             merged.getItemKey(nextCount - 1) !== prevLastKey) &&

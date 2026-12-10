@@ -406,6 +406,35 @@ test('an index command is written again where its target did not move', async ()
   expect(settled).toBe(true)
 })
 
+test('an index command whose viewport a measurement moved is aimed at its row again', async () => {
+  const chat = createChat({ offset: 0 })
+  let settled: boolean | null = null
+  chat.virtualizer.scrollToIndex(12, {
+    align: 'end',
+    onSettled: (ok) => (settled = ok),
+  })
+  chat.flush()
+  expect(chat.scrollTop).toBe(450)
+
+  // Row 0 is measured 30px taller before the command is reconciled: the
+  // viewport moves with its rows, the command's last write stays at 450.
+  chat.virtualizer.resizeItem(0, 80)
+  expect(chat.virtualizer.scrollOffset).toBe(480)
+
+  // Row 1 grows by what row 11 loses: the anchor moves the viewport by 30,
+  // and row m-12 ends where it did.
+  chat.render({ estimates: { 1: 80, 11: 20 } })
+  expect(chat.virtualizer.scrollOffset).toBe(510)
+  for (let i = 0; i < 4; i++) {
+    chat.frame()
+    chat.flush()
+  }
+  await Promise.resolve()
+
+  expect(chat.scrollTop).toBe(480)
+  expect(settled).toBe(true)
+})
+
 test('an end command is written again where the end did not move', async () => {
   const chat = createChat({ offset: 0 })
   let settled: boolean | null = null
@@ -512,6 +541,30 @@ test('a clamped compensation that was read back is left to its retry', () => {
   expect(chat.scrollTop).toBe(200)
   expect(chat.virtualizer.scrollOffset).toBe(200)
 })
+
+test.each([
+  ['a scrollMargin', { scrollMargin: 30 }, 0, 160, 230],
+  ['a footer after the list', {}, 300, 430, 500],
+] as const)(
+  'a clamped compensation that was read back is left to its retry with %s',
+  (_name, options, trailing, end, target) => {
+    const chat = createChat({
+      count: 5,
+      offset: end,
+      trailing,
+      options: { paddingEnd: 80, scrollEndThreshold: 0, ...options },
+    })
+    chat.virtualizer.resizeItem(4, 120)
+    expect(chat.writes).toEqual([target])
+    expect(chat.scrollTop).toBe(end)
+    chat.scroll(end)
+
+    chat.render({ estimates: { 0: 80 } })
+
+    expect(chat.scrollTop).toBe(target)
+    expect(chat.virtualizer.scrollOffset).toBe(target)
+  },
+)
 
 test('a clamped compensation not read back yet moves with the reading row', () => {
   const chat = clampedGrowth()
