@@ -890,15 +890,40 @@ export class Virtualizer<
 
       // A paddingStart change shifts every item by the same delta without
       // touching the edge keys, so it needs the same anchor to keep the item
-      // at the scroll offset in place (#1366). Not scrollMargin: the content
-      // it measures is outside the sizer, and Chromium and Firefox scroll
-      // anchoring already moves the element for it, so anchoring here too
-      // shifts the rows twice once that scroll event is in.
+      // at the scroll offset in place (#1366).
       const didPaddingStartChange =
         merged.paddingStart !== prevOptions.paddingStart
+      // A scrollMargin change shifts them too, but the content it measures
+      // is outside the sizer, where the browser's own scroll anchoring sees
+      // it: Chromium and Firefox move the element at layout, before the app
+      // can measure the new margin, and report it in a scroll event that may
+      // come before or after this update. Anchoring that part here as well
+      // shifts the rows twice. WebKit has no scroll anchoring, and
+      // `overflow-anchor: none` turns it off; then it is ours.
+      const marginDelta = merged.scrollMargin - prevOptions.scrollMargin
+      const browserAnchorsMargin =
+        marginDelta !== 0 && this._hasNativeScrollAnchoring()
 
-      if (didEdgeKeysChange || didPaddingStartChange) {
+      if (
+        didEdgeKeysChange ||
+        didPaddingStartChange ||
+        (marginDelta !== 0 && !browserAnchorsMargin)
+      ) {
         edgeKeysChanged = didEdgeKeysChange
+        let browserShift = 0
+        if (browserAnchorsMargin) {
+          // Start from where the browser put the element, its scroll event
+          // still on the way or not, and add only the rest of the shift.
+          const elementOffset = this._readElementOffset()
+          if (
+            elementOffset !== null &&
+            this.scrollOffset !== null &&
+            !this._awaitingCommandReadBack()
+          ) {
+            this.scrollOffset = this._toLayoutOffset(elementOffset)
+          }
+          browserShift = marginDelta
+        }
         const item =
           prevCount > 0
             ? (this.getVirtualItemForOffset(this.getScrollOffset()) ??
@@ -906,7 +931,10 @@ export class Virtualizer<
             : null
 
         if (item) {
-          anchor = [item.key, this.getScrollOffset() - item.start]
+          anchor = [
+            item.key,
+            this.getScrollOffset() - item.start - browserShift,
+          ]
         }
 
         const behavior =
@@ -1556,6 +1584,32 @@ export class Virtualizer<
       return horizontal ? el.scrollX! * ((isRtl && -1) || 1) : el.scrollY
     }
     return null
+  }
+
+  // Whether the browser's own scroll anchoring moves the scroll element when
+  // content above the list changes size: in Chromium and Firefox unless the
+  // scroll element has `overflow-anchor: none` (for a window, the root
+  // scroller or the body: none on the body leaves the page no anchor node);
+  // never in WebKit, which does not support the property. SSR and test
+  // doubles have no style to read: no.
+  private _hasNativeScrollAnchoring = () => {
+    const el = this.scrollElement
+    const win = this.targetWindow
+    if (
+      el === null ||
+      typeof win?.getComputedStyle !== 'function' ||
+      typeof win.CSS?.supports !== 'function' ||
+      !win.CSS.supports('overflow-anchor', 'auto')
+    ) {
+      return false
+    }
+    const scrollers: Array<Element | null> =
+      'document' in el ? [el.document.scrollingElement, el.document.body] : [el]
+    return scrollers.every(
+      (scroller) =>
+        scroller == null ||
+        win.getComputedStyle(scroller).overflowAnchor !== 'none',
+    )
   }
 
   // Whether a scrollTop write made now would reach the element and stay:

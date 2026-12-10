@@ -17,6 +17,7 @@ function createChatVirtualizer({
   paddingStart = 0,
   paddingEnd = 0,
   scrollMargin = 0,
+  overflowAnchor,
 }: {
   messages: Array<{ id: string }>
   offset: number
@@ -27,6 +28,9 @@ function createChatVirtualizer({
   paddingStart?: number
   paddingEnd?: number
   scrollMargin?: number
+  // The browser's scroll anchoring: on ('auto'), off ('none'), or not
+  // supported (WebKit). Left out, the double has no style to read.
+  overflowAnchor?: 'auto' | 'none' | 'unsupported'
 }) {
   let currentMessages = messages
   let currentPaddingStart = paddingStart
@@ -60,6 +64,12 @@ function createChatVirtualizer({
             unobserve: vi.fn(),
             disconnect: vi.fn(),
           }
+        }),
+        ...(overflowAnchor && {
+          getComputedStyle: () => ({
+            overflowAnchor: overflowAnchor === 'none' ? 'none' : 'auto',
+          }),
+          CSS: { supports: () => overflowAnchor !== 'unsupported' },
         }),
       },
     },
@@ -138,6 +148,23 @@ function createChatVirtualizer({
         paddingEnd
       virtualizer._willUpdate()
     },
+    // Several options in one `setOptions`, as one render passes them.
+    update(next: {
+      messages?: Array<{ id: string }>
+      paddingStart?: number
+      scrollMargin?: number
+    }) {
+      currentMessages = next.messages ?? currentMessages
+      currentPaddingStart = next.paddingStart ?? currentPaddingStart
+      currentScrollMargin = next.scrollMargin ?? currentScrollMargin
+      virtualizer.setOptions(makeOptions())
+      ;(scrollElement as any).scrollHeight =
+        currentScrollMargin +
+        currentPaddingStart +
+        currentMessages.length * itemSize +
+        paddingEnd
+      virtualizer._willUpdate()
+    },
     // Simulate the browser's scroll event after a write (or a gesture).
     emitScroll(nextOffset: number, isScrolling = false) {
       scrollElement.scrollTop = nextOffset
@@ -193,18 +220,105 @@ test('anchorTo:end keeps the first item for a reader inside the padding', () => 
   expect(scrollToFn.mock.calls[0]![0]).toBe(73)
 })
 
-test('anchorTo:end leaves a scrollMargin-only change to the browser', () => {
-  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m${i}` }))
-  const { setScrollMargin, scrollToFn } = createChatVirtualizer({
-    messages,
+// A 40px header above the list grows to 80px. Rows are 100px, paddingStart
+// is 40, and the reader is at 250: m2 (240) is at the offset.
+const marginSetup = (overflowAnchor?: 'auto' | 'none' | 'unsupported') =>
+  createChatVirtualizer({
+    messages: Array.from({ length: 20 }, (_, i) => ({ id: `m${i}` })),
     offset: 250,
     itemSize: 100,
     paddingStart: 40,
+    overflowAnchor,
   })
 
+test('anchorTo:end leaves a scrollMargin change to the browser scroll anchoring', () => {
+  const { setScrollMargin, emitScroll, scrollToFn } = marginSetup('auto')
+
+  // Chromium and Firefox move the element for the header at layout.
+  emitScroll(290)
   setScrollMargin(40)
 
   expect(scrollToFn).not.toHaveBeenCalled()
+})
+
+test('anchorTo:end leaves a scrollMargin change to the browser before its scroll event', () => {
+  const {
+    virtualizer,
+    scrollElement,
+    setScrollMargin,
+    emitScroll,
+    scrollToFn,
+  } = marginSetup('auto')
+
+  // Moved, the scroll event not yet dispatched.
+  scrollElement.scrollTop = 290
+  setScrollMargin(40)
+  emitScroll(290)
+
+  expect(scrollToFn).not.toHaveBeenCalled()
+  expect(virtualizer.scrollOffset).toBe(290)
+})
+
+test.each([
+  ['overflow-anchor: none', 'none'],
+  ['no overflow-anchor support (WebKit)', 'unsupported'],
+  ['no style to read', undefined],
+] as const)(
+  'anchorTo:end keeps the item at the offset on a scrollMargin change with %s',
+  (_, overflowAnchor) => {
+    const { setScrollMargin, scrollToFn } = marginSetup(overflowAnchor)
+
+    setScrollMargin(40)
+
+    // m2 moved from 240 to 280.
+    expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([290])
+  },
+)
+
+test('anchorTo:end adds only the paddingStart shift to the browser anchoring of a scrollMargin change', () => {
+  const { update, emitScroll, scrollToFn } = marginSetup('auto')
+
+  emitScroll(290)
+  update({ paddingStart: 80, scrollMargin: 40 })
+
+  // The browser took the header's 40; the padding adds 40 more.
+  expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([330])
+})
+
+test('anchorTo:end adds only the paddingStart shift when the browser anchoring has not reported yet', () => {
+  const { scrollElement, update, scrollToFn } = marginSetup('auto')
+
+  scrollElement.scrollTop = 290
+  update({ paddingStart: 80, scrollMargin: 40 })
+
+  expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([330])
+})
+
+test('anchorTo:end keeps the item through a paddingStart and scrollMargin change without browser anchoring', () => {
+  const { update, scrollToFn } = marginSetup('none')
+
+  update({ paddingStart: 80, scrollMargin: 40 })
+
+  expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([330])
+})
+
+test('anchorTo:end adds only the prepend shift to the browser anchoring of a scrollMargin change', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m${i}` }))
+  const { update, emitScroll, scrollToFn } = marginSetup('auto')
+
+  emitScroll(290)
+  update({ messages: [{ id: 'm-1' }, ...messages], scrollMargin: 40 })
+
+  expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([390])
+})
+
+test('anchorTo:end keeps the item through a prepend and scrollMargin change without browser anchoring', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m${i}` }))
+  const { update, scrollToFn } = marginSetup('unsupported')
+
+  update({ messages: [{ id: 'm-1' }, ...messages], scrollMargin: 40 })
+
+  expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([390])
 })
 
 test('anchorTo:end retires a stale clamp retry when the anchor corrects the offset', () => {

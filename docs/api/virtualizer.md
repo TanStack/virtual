@@ -303,6 +303,8 @@ Set `anchorTo: 'end'` for chat, logs, and reverse/inverted feeds. In end-anchore
 
 For prepend stability, use a stable `getItemKey` based on each item's persistent id. Index keys cannot distinguish prepends from appends after items shift.
 
+The current visible item also stays in place when `paddingStart` or `scrollMargin` changes. For `scrollMargin`, the virtualizer leaves the move to the browser's own scroll anchoring where it is on (Chromium and Firefox, unless the scroll element, or `html` or `body` for a window virtualizer, has `overflow-anchor: none`), and moves the element itself where it is off or not supported (Safari). Where the browser chooses not to anchor, for example at a scroll offset of 0, the rows move with the content above them.
+
 ### `followOnAppend`
 
 ```tsx
