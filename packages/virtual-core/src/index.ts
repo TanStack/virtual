@@ -1062,8 +1062,14 @@ export class Virtualizer<
           // (rubber-band), and a negative tracked offset never self-heals
           // when the element cannot scroll (#1229).
           const newOffset = Math.max(0, anchorItem.start + anchorOffset)
-          // A no-op end scroll emits no event to correct a reading-anchor offset.
-          if (!followOnAppend && newOffset !== this.scrollOffset) {
+          // A no-op end scroll emits no event to correct a reading-anchor
+          // offset. A follow still waiting for its commit owns the position
+          // as well.
+          if (
+            !followOnAppend &&
+            this.pendingScrollAnchor?.kind !== 'follow' &&
+            newOffset !== this.scrollOffset
+          ) {
             anchorDelta = newOffset - this.scrollOffset
             anchorShift = newOffset - (anchorStart + anchorOffset)
             this.scrollOffset = newOffset

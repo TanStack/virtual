@@ -219,6 +219,18 @@ test('a reader pinned at the end stays at the end', () => {
   expect(chat.rowTop('m-20')).toBe(150)
 })
 
+test('a follow waiting for its commit survives a size change', () => {
+  const chat = createChat({ offset: 800, options: { followOnAppend: true } })
+
+  // The append and the new estimate reach the virtualizer before one commit.
+  chat.setOptions({ messages: rows(21) })
+  chat.render({ estimates: { 0: 80 } })
+
+  // The end of the list: 80 + 20 * 50 - 200.
+  expect(chat.scrollTop).toBe(880)
+  expect(chat.virtualizer.isAtEnd()).toBe(true)
+})
+
 test('an unchanged render with an inline getItemKey reads no layout and writes nothing', () => {
   const chat = createChat({
     offset: 433.3,
