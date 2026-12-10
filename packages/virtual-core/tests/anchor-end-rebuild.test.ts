@@ -383,6 +383,27 @@ test('an index command is written again where its target did not move', async ()
   expect(settled).toBe(true)
 })
 
+test('an end command is written again where the end did not move', async () => {
+  const chat = createChat({ offset: 0 })
+  let settled: boolean | null = null
+  chat.virtualizer.scrollToEnd({ onSettled: (ok) => (settled = ok) })
+  chat.flush()
+  expect(chat.scrollTop).toBe(800)
+
+  // Row 0 loses what the last row gains: the anchor moves the viewport with
+  // the reading row, and the end stays at 800.
+  chat.render({ estimates: { 0: 20, 19: 80 } })
+  for (let i = 0; i < 4; i++) {
+    chat.frame()
+    chat.flush()
+  }
+
+  await Promise.resolve()
+
+  expect(chat.scrollTop).toBe(800)
+  expect(settled).toBe(true)
+})
+
 test('a scroll event between two size changes and their commit counts both', () => {
   const chat = createChat({ offset: 400 })
 

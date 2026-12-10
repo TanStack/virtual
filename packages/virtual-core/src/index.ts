@@ -3311,17 +3311,17 @@ export class Virtualizer<
   // others. An end target is still the end. Where the count and the edge
   // keys are unchanged (`keysMoved` false: rows changed size, or a
   // `paddingStart` change moved them all), the index still names its row,
-  // and reconcile aims at it in the new layout.
+  // and reconcile aims at it, or at the end, in the new layout.
   private _followAnchor = (delta: number, keysMoved: boolean) => {
     this._followOffsetTarget(delta)
     const state = this.scrollState
-    if (state?.index == null || state.toEnd) return
+    if (!state || (state.index == null && !state.toEnd)) return
     if (!keysMoved) {
       // The viewport left the offset the command last wrote. Reconcile
-      // writes when its target differs from that, also when the row itself
-      // is where it was.
+      // writes when its target differs from that, also when the row, or
+      // the end, is where it was.
       state.lastTargetOffset += delta
-    } else if (this._landedBeforeAnchor(state, delta)) {
+    } else if (!state.toEnd && this._landedBeforeAnchor(state, delta)) {
       state.reached = true
       this.scrollState = null
     }
