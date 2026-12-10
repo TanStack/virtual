@@ -256,6 +256,9 @@ function simulate(
   let timerId = 0
   let clock = 0
   // The ResizeObserver callback the virtualizer registers.
+  // A browser reports every newly observed element once, in the next frame,
+  // after its animation frame callbacks.
+  const observed = new Set<Row>()
   const ro: { deliver: ((rows: Array<Row>) => void) | null } = {
     deliver: null,
   }
@@ -272,8 +275,12 @@ function simulate(
       constructor(cb: (entries: Array<{ target: Row }>) => void) {
         ro.deliver = (rows) => cb(rows.map((target) => ({ target })))
       }
-      observe() {}
-      unobserve() {}
+      observe(target: Row) {
+        observed.add(target)
+      }
+      unobserve(target: Row) {
+        observed.delete(target)
+      }
       disconnect() {}
     },
   }
@@ -450,7 +457,14 @@ function simulate(
   const scroll = (isScrolling: boolean) => {
     if (!stalled) scrollCallback!(el.pos, isScrolling)
   }
-  const frame = () => rafs.splice(0).forEach((cb) => cb(clock))
+  const frame = () => {
+    rafs.splice(0).forEach((cb) => cb(clock))
+    if (observed.size > 0) {
+      const rows = [...observed]
+      observed.clear()
+      ro.deliver?.(rows)
+    }
+  }
   // Move the clock forward, firing each timeout at its due time in order.
   const advance = (ms: number) => {
     const until = clock + ms
