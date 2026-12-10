@@ -1,5 +1,25 @@
 # @tanstack/virtual-core
 
+## 3.20.0
+
+### Minor Changes
+
+- [#1431](https://github.com/TanStack/virtual/pull/1431) [`c46d55f`](https://github.com/TanStack/virtual/commit/c46d55f6f0dec37e8c37dda2554fddaa20619a82) - Add an `onSettled` option to `scrollToOffset`, `scrollToIndex`, `scrollBy` and `scrollToEnd`. It is called once when that command is over, with `true` when the virtualizer arrived at the target and `false` when the user scrolled, another command replaced it, `cancelScroll()` was called, the scroll element went away or the target was never reached.
+
+  A `scrollToEnd` made on an empty list now goes to the end of rows that arrive before it is over, where it used to stay at the top. A scroll command started from `onChange` during another command's final write is no longer dropped along with it.
+
+  The Marko tags pass it through, accept it on `scrollToEnd`, and report `false` for a command issued before the virtualizer exists.
+
+### Patch Changes
+
+- [#1396](https://github.com/TanStack/virtual/pull/1396) [`7f660bb`](https://github.com/TanStack/virtual/commit/7f660bb651f875005b43dc2fa5b8dd4d46d808f8) - Keep the reading anchor when only `paddingStart` changes under `anchorTo: 'end'`. Content above the items living in the padding (for example a chat's "load earlier messages" header) no longer shifts the reader's rows when its own height changes.
+
+- [#1397](https://github.com/TanStack/virtual/pull/1397) [`b1c8aec`](https://github.com/TanStack/virtual/commit/b1c8aecbf01c276c740cd4868d9667995662181b) - Fix two corrections that the browser clamps without a scroll event leaving `scrollOffset` wrong:
+  - A correction past the top. The recorded write now matches the clamp, as `scrollOffset` already did, and so does an offset command's target, so a command in flight is no longer left waiting for a scroll event that will not come or for a position below 0.
+  - A correction on a list that fits its viewport, where the only position is 0. `scrollOffset` used to keep the clamped target until an unrelated scroll event. It is now set to 0 once the sizer is committed, with a notify, and a later command to 0 no longer waits for a scroll event that cannot come.
+
+- [#1437](https://github.com/TanStack/virtual/pull/1437) [`39e7413`](https://github.com/TanStack/virtual/commit/39e74132ebc8a0c20437b5f78e675c5d462a993a) - Correct the scroll position for a row that changed size while it was out of the range. When such a row is rendered again, its first ResizeObserver report now counts as a first measurement, so a size change above the viewport is compensated also while scrolling backward, and the rows below it no longer jump.
+
 ## 3.19.18
 
 ### Patch Changes

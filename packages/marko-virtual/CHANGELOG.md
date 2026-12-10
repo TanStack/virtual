@@ -1,5 +1,20 @@
 # @tanstack/marko-virtual
 
+## 3.17.0
+
+### Minor Changes
+
+- [#1431](https://github.com/TanStack/virtual/pull/1431) [`c46d55f`](https://github.com/TanStack/virtual/commit/c46d55f6f0dec37e8c37dda2554fddaa20619a82) - Add an `onSettled` option to `scrollToOffset`, `scrollToIndex`, `scrollBy` and `scrollToEnd`. It is called once when that command is over, with `true` when the virtualizer arrived at the target and `false` when the user scrolled, another command replaced it, `cancelScroll()` was called, the scroll element went away or the target was never reached.
+
+  A `scrollToEnd` made on an empty list now goes to the end of rows that arrive before it is over, where it used to stay at the top. A scroll command started from `onChange` during another command's final write is no longer dropped along with it.
+
+  The Marko tags pass it through, accept it on `scrollToEnd`, and report `false` for a command issued before the virtualizer exists.
+
+### Patch Changes
+
+- Updated dependencies [[`7f660bb`](https://github.com/TanStack/virtual/commit/7f660bb651f875005b43dc2fa5b8dd4d46d808f8), [`b1c8aec`](https://github.com/TanStack/virtual/commit/b1c8aecbf01c276c740cd4868d9667995662181b), [`39e7413`](https://github.com/TanStack/virtual/commit/39e74132ebc8a0c20437b5f78e675c5d462a993a), [`c46d55f`](https://github.com/TanStack/virtual/commit/c46d55f6f0dec37e8c37dda2554fddaa20619a82)]:
+  - @tanstack/virtual-core@3.20.0
+
 ## 3.16.19
 
 ### Patch Changes

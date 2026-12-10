@@ -9,8 +9,8 @@
   },
   "dependencies": {
     "@faker-js/faker": "^8.4.1",
-    "@tanstack/lit-virtual": "^3.15.10",
-    "@tanstack/virtual-core": "^3.19.18",
+    "@tanstack/lit-virtual": "^3.15.11",
+    "@tanstack/virtual-core": "^3.20.0",
     "lit": "^3.3.0"
   },
   "devDependencies": {

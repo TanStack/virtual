@@ -1,5 +1,12 @@
 # @tanstack/react-virtual
 
+## 3.14.34
+
+### Patch Changes
+
+- Updated dependencies [[`7f660bb`](https://github.com/TanStack/virtual/commit/7f660bb651f875005b43dc2fa5b8dd4d46d808f8), [`b1c8aec`](https://github.com/TanStack/virtual/commit/b1c8aecbf01c276c740cd4868d9667995662181b), [`39e7413`](https://github.com/TanStack/virtual/commit/39e74132ebc8a0c20437b5f78e675c5d462a993a), [`c46d55f`](https://github.com/TanStack/virtual/commit/c46d55f6f0dec37e8c37dda2554fddaa20619a82)]:
+  - @tanstack/virtual-core@3.20.0
+
 ## 3.14.33
 
 ### Patch Changes
