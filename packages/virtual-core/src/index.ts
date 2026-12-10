@@ -464,10 +464,9 @@ const isSmoothScroll = (state: ScrollState | null): state is ScrollState =>
 // carry out once the consumer has rendered: keep the reading anchor in place
 // after a prepend (`scrollOffset` already moved by `delta`, the element has
 // not), or follow an append to the end. A prepend that qualifies for both
-// only follows. `keysMoved` says whether the count or an edge key changed,
-// which is when an index can name another row.
+// only follows.
 type PendingScrollAnchor =
-  | { kind: 'anchor'; delta: number; keysMoved: boolean }
+  | { kind: 'anchor'; delta: number }
   | { kind: 'follow'; behavior: ScrollBehavior }
 
 function isAppendWithTrim(
@@ -952,40 +951,33 @@ export class Virtualizer<
       // A new `getItemKey` rebuilds the layout from the first row: sizes are
       // looked up under the new keys, and every row without a measured size
       // reads `estimateSize` again, so rows above the reader can come back a
-      // different size with the count and the edge keys unchanged. Not with
-      // a scrollMargin change, which is the browser's to anchor (see above):
-      // a render that changes both gets no correction for the sizes either.
-      // Taking the margin change out of the anchor would be right only once
-      // the browser's scroll event is in. Not after a clamped compensation's
-      // read-back either, while its retry is pending (#1258): the anchor
-      // would start from the clamped offset and retire the retry, and the
-      // compensation with it. Before the read-back `scrollOffset` is still
-      // the write's target. A target past the layout's own end is not a
-      // retry to wait for: a prepend into a list shorter than the viewport
-      // leaves one, and it stays while the reader sits at the end.
-      const clamped = this._clampedAdjustment
+      // different size with the count and the edge keys unchanged. Only
+      // where nothing else owns the position: a scrollMargin change is the
+      // browser's to anchor (see above), and a scroll command, an anchor or
+      // a follow waiting for its commit, or a clamped compensation waiting
+      // for its retry (#1258) each leave this render as it was.
       const didGetItemKeyChange =
         merged.getItemKey !== prevOptions.getItemKey &&
         merged.scrollMargin === prevOptions.scrollMargin &&
-        (clamped === null ||
-          approxEqual(clamped.target, this.getScrollOffset()) ||
-          clamped.target >
-            this._getLayoutTotalSize() +
-              prevOptions.scrollMargin -
-              this.getSize() +
-              this._trailing +
-              0.5)
+        this.scrollState === null &&
+        this.pendingScrollAnchor === null &&
+        this._clampedAdjustment === null
 
       if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
-        const offset = this.getScrollOffset()
         const item =
           prevCount > 0
-            ? (this.getVirtualItemForOffset(offset) ?? measurements[0])
+            ? (this.getVirtualItemForOffset(this.getScrollOffset()) ??
+              measurements[0])
             : null
 
         if (item) {
-          anchor = [item.key, offset - item.start, item.start, item.index]
+          anchor = [
+            item.key,
+            this.getScrollOffset() - item.start,
+            item.start,
+            item.index,
+          ]
         }
 
         const behavior =
@@ -996,18 +988,11 @@ export class Virtualizer<
         if (
           behavior &&
           nextCount > 0 &&
-          // The key check first: the at-end check reads the element's layout, and
+          // The key check first: `isAtEnd` reads the element's layout, and
           // a new `getItemKey` brings every render here.
           (prevCount === 0 ||
             merged.getItemKey(nextCount - 1) !== prevLastKey) &&
-          // An anchor still waiting for its commit has moved `scrollOffset`
-          // and not the element, whose max is the one read here.
-          this.getMaxScrollOffset() -
-            (offset -
-              (this.pendingScrollAnchor?.kind === 'anchor'
-                ? this.pendingScrollAnchor.delta
-                : 0)) <=
-            prevOptions.scrollEndThreshold
+          this.isAtEnd(prevOptions.scrollEndThreshold)
         ) {
           if (
             nextCount > prevCount ||
@@ -1057,6 +1042,7 @@ export class Virtualizer<
       const [anchorKey, anchorOffset, anchorStart, anchorIndex] = anchor
       const newMeasurements = this.getMeasurements()
       const { count, getItemKey } = this.options
+      // The row is at its old index unless rows before it came or went.
       let idx =
         anchorIndex < count && getItemKey(anchorIndex) === anchorKey
           ? anchorIndex
@@ -1078,14 +1064,8 @@ export class Virtualizer<
           // (rubber-band), and a negative tracked offset never self-heals
           // when the element cannot scroll (#1229).
           const newOffset = Math.max(0, anchorItem.start + anchorOffset)
-          // A no-op end scroll emits no event to correct a reading-anchor
-          // offset. A follow still waiting for its commit owns the position
-          // as well.
-          if (
-            !followOnAppend &&
-            this.pendingScrollAnchor?.kind !== 'follow' &&
-            newOffset !== this.scrollOffset
-          ) {
+          // A no-op end scroll emits no event to correct a reading-anchor offset.
+          if (!followOnAppend && newOffset !== this.scrollOffset) {
             anchorDelta = newOffset - this.scrollOffset
             this.scrollOffset = newOffset
           }
@@ -1097,18 +1077,7 @@ export class Virtualizer<
       this.pendingScrollAnchor = { kind: 'follow', behavior: followOnAppend }
     } else if (anchorDelta !== null) {
       if (this._canWriteScroll()) {
-        // A second `setOptions` before the commit adds to the first: the
-        // flush has one write for both, and the keys have moved if either
-        // moved them.
-        const pending =
-          this.pendingScrollAnchor?.kind === 'anchor'
-            ? this.pendingScrollAnchor
-            : null
-        this.pendingScrollAnchor = {
-          kind: 'anchor',
-          delta: anchorDelta + (pending?.delta ?? 0),
-          keysMoved: edgeKeysChanged || (pending?.keysMoved ?? false),
-        }
+        this.pendingScrollAnchor = { kind: 'anchor', delta: anchorDelta }
       } else {
         // The element cannot take the write (a touch owns it on iOS, it is
         // overscrolled, or wheel input runs in WebKit). Hold the delta
@@ -1116,7 +1085,7 @@ export class Virtualizer<
         // shifted back by it, so the reader's row stays put, and the flush
         // writes it once a write is possible.
         this._holdOffset += anchorDelta
-        this._followAnchor(anchorDelta, edgeKeysChanged)
+        this._followAnchor(anchorDelta)
       }
     }
   }
@@ -1515,7 +1484,7 @@ export class Virtualizer<
         // an update scheduled from a layout effect commits before paint.
         if (!this._canWriteScroll()) {
           this._holdOffset += anchor.delta
-          this._followAnchor(anchor.delta, anchor.keysMoved)
+          this._followAnchor(anchor.delta)
           this.notify(false)
         } else if (
           isSmoothScroll(this.scrollState) &&
@@ -1532,7 +1501,7 @@ export class Virtualizer<
           // The clamp retry recorded above would write over the animation.
           this._clampedAdjustment = null
         } else {
-          this._followAnchor(anchor.delta, anchor.keysMoved)
+          this._followAnchor(anchor.delta)
           this._scrollToOffset(this.getScrollOffset())
         }
       } else {
@@ -3327,20 +3296,15 @@ export class Virtualizer<
   // A prepend's anchor moves the viewport with the rows it shows. An offset
   // target moves with it. An index command that had landed is done: the
   // reader stays on the rows it was aimed at, and its index now names
-  // others. An end target is still the end. Where the count and the edge
-  // keys are unchanged (`keysMoved` false: rows changed size, or a
-  // `paddingStart` change moved them all), the index still names its row,
-  // and reconcile aims at it, or at the end, in the new layout.
-  private _followAnchor = (delta: number, keysMoved: boolean) => {
+  // others. An end target is still the end.
+  private _followAnchor = (delta: number) => {
     this._followOffsetTarget(delta)
     const state = this.scrollState
-    if (!state || (state.index == null && !state.toEnd)) return
-    if (!keysMoved) {
-      // The viewport left the offset the command last wrote. Reconcile
-      // writes when its target differs from that, also when the row, or
-      // the end, is where it was.
-      state.lastTargetOffset = this.getScrollOffset()
-    } else if (!state.toEnd && this._landedBeforeAnchor(state, delta)) {
+    if (
+      state?.index != null &&
+      !state.toEnd &&
+      this._landedBeforeAnchor(state, delta)
+    ) {
       state.reached = true
       this.scrollState = null
     }

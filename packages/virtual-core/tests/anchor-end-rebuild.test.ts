@@ -219,29 +219,6 @@ test('a reader pinned at the end stays at the end', () => {
   expect(chat.rowTop('m-20')).toBe(150)
 })
 
-test('an append after a size change still follows a reader at the end', () => {
-  const chat = createChat({ offset: 800, options: { followOnAppend: true } })
-
-  // Both reach the virtualizer before one commit. The first one moved
-  // `scrollOffset` with the reading row; the element is still at its end.
-  chat.setOptions({ estimates: { 0: 20 } })
-  chat.render({ estimates: { 0: 20 }, messages: rows(21) })
-
-  // The end of the list: 20 + 20 * 50 - 200.
-  expect(chat.scrollTop).toBe(820)
-  expect(chat.virtualizer.isAtEnd()).toBe(true)
-})
-
-test('an append after a size change does not pull a reader to the end', () => {
-  const chat = createChat({ offset: 780, options: { followOnAppend: true } })
-
-  chat.setOptions({ estimates: { 0: 80 } })
-  chat.render({ estimates: { 0: 80 }, messages: rows(21) })
-
-  // 20px from the old end, as before: the reading row moved by 30.
-  expect(chat.scrollTop).toBe(810)
-})
-
 test('a follow waiting for its commit survives a size change', () => {
   const chat = createChat({ offset: 800, options: { followOnAppend: true } })
 
@@ -406,35 +383,6 @@ test('an index command is written again where its target did not move', async ()
   expect(settled).toBe(true)
 })
 
-test('an index command whose viewport a measurement moved is aimed at its row again', async () => {
-  const chat = createChat({ offset: 0 })
-  let settled: boolean | null = null
-  chat.virtualizer.scrollToIndex(12, {
-    align: 'end',
-    onSettled: (ok) => (settled = ok),
-  })
-  chat.flush()
-  expect(chat.scrollTop).toBe(450)
-
-  // Row 0 is measured 30px taller before the command is reconciled: the
-  // viewport moves with its rows, the command's last write stays at 450.
-  chat.virtualizer.resizeItem(0, 80)
-  expect(chat.virtualizer.scrollOffset).toBe(480)
-
-  // Row 1 grows by what row 11 loses: the anchor moves the viewport by 30,
-  // and row m-12 ends where it did.
-  chat.render({ estimates: { 1: 80, 11: 20 } })
-  expect(chat.virtualizer.scrollOffset).toBe(510)
-  for (let i = 0; i < 4; i++) {
-    chat.frame()
-    chat.flush()
-  }
-  await Promise.resolve()
-
-  expect(chat.scrollTop).toBe(480)
-  expect(settled).toBe(true)
-})
-
 test('an end command is written again where the end did not move', async () => {
   const chat = createChat({ offset: 0 })
   let settled: boolean | null = null
@@ -456,64 +404,6 @@ test('an end command is written again where the end did not move', async () => {
   expect(settled).toBe(true)
 })
 
-test('a scroll event between two size changes and their commit counts both', () => {
-  const chat = createChat({ offset: 400 })
-
-  chat.setOptions({ estimates: { 0: 80 } })
-  chat.setOptions({ estimates: { 0: 80, 1: 60 } })
-  // The reader moves 10px before the layout effect.
-  chat.scroll(410)
-  expect(chat.virtualizer.scrollOffset).toBe(450)
-
-  chat.drawSizer()
-  chat.virtualizer._willUpdate()
-  chat.flush()
-
-  expect(chat.scrollTop).toBe(450)
-})
-
-test('a landed index command follows a paddingStart change', async () => {
-  const chat = createChat({ offset: 0 })
-  let settled: boolean | null = null
-  chat.virtualizer.scrollToIndex(12, {
-    align: 'end',
-    onSettled: (ok) => (settled = ok),
-  })
-  chat.flush()
-
-  chat.render({ options: { paddingStart: 20 } })
-  for (let i = 0; i < 4; i++) {
-    chat.frame()
-    chat.flush()
-  }
-  await Promise.resolve()
-
-  // Row m-12 at the bottom of the viewport again: 20 + 13 * 50 - 200.
-  expect(chat.scrollTop).toBe(470)
-  expect(settled).toBe(true)
-})
-
-test('a prepend and a size change before one commit keep the reading row', () => {
-  const chat = createChat({ offset: 0 })
-  chat.virtualizer.scrollToIndex(12, { align: 'end' })
-  chat.flush()
-  const top = chat.rowTop('m-12')
-
-  // Two option changes reach the virtualizer before the layout effect: the
-  // prepend gives index 12 to another row, so the command is done.
-  chat.setOptions({ messages: [{ id: 'm--1' }, ...rows(20)] })
-  chat.setOptions({ estimates: { 0: 80 } })
-  chat.drawSizer()
-  chat.virtualizer._willUpdate()
-  chat.flush()
-  chat.frame()
-  chat.flush()
-
-  expect(chat.rowTop('m-12')).toBe(top)
-  // The prepended row at its new estimate: 450 + 80.
-  expect(chat.scrollTop).toBe(530)
-})
-
 // 5 rows and 80px of paddingEnd: a 330px sizer, the end is at 130. The last
 // row grows by 70 and the compensation write to 200 is clamped at 130, since
 // the sizer has not grown yet (#1258). The retry belongs to the old layout.
@@ -529,97 +419,33 @@ function clampedGrowth() {
   return chat
 }
 
-test('a clamped compensation that was read back is left to its retry', () => {
-  const chat = clampedGrowth()
-  // The clamped position is reported; the compensation still aims at 200.
-  chat.scroll(130)
-
-  chat.render({ estimates: { 0: 80 } })
-
-  // The rebuild is not anchored while the retry is pending: the retry
-  // lands at its target, as it does without the new estimate.
-  expect(chat.scrollTop).toBe(200)
-  expect(chat.virtualizer.scrollOffset).toBe(200)
-})
-
 test.each([
-  ['a scrollMargin', { scrollMargin: 30 }, 0, 160, 230],
-  ['a footer after the list', {}, 300, 430, 500],
-] as const)(
-  'a clamped compensation that was read back is left to its retry with %s',
-  (_name, options, trailing, end, target) => {
-    const chat = createChat({
-      count: 5,
-      offset: end,
-      trailing,
-      options: { paddingEnd: 80, scrollEndThreshold: 0, ...options },
-    })
-    chat.virtualizer.resizeItem(4, 120)
-    expect(chat.writes).toEqual([target])
-    expect(chat.scrollTop).toBe(end)
-    chat.scroll(end)
+  ['before its read-back', false],
+  ['after its read-back', true],
+])(
+  'a pending clamped compensation is left to its retry (%s)',
+  (_name, readBack) => {
+    const chat = clampedGrowth()
+    // The clamped position is reported; the compensation still aims at 200.
+    if (readBack) chat.scroll(130)
 
     chat.render({ estimates: { 0: 80 } })
 
-    expect(chat.scrollTop).toBe(target)
-    expect(chat.virtualizer.scrollOffset).toBe(target)
+    // The rebuild is not anchored while the retry is pending: the retry
+    // lands at its target, as it does without the new estimate.
+    expect(chat.scrollTop).toBe(200)
+    expect(chat.virtualizer.scrollOffset).toBe(200)
   },
 )
 
-test('a clamped compensation not read back yet moves with the reading row', () => {
-  const chat = clampedGrowth()
+test('a second size change before the commit is left alone', () => {
+  const chat = createChat({ offset: 400 })
 
-  // `scrollOffset` is still the write's target, so the anchor starts there.
-  chat.render({ estimates: { 0: 80 } })
+  // The first one is anchored. The second finds that anchor waiting for
+  // its commit, and is not corrected.
+  chat.setOptions({ estimates: { 0: 80 } })
+  chat.render({ estimates: { 0: 80, 1: 60 } })
 
-  // The end of the grown list: 80 + 3 * 50 + 120 + 80 - 200.
-  expect(chat.scrollTop).toBe(230)
-  expect(chat.virtualizer.isAtEnd()).toBe(true)
-})
-
-test('a clamp record the layout cannot reach does not switch the anchor off', () => {
-  // A list shorter than the viewport gets a page of history: the anchor
-  // write is clamped at the end, and its record stays while the reader
-  // sits there.
-  const chat = createChat({ count: 3, offset: 0 })
-  const history = Array.from({ length: 20 }, (_, i) => ({ id: `h-${i}` }))
-  chat.render({ messages: [...history, ...rows(3)] })
-  chat.render()
-  chat.frame()
-  chat.flush()
-  expect(chat.scrollTop).toBe(950)
-  const top = chat.rowTop('m-0')
-
-  chat.render({ estimates: { 0: 130 } })
-
-  expect(chat.rowTop('m-0')).toBe(top)
-  expect(chat.virtualizer.isAtEnd()).toBe(true)
-})
-
-test('a clamped compensation write is retried past a prepend', () => {
-  const chat = clampedGrowth()
-
-  chat.render({ messages: [{ id: 'm--1' }, ...rows(5)] })
-
-  expect(chat.scrollTop).toBe(250)
-  expect(chat.virtualizer.scrollOffset).toBe(250)
-  expect(chat.virtualizer.isAtEnd()).toBe(true)
-})
-
-test('a compensation write clamped after the anchor moved keeps its retry', () => {
-  const chat = createChat({ count: 4, offset: 0 })
-  chat.setOptions({ messages: [{ id: 'm--1' }, ...rows(4)] })
-  chat.drawSizer()
-  // The new row's ref measures it before the layout effect runs: the write
-  // to 120 is clamped at 50, in the layout the anchor already moved to.
-  chat.virtualizer.resizeItem(0, 120)
-  chat.virtualizer._willUpdate()
-  chat.flush()
-  expect(chat.scrollTop).toBe(50)
-
-  // The sizer grows by the measured row: the retry lands.
-  chat.render()
-
-  expect(chat.scrollTop).toBe(120)
-  expect(chat.rowTop('m-0')).toBe(0)
+  expect(chat.scrollTop).toBe(430)
+  expect(chat.virtualizer.scrollOffset).toBe(430)
 })
