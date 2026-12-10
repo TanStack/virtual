@@ -348,6 +348,27 @@ test('an index command that had landed is aimed at its row again', () => {
   expect(chat.virtualizer.scrollOffset).toBe(530)
 })
 
+test('a prepend and a size change before one commit keep the reading row', () => {
+  const chat = createChat({ offset: 0 })
+  chat.virtualizer.scrollToIndex(12, { align: 'end' })
+  chat.flush()
+  const top = chat.rowTop('m-12')
+
+  // Two option changes reach the virtualizer before the layout effect: the
+  // prepend gives index 12 to another row, so the command is done.
+  chat.setOptions({ messages: [{ id: 'm--1' }, ...rows(20)] })
+  chat.setOptions({ estimates: { 0: 80 } })
+  chat.drawSizer()
+  chat.virtualizer._willUpdate()
+  chat.flush()
+  chat.frame()
+  chat.flush()
+
+  expect(chat.rowTop('m-12')).toBe(top)
+  // The prepended row at its new estimate: 450 + 80.
+  expect(chat.scrollTop).toBe(530)
+})
+
 // 5 rows and 80px of paddingEnd: a 330px sizer, the end is at 130. The last
 // row grows by 70 and the compensation write to 200 is clamped at 130, since
 // the sizer has not grown yet (#1258). The retry belongs to the old layout.
@@ -391,6 +412,22 @@ test('a clamped compensation write is retried past a prepend', () => {
   expect(chat.virtualizer.scrollOffset).toBe(250)
   expect(chat.virtualizer.isAtEnd()).toBe(true)
 })
+
+test.each([
+  ['a prepend', { messages: [{ id: 'm--1' }, ...rows(5)] }, 250],
+  ['a paddingStart change', { options: { paddingStart: 20 } }, 220],
+])(
+  'a clamped compensation write survives its read-back and %s',
+  (_name, next, end) => {
+    const chat = clampedGrowth()
+    chat.scroll(130)
+
+    chat.render(next)
+
+    expect(chat.scrollTop).toBe(end)
+    expect(chat.virtualizer.isAtEnd()).toBe(true)
+  },
+)
 
 test('a compensation write clamped after the anchor moved keeps its retry', () => {
   const chat = createChat({ count: 4, offset: 0 })

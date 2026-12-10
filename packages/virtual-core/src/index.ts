@@ -963,12 +963,9 @@ export class Virtualizer<
       if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
         // A compensation write the browser clamped (#1258) still aims past
-        // the offset its read-back reported. The rows did not change places
-        // here, so the reader belongs where that write was going.
-        const offset =
-          didEdgeKeysChange || didPaddingStartChange
-            ? this.getScrollOffset()
-            : (this._clampedAdjustment?.target ?? this.getScrollOffset())
+        // the offset its read-back reported. The reader belongs where that
+        // write was going, so the anchor starts there.
+        const offset = this._clampedAdjustment?.target ?? this.getScrollOffset()
         const item =
           prevCount > 0
             ? (this.getVirtualItemForOffset(offset) ?? measurements[0])
@@ -1074,10 +1071,17 @@ export class Virtualizer<
       this.pendingScrollAnchor = { kind: 'follow', behavior: followOnAppend }
     } else if (anchorDelta !== null) {
       if (this._canWriteScroll()) {
+        // A second `setOptions` before the commit adds to the first: the
+        // flush has one write for both, and the keys have moved if either
+        // moved them.
+        const pending =
+          this.pendingScrollAnchor?.kind === 'anchor'
+            ? this.pendingScrollAnchor
+            : null
         this.pendingScrollAnchor = {
           kind: 'anchor',
-          delta: anchorDelta,
-          keysMoved: edgeKeysChanged,
+          delta: anchorDelta + (pending?.delta ?? 0),
+          keysMoved: edgeKeysChanged || (pending?.keysMoved ?? false),
         }
       } else {
         // The element cannot take the write (a touch owns it on iOS, it is
@@ -3297,9 +3301,10 @@ export class Virtualizer<
   // A prepend's anchor moves the viewport with the rows it shows. An offset
   // target moves with it. An index command that had landed is done: the
   // reader stays on the rows it was aimed at, and its index now names
-  // others. An end target is still the end. Where the keys kept their
-  // indexes (`keysMoved` false: the rows only changed size), the index
-  // still names its row, and reconcile aims at it in the new layout.
+  // others. An end target is still the end. Where the count and the edge
+  // keys are unchanged (`keysMoved` false: rows changed size, or a
+  // `paddingStart` change moved them all), the index still names its row,
+  // and reconcile aims at it in the new layout.
   private _followAnchor = (delta: number, keysMoved: boolean) => {
     this._followOffsetTarget(delta)
     const state = this.scrollState
