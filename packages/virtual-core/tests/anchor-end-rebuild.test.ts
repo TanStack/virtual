@@ -217,7 +217,7 @@ test('a reader pinned at the end stays at the end', () => {
 test('an unchanged render with an inline getItemKey reads no layout and writes nothing', () => {
   const chat = createChat({
     offset: 433.3,
-    options: { estimateSize: () => 33.37 },
+    options: { estimateSize: () => 33.37, followOnAppend: true },
   })
   const readsBefore = chat.layoutReads
 
