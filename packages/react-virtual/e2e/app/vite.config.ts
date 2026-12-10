@@ -46,6 +46,7 @@ export default defineConfig({
           __dirname,
           'cached-measurements/index.html',
         ),
+        'remount-resize': path.resolve(__dirname, 'remount-resize/index.html'),
       },
     },
   },
