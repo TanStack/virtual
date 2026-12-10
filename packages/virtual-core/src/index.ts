@@ -679,11 +679,14 @@ export class Virtualizer<
   private _resizeBatch: { sync: boolean; notify?: boolean } | null = null
   // Set while a microtask waits to run `dropDisconnected` again.
   private _dropQueued = false
-  // Nodes mounted for a key that already has a cached size, until their first
-  // ResizeObserver entry. The cached size can be from before the row left the
-  // range, and the mount-time measurement answers from it (#1183), so that
-  // entry is measured as a first one.
+  // Nodes mounted for a key that already has a cached size but no node, until
+  // their first ResizeObserver entry. The cached size can be from before the
+  // row left the range, and the mount-time measurement answers from it
+  // (#1183), so that entry is measured as a first one. A node that replaces
+  // another for the same key is a row that stayed in the range.
   private _remountedNodes = new WeakSet<Element>()
+  // Set while `resizeItem` measures such an entry.
+  private _measuringRemount = false
   private now = () => this.targetWindow?.performance?.now?.() ?? Date.now()
   private observer = (() => {
     let _ro: ResizeObserver | null = null
@@ -766,12 +769,15 @@ export class Virtualizer<
 
       if (!this.isIndexInRange(index)) return
 
+      // Only the first entry counts, also when it is skipped.
+      const remounted = this._remountedNodes.delete(node)
       if (this.shouldMeasureDuringScroll(index)) {
-        this._resizeItem(
-          index,
-          this.options.measureElement(node, entry, this),
-          this._remountedNodes.delete(node),
-        )
+        this._measuringRemount = remounted
+        try {
+          this.resizeItem(index, this.options.measureElement(node, entry, this))
+        } finally {
+          this._measuringRemount = false
+        }
       }
     }
 
@@ -2309,7 +2315,9 @@ export class Virtualizer<
       this.observer.observe(node)
       this.elementsCache.set(key, node)
       this.elementKeys.set(node, key)
-      if (this.itemSizeCache.has(key)) this._remountedNodes.add(node)
+      if (prevNode === undefined && this.itemSizeCache.has(key)) {
+        this._remountedNodes.add(node)
+      }
     }
 
     // Sync-measure when idle (initial render) or during programmatic scrolling
@@ -2345,10 +2353,6 @@ export class Virtualizer<
     this.onlyPendingResizesSinceBuild()
 
   resizeItem = (index: number, size: number) => {
-    this._resizeItem(index, size, false)
-  }
-
-  private _resizeItem = (index: number, size: number, remounted: boolean) => {
     if (!this.isIndexInRange(index)) return
 
     // Options or the size cache (measure()) can change before the next render
@@ -2410,7 +2414,8 @@ export class Virtualizer<
       // Default anchoring predicate (used unless the consumer supplies a
       // custom shouldAdjustScrollPositionOnItemSizeChange).
       const scrollOffset = this.getScrollOffset()
-      const isFirstMeasure = remounted || !this.itemSizeCache.has(key)
+      const isFirstMeasure =
+        this._measuringRemount || !this.itemSizeCache.has(key)
       const defaultShouldAdjust = isFirstMeasure
         ? // First measurement: compensate any item whose top sits above the
           // fold — the estimate→actual delta must be corrected regardless of

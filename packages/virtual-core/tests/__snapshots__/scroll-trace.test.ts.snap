@@ -25,7 +25,7 @@ exports[`scroll behaviour snapshot > anchorEnd ios27 1`] = `
 exports[`scroll behaviour snapshot > anchorEnd web 1`] = `
 [
   "0: 5dc6a738 fed1050a 32868ae9 91a7bfb7 b3c12bc5 be87f528 7721d481 ccae9af1 52a17508 e09fc390",
-  "10: 8fd38f84 f60a3787 0e448ec9 e9f91d85 7530378b 83082b83 c49c0fb5 fd903c9c d1336903 c6c5e4af",
+  "10: 8fd38f84 f60a3787 0e448ec9 e9f91d85 7530378b 83082b83 d9e2f1ca fd903c9c d1336903 c6c5e4af",
   "20: cb33cecd 5b17cebe 39f53c48 2af2a341 797af27f 0d41dbae 1ed0c831 5b7c0496 d2481c5f f3e3f286",
   "30: 233d7067 7ecbaee5 b806feb8 9f8f018b 3fed0235 9d386f04 0b196ccc d690084c 0be6eaa2 21ea578e",
   "40: 93dd81a7 963f1a26 76be4223 705918bf 0c072e0c 5b6d2738 49ca9103 602e2623 d73f116d 886aae03",
@@ -134,7 +134,7 @@ exports[`scroll behaviour snapshot > horizontal web 1`] = `
 
 exports[`scroll behaviour snapshot > lanes ios 1`] = `
 [
-  "0: 02580197 3814a550 06c5953c 22fca7c0 bd0fefe6 84ac936d e0d0e9e6 01e3f7f5 6dde6b5f 2e50c67d",
+  "0: 02580197 3814a550 c4a72c80 22fca7c0 bd0fefe6 84ac936d e0d0e9e6 01e3f7f5 6dde6b5f 2e50c67d",
   "10: 2b9139ee 405f7b05 caa6db26 0ec0e81a 5872f8d5 c103e623 923531c7 554a1766 21de167e c539eb9a",
   "20: f2245f58 875ea43b 5180ade3 47d21d19 38539662 4b10cf13 786fea3e d356a66f 275fad1b a24b7702",
   "30: 12468132 ae0e08c8 67dcb6d5 8ab265ba c9ffab63 c089a072 03651127 f41ff60d 6d5af885 6f661ed6",
@@ -145,7 +145,7 @@ exports[`scroll behaviour snapshot > lanes ios 1`] = `
 
 exports[`scroll behaviour snapshot > lanes ios27 1`] = `
 [
-  "0: 02580197 3814a550 06c5953c 56bd3844 bd0fefe6 84ac936d e0d0e9e6 01e3f7f5 6dde6b5f 4b924978",
+  "0: 02580197 3814a550 c4a72c80 56bd3844 bd0fefe6 84ac936d e0d0e9e6 01e3f7f5 6dde6b5f 4b924978",
   "10: 2b9139ee 3ba98d8e caa6db26 0ec0e81a af7ac992 c103e623 32587bf2 29c40818 21de167e c539eb9a",
   "20: f2245f58 2424b184 5180ade3 47d21d19 38539662 4b10cf13 c30f07ee d356a66f 1f26186d a24b7702",
   "30: 65523943 ae0e08c8 67dcb6d5 f4f7ad6f 7d23b05f c089a072 03651127 e86742e8 6d5af885 6f661ed6",
@@ -156,7 +156,7 @@ exports[`scroll behaviour snapshot > lanes ios27 1`] = `
 
 exports[`scroll behaviour snapshot > lanes web 1`] = `
 [
-  "0: 07b019d6 b3452ea2 f415a979 7b0331d3 66f0e3d6 401cd27f 7b495e9c 01e3f7f5 474ed751 e9a5b510",
+  "0: 07b019d6 b3452ea2 514d7419 7b0331d3 66f0e3d6 401cd27f 7b495e9c 01e3f7f5 474ed751 e9a5b510",
   "10: f7e4f44a 29f7dde2 caa6db26 d42f3949 46b3b79c c103e623 5d3d111f 29c40818 21de167e c539eb9a",
   "20: 3fb995ae 2424b184 5180ade3 85eae396 f2c453bb 4b10cf13 cf3d2938 566ae9c4 b4648fb0 a24b7702",
   "30: 1e1963f4 ae0e08c8 07771947 9f66696e 6a9da014 c089a072 03651127 4d25ad6c 6d5af885 377d3640",

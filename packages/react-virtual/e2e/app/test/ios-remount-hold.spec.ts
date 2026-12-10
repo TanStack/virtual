@@ -63,6 +63,8 @@ for (const lift of ['before', 'after'] as const) {
     expect(r.gone).toBe(true)
     expect(r.row5).toBe(250)
     expect(r.afterLift).toEqual({ row7: r.expected, hold: 0 })
-    if (lift === 'after') expect(r.underFinger.row7).toBe(r.expected)
+    // Under the finger (or in the touch's tail) the correction is held, not
+    // written: the rows are drawn shifted by it, so row 7 does not move.
+    expect(r.underFinger).toEqual({ row7: r.expected, hold: 200 })
   })
 }
