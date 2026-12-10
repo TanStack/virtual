@@ -39,8 +39,8 @@ export interface ScrollToOptions {
   /**
    * Called once when this scroll command is over. `reached` is `true` when
    * the virtualizer arrived at the target: at that moment `scrollOffset` is
-   * within a pixel of it, and `range` and the virtual items are the ones for
-   * it. It is `false` when the command ended any other way: the user
+   * within a pixel of it, and `getVirtualItems()` returns the items for it.
+   * It is `false` when the command ended any other way: the user
    * scrolled, another command replaced it, `cancelScroll()`, the scroll
    * element went away (which includes an unmount), or the target was not
    * reached in time. Runs in a microtask, never inside the call that started

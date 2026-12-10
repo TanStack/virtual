@@ -526,7 +526,7 @@ virtualizer.scrollToIndex(index, {
 
 `onSettled` is called once for the command it was passed to:
 
-- `reached` is `true` when the virtualizer arrived at the target. At that moment `scrollOffset` is within a pixel of it, and `range` and `getVirtualItems()` are the ones for it.
+- `reached` is `true` when the virtualizer arrived at the target. At that moment `scrollOffset` is within a pixel of it, and `getVirtualItems()` returns the items for it.
 - `reached` is `false` when the command ended any other way: the user scrolled, another scroll command replaced it, `cancelScroll()` was called, the scroll element went away, or the virtualizer gave up on a target it could not reach.
 
 It runs in a microtask, so never inside the call that started the command, and it is safe to start another scroll command from it. `reached` describes how the command ended, not where the list is when `onSettled` runs: a command started in the same task as the one that ended, for example from `onChange`, can have moved it again by then. A command is finished on an animation frame, so in a tab the browser is not painting `onSettled` waits until it does.
