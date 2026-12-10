@@ -620,6 +620,8 @@ measureElement: (el: TItemElement | null) => void
 
 Measures the element using your configured `measureElement` virtualizer option. You are responsible for calling this in your virtualizer markup when the component is rendered (eg. using something like React's ref callback prop) also adding `data-index`
 
+Call it each time an item's element mounts, not later. The first ResizeObserver report of an element registered for an item that left the range and came back counts as a first measurement, since its cached size may be out of date. An element registered later (for example only when the user first interacts with it) would apply that rule to an unrelated size change.
+
 ```tsx
  <div
   key={virtualRow.key}
