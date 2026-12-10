@@ -1259,6 +1259,137 @@ test.each(['removed', 'replaced', 'disconnected'] as const)(
   },
 )
 
+// ─── Remounted rows ──────────────────────────────────────────────────────────
+
+// Rows are mounted with a new node each time, measured by the default
+// `measureElement` (which answers a mount from the cache, #1183) and reported
+// by a ResizeObserver with border-box sizes.
+function setupRemount() {
+  let roCallback: ResizeObserverCallback | null = null
+  const mockWindow = {
+    requestAnimationFrame: vi.fn(() => 0),
+    cancelAnimationFrame: vi.fn(),
+    performance: { now: () => Date.now() },
+    ResizeObserver: vi.fn(function (cb: ResizeObserverCallback) {
+      roCallback = cb
+      return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() }
+    }),
+  }
+  const el = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollWidth: 400,
+    scrollHeight: 100000,
+    offsetWidth: 400,
+    offsetHeight: 300,
+    clientHeight: 300,
+    ownerDocument: { defaultView: mockWindow },
+  } as unknown as HTMLDivElement
+  let setOffset: (offset: number, isScrolling: boolean) => void = () => {}
+  const virtualizer = new Virtualizer({
+    count: 100,
+    estimateSize: () => 50,
+    overscan: 0,
+    getScrollElement: () => el,
+    scrollToFn: (offset, { adjustments }) => {
+      el.scrollTop = offset + (adjustments ?? 0)
+    },
+    observeElementRect: (_instance, cb) => {
+      cb({ width: 400, height: 300 })
+      return () => {}
+    },
+    observeElementOffset: (_instance, cb) => {
+      setOffset = cb
+      cb(0, false)
+      return () => {}
+    },
+  })
+  virtualizer._willUpdate()
+  virtualizer.getVirtualItems()
+
+  const mount = (index: number, height: number) => {
+    const node = {
+      getAttribute: (name: string) =>
+        name === 'data-index' ? String(index) : null,
+      isConnected: true,
+      offsetHeight: height,
+    }
+    virtualizer.measureElement(node as unknown as HTMLDivElement)
+    return node
+  }
+  const deliver = (node: object, height: number) =>
+    roCallback!(
+      [
+        {
+          target: node,
+          borderBoxSize: [{ blockSize: height, inlineSize: 400 }],
+        } as unknown as ResizeObserverEntry,
+      ],
+      {} as ResizeObserver,
+    )
+  const scroll = (offset: number, isScrolling = true) => {
+    el.scrollTop = offset
+    setOffset(offset, isScrolling)
+    virtualizer.getVirtualItems()
+  }
+  // Where row `index` is drawn in the viewport.
+  const top = (index: number) =>
+    virtualizer.getMeasurements()[index]!.start - virtualizer.scrollOffset!
+
+  return { virtualizer, mount, deliver, scroll, top }
+}
+
+test('a row that changed while out of the range is corrected when it remounts above the viewport, also while scrolling backward', () => {
+  const { mount, deliver, scroll, top } = setupRemount()
+  // Rows 0..19 measured at 100px; row 4 is at 400..500.
+  for (let i = 0; i < 20; i++) deliver(mount(i, 100), 100)
+  scroll(1500, false)
+
+  // Scrolling back up; row 4 grew to 300px while it was not rendered.
+  scroll(1000)
+  scroll(520)
+  const before = top(6)
+  // While the user scrolls, the mount is not measured synchronously.
+  deliver(mount(4, 300), 300)
+
+  expect(top(6)).toBe(before)
+})
+
+test('a remounted row measures as a first measurement only once', () => {
+  const { virtualizer, mount, deliver, scroll, top } = setupRemount()
+  for (let i = 0; i < 20; i++) deliver(mount(i, 100), 100)
+  scroll(1500, false)
+  scroll(520)
+  const row4 = mount(4, 100)
+  deliver(row4, 100)
+  const offset = virtualizer.scrollOffset
+
+  // Later growth of the mounted row is a re-measurement: row 4 is entirely
+  // above the viewport and the scroll is backward, so it is not corrected.
+  scroll(510)
+  const before = top(6)
+  deliver(row4, 300)
+
+  expect(offset).toBe(520)
+  expect(top(6)).toBe(before + 200)
+})
+
+test('a new row that grows before its first ResizeObserver entry is a re-measurement (#1218)', () => {
+  const { virtualizer, mount, deliver, scroll } = setupRemount()
+  // Every row but row 4 is measured at 100px.
+  for (let i = 0; i < 20; i++) if (i !== 4) deliver(mount(i, 100), 100)
+  // Row 4 starts at 400 and spans the fold at 420.
+  scroll(420, false)
+
+  // Mounted while idle, so measured right away (a first measurement).
+  const row4 = mount(4, 100)
+  const offset = virtualizer.scrollOffset!
+  // It grows at its bottom before the ResizeObserver reports it.
+  deliver(row4, 300)
+
+  expect(virtualizer.scrollOffset).toBe(offset)
+})
+
 // ─── Rows that a render detaches in a microtask of a delivery ────────────────
 
 // The microtasks of a delivery all run before the browser gathers the next
