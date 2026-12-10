@@ -683,7 +683,8 @@ export class Virtualizer<
   // their first ResizeObserver entry. The cached size can be from before the
   // row left the range, and the mount-time measurement answers from it
   // (#1183), so that entry is measured as a first one. A node that replaces
-  // another for the same key is a row that stayed in the range.
+  // another for the same key, or a node that moves to another key, is a row
+  // that stayed in the range.
   private _remountedNodes = new WeakSet<Element>()
   // Set while `resizeItem` measures such an entry.
   private _measuringRemount = false
@@ -2315,7 +2316,11 @@ export class Virtualizer<
       this.observer.observe(node)
       this.elementsCache.set(key, node)
       this.elementKeys.set(node, key)
-      if (prevNode === undefined && this.itemSizeCache.has(key)) {
+      if (
+        prevNode === undefined &&
+        prevKey === undefined &&
+        this.itemSizeCache.has(key)
+      ) {
         this._remountedNodes.add(node)
       }
     }

@@ -1265,7 +1265,7 @@ test.each(['removed', 'replaced', 'disconnected'] as const)(
 // `measureElement` (which answers a mount from the cache, #1183) and reported
 // by a ResizeObserver with border-box sizes. A removed row is reported once
 // more, as browsers do, which drops it from `elementsCache`.
-function setupRemount() {
+function setupRemount(overscan = 0) {
   let roCallback: ResizeObserverCallback | null = null
   const mockWindow = {
     requestAnimationFrame: vi.fn(() => 0),
@@ -1290,7 +1290,7 @@ function setupRemount() {
   const virtualizer = new Virtualizer({
     count: 100,
     estimateSize: () => 50,
-    overscan: 0,
+    overscan,
     getScrollElement: () => el,
     scrollToFn: (offset, { adjustments }) => {
       el.scrollTop = offset + (adjustments ?? 0)
@@ -1308,11 +1308,12 @@ function setupRemount() {
   virtualizer._willUpdate()
   virtualizer.getVirtualItems()
 
-  type Row = { isConnected: boolean; offsetHeight: number }
+  type Row = { index: number; isConnected: boolean; offsetHeight: number }
   const mount = (index: number, height: number): Row => {
     const node = {
+      index,
       getAttribute: (name: string) =>
-        name === 'data-index' ? String(index) : null,
+        name === 'data-index' ? String(node.index) : null,
       isConnected: true,
       offsetHeight: height,
     }
@@ -1433,6 +1434,25 @@ test('a node that replaces another for the same key is a re-measurement (#1218)'
   deliver(row4, 300)
 
   expect(virtualizer.scrollOffset).toBe(420)
+})
+
+test('mounted nodes that trade indexes are re-measurements', () => {
+  const { virtualizer, rows, deliver, scroll } = setupRemount(1)
+  // Scrolling back up; at 520 the range with overscan is rows 4..9, and row 4
+  // (400..500) is entirely above the viewport.
+  scroll(1000)
+  scroll(520)
+
+  // A reorder: the framework keeps both nodes and swaps their indexes. The
+  // first registration drops row 4's entry, so row 4's new node looks like a
+  // node for a key without one.
+  rows[4]!.index = 5
+  rows[5]!.index = 4
+  virtualizer.measureElement(rows[4] as unknown as HTMLDivElement)
+  virtualizer.measureElement(rows[5] as unknown as HTMLDivElement)
+  deliver(rows[5]!, 300)
+
+  expect(virtualizer.scrollOffset).toBe(520)
 })
 
 test('a new row that grows before its first ResizeObserver entry is a re-measurement (#1218)', () => {

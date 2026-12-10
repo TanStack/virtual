@@ -9,7 +9,7 @@ test.use({
 })
 
 for (const lift of ['before', 'after'] as const) {
-  test(`remounted row that grew off screen, scrolled back under a finger (measured ${lift} the lift)`, async ({
+  test(`remounted row that grew off screen, scrolled back under a finger (lifted ${lift} its first report)`, async ({
     page,
     browserName,
   }) => {
@@ -40,22 +40,30 @@ for (const lift of ['before', 'after'] as const) {
         await t.frames(1)
       }
       const expected = 7 * 50 - 320
-      let row5 = null
-      for (let i = 0; i < 30 && row5 !== 250; i++) {
+      // Row 5 is mounted now; its first ResizeObserver report comes in the
+      // next frame. Lift before it, or once it was measured.
+      if (lift === 'before') touch('touchend')
+      const cachedAtLift = () => t.v.itemSizeCache.get(5)
+      let liftedWith = lift === 'before' ? cachedAtLift() : null
+      for (let i = 0; i < 30 && t.v.itemSizeCache.get(5) !== 250; i++) {
         await t.frames(1)
-        const el = t.el.querySelector('[data-index="5"]')
-        row5 = el ? el.getBoundingClientRect().height : null
-        if (lift === 'before' && i === 0) touch('touchend')
       }
-      const underFinger = { row7: t.rowTop(7), hold: t.v._holdOffset }
-      if (lift === 'after') touch('touchend')
+      const row5 = t.el
+        .querySelector('[data-index="5"]')
+        ?.getBoundingClientRect().height
+      const atReport = { row7: t.rowTop(7), hold: t.v._holdOffset }
+      if (lift === 'after') {
+        liftedWith = cachedAtLift()
+        touch('touchend')
+      }
       await t.wait(400)
       await t.frames(5)
       return {
         gone,
         row5,
         expected,
-        underFinger,
+        liftedWith,
+        atReport,
         afterLift: { row7: t.rowTop(7), hold: t.v._holdOffset },
       }
     }, lift)
@@ -63,8 +71,10 @@ for (const lift of ['before', 'after'] as const) {
     expect(r.gone).toBe(true)
     expect(r.row5).toBe(250)
     expect(r.afterLift).toEqual({ row7: r.expected, hold: 0 })
-    // Under the finger (or in the touch's tail) the correction is held, not
+    // The lift came before or after row 5 was measured, as the case says.
+    expect(r.liftedWith).toBe(lift === 'before' ? 50 : 250)
+    // Under the finger, or in the touch's tail, the correction is held, not
     // written: the rows are drawn shifted by it, so row 7 does not move.
-    expect(r.underFinger).toEqual({ row7: r.expected, hold: 200 })
+    expect(r.atReport).toEqual({ row7: r.expected, hold: 200 })
   })
 }
