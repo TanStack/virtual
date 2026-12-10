@@ -956,13 +956,25 @@ export class Virtualizer<
       // a scrollMargin change, which is the browser's to anchor (see above):
       // a render that changes both gets no correction for the sizes either.
       // Taking the margin change out of the anchor would be right only once
-      // the browser's scroll event is in. Not while a clamped compensation
-      // waits for its retry (#1258) either: the anchor would start from the
-      // clamped offset and retire the retry, and the compensation with it.
+      // the browser's scroll event is in. Not after a clamped compensation's
+      // read-back either, while its retry is pending (#1258): the anchor
+      // would start from the clamped offset and retire the retry, and the
+      // compensation with it. Before the read-back `scrollOffset` is still
+      // the write's target. A target past the layout's own end is not a
+      // retry to wait for: a prepend into a list shorter than the viewport
+      // leaves one, and it stays until the reader scrolls.
+      const clamped = this._clampedAdjustment
       const didGetItemKeyChange =
         merged.getItemKey !== prevOptions.getItemKey &&
         merged.scrollMargin === prevOptions.scrollMargin &&
-        this._clampedAdjustment === null
+        (clamped === null ||
+          approxEqual(clamped.target, this.getScrollOffset()) ||
+          clamped.target >
+            this._getLayoutTotalSize() +
+              prevOptions.scrollMargin -
+              this.getSize() +
+              this._trailing +
+              0.5)
 
       if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
@@ -988,7 +1000,14 @@ export class Virtualizer<
           // a new `getItemKey` brings every render here.
           (prevCount === 0 ||
             merged.getItemKey(nextCount - 1) !== prevLastKey) &&
-          this.isAtEnd(prevOptions.scrollEndThreshold)
+          // An anchor still waiting for its commit has moved `scrollOffset`
+          // and not the element, whose max is the one read here.
+          this.getMaxScrollOffset() -
+            (offset -
+              (this.pendingScrollAnchor?.kind === 'anchor'
+                ? this.pendingScrollAnchor.delta
+                : 0)) <=
+            prevOptions.scrollEndThreshold
         ) {
           if (
             nextCount > prevCount ||
@@ -3320,7 +3339,7 @@ export class Virtualizer<
       // The viewport left the offset the command last wrote. Reconcile
       // writes when its target differs from that, also when the row, or
       // the end, is where it was.
-      state.lastTargetOffset += delta
+      state.lastTargetOffset = this.getScrollOffset()
     } else if (!state.toEnd && this._landedBeforeAnchor(state, delta)) {
       state.reached = true
       this.scrollState = null
