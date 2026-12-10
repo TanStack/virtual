@@ -303,7 +303,9 @@ Set `anchorTo: 'end'` for chat, logs, and reverse/inverted feeds. In end-anchore
 
 For prepend stability, use a stable `getItemKey` based on each item's persistent id. Index keys cannot distinguish prepends from appends after items shift.
 
-The current visible item also stays in place when `paddingStart` or `scrollMargin` changes. For `scrollMargin`, the virtualizer leaves the move to the browser's own scroll anchoring where it is on (Chromium and Firefox, unless the scroll element, or `html` or `body` for a window virtualizer, has `overflow-anchor: none`), and moves the element itself where it is off or not supported (Safari). Where the browser chooses not to anchor, for example at a scroll offset of 0, the rows move with the content above them.
+The current visible item also stays in place when `paddingStart` changes. Put content above the items whose height can change, such as a "Load earlier messages" header, in `paddingStart`.
+
+A `scrollMargin` change is not anchored. The virtualizer leaves it to the browser's own scroll anchoring, which keeps the rows in place in Chromium and Firefox (except at a scroll offset of 0). Safari does not support scroll anchoring, and `overflow-anchor: none` on the scroll element (or on `html` or `body` for a window virtualizer) turns it off. There the rows move by the change in `scrollMargin`.
 
 ### `followOnAppend`
 
