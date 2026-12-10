@@ -464,9 +464,10 @@ const isSmoothScroll = (state: ScrollState | null): state is ScrollState =>
 // carry out once the consumer has rendered: keep the reading anchor in place
 // after a prepend (`scrollOffset` already moved by `delta`, the element has
 // not), or follow an append to the end. A prepend that qualifies for both
-// only follows.
+// only follows. `keysMoved` says whether the count or an edge key changed,
+// which is when an index can name another row.
 type PendingScrollAnchor =
-  | { kind: 'anchor'; delta: number; shift: number; keysMoved: boolean }
+  | { kind: 'anchor'; delta: number; keysMoved: boolean }
   | { kind: 'follow'; behavior: ScrollBehavior }
 
 function isAppendWithTrim(
@@ -955,17 +956,17 @@ export class Virtualizer<
       // a scrollMargin change, which is the browser's to anchor (see above):
       // a render that changes both gets no correction for the sizes either.
       // Taking the margin change out of the anchor would be right only once
-      // the browser's scroll event is in.
+      // the browser's scroll event is in. Not while a clamped compensation
+      // waits for its retry (#1258) either: the anchor would start from the
+      // clamped offset and retire the retry, and the compensation with it.
       const didGetItemKeyChange =
         merged.getItemKey !== prevOptions.getItemKey &&
-        merged.scrollMargin === prevOptions.scrollMargin
+        merged.scrollMargin === prevOptions.scrollMargin &&
+        this._clampedAdjustment === null
 
       if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
-        // A compensation write the browser clamped (#1258) still aims past
-        // the offset its read-back reported. The reader belongs where that
-        // write was going, so the anchor starts there.
-        const offset = this._clampedAdjustment?.target ?? this.getScrollOffset()
+        const offset = this.getScrollOffset()
         const item =
           prevCount > 0
             ? (this.getVirtualItemForOffset(offset) ?? measurements[0])
@@ -1029,10 +1030,6 @@ export class Virtualizer<
     // retargets an index or end command from the new layout; an offset
     // command lands where it was written (#1307, step 5).
     let anchorDelta: number | null = null
-    // How far the anchor row moved. The delta is more than that by a clamped
-    // compensation the anchor started from: the element still owes it, the
-    // rows and a command's target did not move by it.
-    let anchorShift = 0
     if (
       anchor &&
       this.scrollOffset !== null &&
@@ -1071,16 +1068,7 @@ export class Virtualizer<
             newOffset !== this.scrollOffset
           ) {
             anchorDelta = newOffset - this.scrollOffset
-            anchorShift = newOffset - (anchorStart + anchorOffset)
             this.scrollOffset = newOffset
-            // The clamped compensation is in `scrollOffset` now; a second
-            // `setOptions` before the commit starts from there.
-            if (this._clampedAdjustment !== null) {
-              this._clampedAdjustment = {
-                ...this._clampedAdjustment,
-                target: newOffset,
-              }
-            }
           }
         }
       }
@@ -1100,7 +1088,6 @@ export class Virtualizer<
         this.pendingScrollAnchor = {
           kind: 'anchor',
           delta: anchorDelta + (pending?.delta ?? 0),
-          shift: anchorShift + (pending?.shift ?? 0),
           keysMoved: edgeKeysChanged || (pending?.keysMoved ?? false),
         }
       } else {
@@ -1110,7 +1097,7 @@ export class Virtualizer<
         // shifted back by it, so the reader's row stays put, and the flush
         // writes it once a write is possible.
         this._holdOffset += anchorDelta
-        this._followAnchor(anchorShift, edgeKeysChanged)
+        this._followAnchor(anchorDelta, edgeKeysChanged)
       }
     }
   }
@@ -1509,11 +1496,11 @@ export class Virtualizer<
         // an update scheduled from a layout effect commits before paint.
         if (!this._canWriteScroll()) {
           this._holdOffset += anchor.delta
-          this._followAnchor(anchor.shift, anchor.keysMoved)
+          this._followAnchor(anchor.delta, anchor.keysMoved)
           this.notify(false)
         } else if (
           isSmoothScroll(this.scrollState) &&
-          !this._landedBeforeAnchor(this.scrollState, anchor.shift)
+          !this._landedBeforeAnchor(this.scrollState, anchor.delta)
         ) {
           // A smooth programmatic scroll is still travelling. Writing scrollTop
           // here would cancel the browser's animation, and Chromium drops a
@@ -1526,7 +1513,7 @@ export class Virtualizer<
           // The clamp retry recorded above would write over the animation.
           this._clampedAdjustment = null
         } else {
-          this._followAnchor(anchor.shift, anchor.keysMoved)
+          this._followAnchor(anchor.delta, anchor.keysMoved)
           this._scrollToOffset(this.getScrollOffset())
         }
       } else {

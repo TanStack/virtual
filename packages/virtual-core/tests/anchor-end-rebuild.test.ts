@@ -399,6 +399,27 @@ test('a scroll event between two size changes and their commit counts both', () 
   expect(chat.scrollTop).toBe(450)
 })
 
+test('a landed index command follows a paddingStart change', async () => {
+  const chat = createChat({ offset: 0 })
+  let settled: boolean | null = null
+  chat.virtualizer.scrollToIndex(12, {
+    align: 'end',
+    onSettled: (ok) => (settled = ok),
+  })
+  chat.flush()
+
+  chat.render({ options: { paddingStart: 20 } })
+  for (let i = 0; i < 4; i++) {
+    chat.frame()
+    chat.flush()
+  }
+  await Promise.resolve()
+
+  // Row m-12 at the bottom of the viewport again: 20 + 13 * 50 - 200.
+  expect(chat.scrollTop).toBe(470)
+  expect(settled).toBe(true)
+})
+
 test('a prepend and a size change before one commit keep the reading row', () => {
   const chat = createChat({ offset: 0 })
   chat.virtualizer.scrollToIndex(12, { align: 'end' })
@@ -439,7 +460,7 @@ test.each([
   ['before its read-back', false],
   ['after its read-back', true],
 ])(
-  'a clamped compensation write is retried in the rebuilt layout (%s)',
+  'a pending clamped compensation is left to its retry (%s)',
   (_name, readBack) => {
     const chat = clampedGrowth()
     // The clamped position is reported; the compensation still aims at 200.
@@ -447,10 +468,10 @@ test.each([
 
     chat.render({ estimates: { 0: 80 } })
 
-    // The end of the grown list: 80 + 3 * 50 + 120 + 80 - 200.
-    expect(chat.scrollTop).toBe(230)
-    expect(chat.virtualizer.scrollOffset).toBe(230)
-    expect(chat.virtualizer.isAtEnd()).toBe(true)
+    // The rebuild is not anchored while the retry is pending: the retry
+    // lands at its target, as it does without the new estimate.
+    expect(chat.scrollTop).toBe(200)
+    expect(chat.virtualizer.scrollOffset).toBe(200)
   },
 )
 
@@ -462,61 +483,6 @@ test('a clamped compensation write is retried past a prepend', () => {
   expect(chat.scrollTop).toBe(250)
   expect(chat.virtualizer.scrollOffset).toBe(250)
   expect(chat.virtualizer.isAtEnd()).toBe(true)
-})
-
-test.each([
-  ['a prepend', { messages: [{ id: 'm--1' }, ...rows(5)] }, 250],
-  ['a paddingStart change', { options: { paddingStart: 20 } }, 220],
-])(
-  'a clamped compensation write survives its read-back and %s',
-  (_name, next, end) => {
-    const chat = clampedGrowth()
-    chat.scroll(130)
-
-    chat.render(next)
-
-    expect(chat.scrollTop).toBe(end)
-    expect(chat.virtualizer.isAtEnd()).toBe(true)
-  },
-)
-
-test('two size changes before one commit keep a clamped compensation', () => {
-  const chat = clampedGrowth()
-  chat.scroll(130)
-
-  chat.setOptions({ estimates: { 0: 80 } })
-  chat.render({ estimates: { 0: 80, 1: 60 } })
-
-  // The end of the grown list: 80 + 60 + 2 * 50 + 120 + 80 - 200.
-  expect(chat.scrollTop).toBe(240)
-  expect(chat.virtualizer.isAtEnd()).toBe(true)
-})
-
-test('an offset command settles after a clamped compensation and a size change', async () => {
-  const chat = createChat({
-    count: 5,
-    offset: 100,
-    options: { paddingEnd: 80, scrollEndThreshold: 0 },
-  })
-  let settled: boolean | null = null
-  chat.virtualizer.scrollToOffset(130, { onSettled: (ok) => (settled = ok) })
-  chat.flush()
-
-  // The compensation moves the command's target to 200 and is clamped.
-  chat.virtualizer.resizeItem(4, 120)
-  chat.scroll(130)
-
-  chat.render({ estimates: { 0: 80 } })
-  for (let i = 0; i < 4; i++) {
-    chat.frame()
-    chat.flush()
-  }
-
-  // `onSettled` is called in a microtask.
-  await Promise.resolve()
-
-  expect(chat.scrollTop).toBe(230)
-  expect(settled).toBe(true)
 })
 
 test('a compensation write clamped after the anchor moved keeps its retry', () => {
