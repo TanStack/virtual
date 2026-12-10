@@ -305,7 +305,7 @@ For prepend stability, use a stable `getItemKey` based on each item's persistent
 
 The current visible item also stays in place when `paddingStart` changes. Put content above the items whose height can change, such as a "Load earlier messages" header, in `paddingStart`.
 
-A `scrollMargin` change is not anchored. The virtualizer leaves it to the browser's own scroll anchoring, which keeps the rows in place in Chromium and Firefox (except at a scroll offset of 0). Safari does not support scroll anchoring, and `overflow-anchor: none` on the scroll element (or on `html` or `body` for a window virtualizer) turns it off. There the rows move by the change in `scrollMargin`.
+The virtualizer does not anchor a `scrollMargin` change. When content above the list changes height and `scrollMargin` follows it, the browser's own scroll anchoring keeps the rows in place in Chromium and Firefox (except at a scroll offset of 0). Safari does not support scroll anchoring, and `overflow-anchor: none` on the scroll element (or on `html` or `body` for a window virtualizer) turns it off. There the rows move by that change in height.
 
 ### `followOnAppend`
 
