@@ -185,6 +185,15 @@ test('a row above the reader changes its estimate: the reading row stays put', (
   expect(chat.writes).toEqual([455, 375])
 })
 
+test('a row below the reader changes its estimate: nothing is written', () => {
+  const chat = createChat({ offset: 425 })
+
+  chat.render({ estimates: { 18: 120 } })
+
+  expect(chat.rowTop('m-8')).toBe(-25)
+  expect(chat.writes).toEqual([])
+})
+
 test('a replaced key above the reader loses its measured size: the reading row stays put', () => {
   const chat = createChat({ offset: 400 })
   // m-2 was measured at 120 while the reader was further up.
