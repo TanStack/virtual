@@ -888,8 +888,17 @@ export class Virtualizer<
           (merged.getItemKey(0) !== prevFirstKey ||
             merged.getItemKey(nextCount - 1) !== prevLastKey))
 
-      if (didEdgeKeysChange) {
-        edgeKeysChanged = true
+      // A paddingStart change shifts every item by the same delta without
+      // touching the edge keys, so it needs the same anchor to keep the item
+      // at the scroll offset in place (#1366). Not scrollMargin: the content
+      // it measures is outside the sizer, and Chromium and Firefox scroll
+      // anchoring already moves the element for it, so anchoring here too
+      // shifts the rows twice once that scroll event is in.
+      const didPaddingStartChange =
+        merged.paddingStart !== prevOptions.paddingStart
+
+      if (didEdgeKeysChange || didPaddingStartChange) {
+        edgeKeysChanged = didEdgeKeysChange
         const item =
           prevCount > 0
             ? (this.getVirtualItemForOffset(this.getScrollOffset()) ??
@@ -1376,6 +1385,11 @@ export class Virtualizer<
 
     if (anchor && this.scrollElement && this.options.enabled) {
       if (anchor.kind === 'anchor') {
+        // A clamp retry pending from before this anchor was recorded
+        // against the old layout: retarget it at the anchored offset (or
+        // retire it when that offset needs no retry), so it cannot undo
+        // the correction below.
+        this._clampedAdjustment = this._clampedBy(this.getScrollOffset())
         // scrollOffset was eagerly adjusted in setOptions so the
         // virtualizer already computed the correct range during render.
         // Now sync the browser's actual scroll position to match.
@@ -1400,6 +1414,8 @@ export class Virtualizer<
           // animation run; the next scroll event re-syncs the tracked offset.
           // A smooth scroll that has already landed (reconcile not yet
           // retired it) still gets the anchor sync.
+          // The clamp retry recorded above would write over the animation.
+          this._clampedAdjustment = null
         } else {
           this._followAnchor(anchor.delta)
           this._scrollToOffset(this.getScrollOffset())
