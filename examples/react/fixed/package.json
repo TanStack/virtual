@@ -8,7 +8,7 @@
     "serve": "vite preview"
   },
   "dependencies": {
-    "@tanstack/react-virtual": "^3.14.33",
+    "@tanstack/react-virtual": "^3.14.34",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
