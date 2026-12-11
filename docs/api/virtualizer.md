@@ -82,6 +82,8 @@ overscan?: number
 
 The number of items to render above and below the visible area. Increasing this number will increase the amount of time it takes to render the virtualizer, but might decrease the likelihood of seeing slow-rendering blank items at the top and bottom of the virtualizer when scrolling. The default value is `1`. When `lanes` is greater than `1`, overscan counts whole rows of `lanes` items, so every lane renders the same number of extra items.
 
+In a single-lane list with the default range extractor, a row that changes how other rows wrap can cause the rendered range to expand and contract repeatedly. The virtualizer can keep the extra rows mounted at that scroll position so the layout settles.
+
 ### `horizontal`
 
 ```tsx

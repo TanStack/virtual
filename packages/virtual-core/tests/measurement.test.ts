@@ -1130,8 +1130,55 @@ function setupResizeBatch(onChange: (instance: any, sync: boolean) => void) {
     unobserve,
     frames,
     flush,
+    scroll: (offset: number) => {
+      el.scrollTop = offset
+      setOffset(offset, true)
+    },
   }
 }
+
+test('a wide cell at the end of the range can settle without repeated scroll corrections', () => {
+  const { virtualizer, sizes, deliver, scroll } = setupResizeBatch(
+    (instance) => {
+      instance.getVirtualItems()
+    },
+  )
+  virtualizer.setOptions({ ...virtualizer.options, overscan: 1 })
+
+  // At offset 450, rows 4..7 are visible and rows 3..8 are rendered.
+  // Row 8 has a wide cell: while it is mounted, text in the other column
+  // wraps, making the rows taller and pushing row 8 out of overscan.
+  const layout = () => {
+    const rendered = virtualizer.getVirtualIndexes()
+    const height = rendered.includes(8) ? 160 : 100
+    const changed = rendered.filter((i) => sizes.get(i) !== height)
+    changed.forEach((i) => sizes.set(i, height))
+    if (changed.length) deliver(changed)
+    return changed.length
+  }
+
+  expect(virtualizer.getVirtualIndexes()).toEqual([3, 4, 5, 6, 7, 8])
+  layout()
+  expect(virtualizer.getVirtualIndexes()).not.toContain(8)
+  for (let frame = 1; frame < 6; frame++) layout()
+  expect(layout()).toBe(0)
+  expect(virtualizer.getVirtualIndexes()).toContain(8)
+  expect(virtualizer.calculateRange()).toEqual({ startIndex: 4, endIndex: 6 })
+  expect(virtualizer.scrollOffset).toBe(510)
+
+  // Custom extractors still receive the visible range. The default extractor
+  // releases the extra row when the reader moves within the same visible row.
+  const originalOptions = virtualizer.options
+  const extract = vi.fn(() => [4])
+  virtualizer.setOptions({ ...originalOptions, rangeExtractor: extract })
+  expect(virtualizer.getVirtualIndexes()).toEqual([4])
+  expect(extract.mock.calls[0]).toEqual([
+    { startIndex: 4, endIndex: 6, count: 20, lanes: 1, overscan: 1 },
+  ])
+  virtualizer.setOptions(originalOptions)
+  scroll(500)
+  expect(virtualizer.getVirtualIndexes()).not.toContain(8)
+})
 
 test('ResizeObserver batch: later entries see starts updated by earlier ones (#1218)', () => {
   const { virtualizer, sizes, deliver } = setupResizeBatch((instance) => {
