@@ -2221,6 +2221,43 @@ export class Virtualizer<
     },
   )
 
+  // At a fixed reading position, mounting a wide cell can wrap the other
+  // rows and push that cell out of range. If measuring the narrower range
+  // brings the same end back, retain it so the columns can settle (#1252).
+  private getStableRangeEnd = memo(
+    () => {
+      const start = this.range!.startIndex
+      return [
+        this.builtMeasurementOptions,
+        this.scrollElement,
+        this.scrollRect?.width,
+        this.scrollRect?.height,
+        this.options.horizontal,
+        this.options.overscan,
+        start,
+        this.getScrollOffset() - this._singleLaneMeasurements!.flat[start * 2]!,
+      ]
+    },
+    () => {
+      let previousEnd = -1
+      let peak = -1
+      let trough = -1
+      let retain = false
+      return (end: number) => {
+        if (end < trough || end > peak) retain = false
+        if (!retain && end < previousEnd) {
+          if (previousEnd !== trough) peak = previousEnd
+          trough = end
+        } else if (end === peak && end > previousEnd) {
+          retain = true
+        }
+        previousEnd = end
+        return retain ? peak : end
+      }
+    },
+    { key: false },
+  )
+
   getVirtualIndexes = memo(
     () => {
       let startIndex: number | null = null
@@ -2231,6 +2268,15 @@ export class Virtualizer<
         endIndex = range.endIndex
       }
       this.maybeNotify.updateDeps([this.isScrolling, startIndex, endIndex])
+      if (
+        range &&
+        this.itemSizeCache.size > 0 &&
+        this._singleLaneMeasurements &&
+        this.options.lanes === 1 &&
+        this.options.rangeExtractor === defaultRangeExtractor
+      ) {
+        endIndex = this.getStableRangeEnd()(range.endIndex)
+      }
       return [
         this.options.rangeExtractor,
         this.options.overscan,
