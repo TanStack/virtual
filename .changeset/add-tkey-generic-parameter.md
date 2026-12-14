@@ -8,4 +8,4 @@
 '@tanstack/lit-virtual': minor
 ---
 
-Add `TKey` generic parameter to `VirtualItem`, `VirtualizerOptions`, and `Virtualizer` to allow narrowing the key type. This fixes a TypeScript error when using `virtualItem.key` as a React component key, since `bigint` in the default `Key` type is not assignable to React's `Key` type.
+Add an optional `TKey` type parameter to `VirtualItem`, `VirtualizerOptions`, `Virtualizer` and the adapters, to narrow the type of `virtualItem.key`, eg. `useVirtualizer<HTMLDivElement, HTMLDivElement, string>(...)`. It's not inferred from `getItemKey`, so existing code keeps the default `Key` type.

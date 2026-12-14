@@ -1,0 +1,43 @@
+import { expectTypeOf, test } from 'vitest'
+import { useVirtualizer } from '../src/index'
+import type { Key, Virtualizer } from '../src/index'
+
+declare const scrollElement: HTMLDivElement
+const ids = ['a', 'b']
+
+test('key stays Key when TKey is not passed', () => {
+  const virtualizer = useVirtualizer({
+    count: ids.length,
+    getScrollElement: () => scrollElement,
+    estimateSize: () => 35,
+    getItemKey: (index) => ids[index]!,
+  })
+
+  expectTypeOf(virtualizer.getVirtualItems()[0]!.key).toEqualTypeOf<Key>()
+  // Code typed with the default params keeps accepting it.
+  expectTypeOf(virtualizer).toExtend<Virtualizer<HTMLDivElement, Element>>()
+})
+
+test('key narrows when TKey is passed', () => {
+  const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement, string>({
+    count: ids.length,
+    getScrollElement: () => scrollElement,
+    estimateSize: () => 35,
+    getItemKey: (index) => ids[index]!,
+    onChange: (instance) => {
+      expectTypeOf(instance.getVirtualItems()[0]!.key).toEqualTypeOf<string>()
+    },
+  })
+
+  expectTypeOf(virtualizer.getVirtualItems()[0]!.key).toEqualTypeOf<string>()
+})
+
+test('getItemKey must return TKey', () => {
+  useVirtualizer<HTMLDivElement, HTMLDivElement, string>({
+    count: ids.length,
+    getScrollElement: () => scrollElement,
+    estimateSize: () => 35,
+    // @ts-expect-error number is not a string key
+    getItemKey: (index) => index,
+  })
+})

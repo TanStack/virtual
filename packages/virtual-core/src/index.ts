@@ -400,7 +400,9 @@ export interface VirtualizerOptions<
   initialOffset?:
     | number
     | ((instance: Virtualizer<TScrollElement, TItemElement, TKey>) => number)
-  getItemKey?: (index: number) => TKey
+  // Not inferred from getItemKey: TKey narrows only when passed explicitly,
+  // so existing code keeps the default `Key` type.
+  getItemKey?: (index: number) => [TKey][TKey extends any ? 0 : never]
   rangeExtractor?: (range: Range) => Array<number>
   scrollMargin?: number
   gap?: number
