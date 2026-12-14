@@ -1,5 +1,12 @@
 # @tanstack/marko-virtual
 
+## 3.17.1
+
+### Patch Changes
+
+- Updated dependencies [[`c5f49ba`](https://github.com/TanStack/virtual/commit/c5f49ba82a267fd2a510cb4dc47f229648c19b87), [`f745afa`](https://github.com/TanStack/virtual/commit/f745afa8a9dd1eb84831f493411d6f7d7d24a8f6)]:
+  - @tanstack/virtual-core@3.21.0
+
 ## 3.17.0
 
 ### Minor Changes
