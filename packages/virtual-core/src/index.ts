@@ -130,7 +130,7 @@ export const defaultRangeExtractor = (range: Range) => {
 }
 
 export const observeElementRect = <T extends Element>(
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
   cb: (rect: Rect) => void,
 ) => {
   const element = instance.scrollElement
@@ -177,7 +177,7 @@ const addEventListenerOptions = {
 }
 
 export const observeWindowRect = (
-  instance: Virtualizer<Window, any>,
+  instance: Virtualizer<Window, any, any>,
   cb: (rect: Rect) => void,
 ) => {
   const element = instance.scrollElement
@@ -206,7 +206,7 @@ type ObserveOffsetCallBack = (offset: number, isScrolling: boolean) => void
 // listeners with the same lifecycle; they only differ in how to read the
 // current offset from the scroll target.
 const observeOffset = <T extends Element | Window>(
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
   cb: ObserveOffsetCallBack,
   readOffset: (target: T) => number,
 ) => {
@@ -256,7 +256,7 @@ const observeOffset = <T extends Element | Window>(
 }
 
 export const observeElementOffset = <T extends Element>(
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
   cb: ObserveOffsetCallBack,
 ) =>
   observeOffset(instance, cb, (el) => {
@@ -265,7 +265,7 @@ export const observeElementOffset = <T extends Element>(
   })
 
 export const observeWindowOffset = (
-  instance: Virtualizer<Window, any>,
+  instance: Virtualizer<Window, any, any>,
   cb: ObserveOffsetCallBack,
 ) =>
   observeOffset(instance, cb, (win) => {
@@ -344,13 +344,13 @@ const scrollWithAdjustments = <
 export const windowScroll: <T extends Window>(
   offset: number,
   options: { adjustments?: number; behavior?: ScrollBehavior },
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
 ) => void = scrollWithAdjustments
 
 export const elementScroll: <T extends Element>(
   offset: number,
   options: { adjustments?: number; behavior?: ScrollBehavior },
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
 ) => void = scrollWithAdjustments
 
 type LaneAssignmentMode = 'estimate' | 'measured'

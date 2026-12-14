@@ -1,5 +1,10 @@
 import { expectTypeOf, test } from 'vitest'
-import { useVirtualizer } from '../src/index'
+import {
+  elementScroll,
+  observeElementOffset,
+  observeElementRect,
+  useVirtualizer,
+} from '../src/index'
 import type { Key, Virtualizer } from '../src/index'
 
 declare const scrollElement: HTMLDivElement
@@ -30,6 +35,11 @@ test('key narrows when TKey is passed', () => {
   })
 
   expectTypeOf(virtualizer.getVirtualItems()[0]!.key).toEqualTypeOf<string>()
+
+  // The built-in helpers accept a narrowed virtualizer.
+  observeElementRect(virtualizer, () => {})
+  observeElementOffset(virtualizer, () => {})
+  elementScroll(0, {}, virtualizer)
 })
 
 test('getItemKey must return TKey', () => {
