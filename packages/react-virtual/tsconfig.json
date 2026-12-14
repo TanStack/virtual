@@ -3,5 +3,10 @@
   "compilerOptions": {
     "jsx": "react"
   },
-  "include": ["src", "vite.config.ts", "playwright.config.ts"]
+  "include": [
+    "src",
+    "tests/**/*.test-d.tsx",
+    "vite.config.ts",
+    "playwright.config.ts"
+  ]
 }
