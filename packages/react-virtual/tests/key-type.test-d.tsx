@@ -23,6 +23,19 @@ test('key stays Key when TKey is not passed', () => {
   expectTypeOf(virtualizer).toExtend<Virtualizer<HTMLDivElement, Element>>()
 })
 
+test('key stays Key with a string-keyed initialMeasurementsCache', () => {
+  const virtualizer = useVirtualizer({
+    count: 1,
+    getScrollElement: () => scrollElement,
+    estimateSize: () => 35,
+    initialMeasurementsCache: [
+      { key: 'a', index: 0, start: 0, end: 35, size: 35, lane: 0 },
+    ],
+  })
+
+  expectTypeOf(virtualizer).toExtend<Virtualizer<HTMLDivElement, Element>>()
+})
+
 test('key narrows when TKey is passed', () => {
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement, string>({
     count: ids.length,
@@ -31,6 +44,10 @@ test('key narrows when TKey is passed', () => {
     getItemKey: (index) => ids[index]!,
     onChange: (instance) => {
       expectTypeOf(instance.getVirtualItems()[0]!.key).toEqualTypeOf<string>()
+    },
+    scrollToFn: (offset, options, instance) => {
+      expectTypeOf(instance.options.getItemKey(0)).toEqualTypeOf<string>()
+      elementScroll(offset, options, instance)
     },
   })
 

@@ -369,14 +369,14 @@ export interface VirtualizerOptions<
   scrollToFn: (
     offset: number,
     options: { adjustments?: number; behavior?: ScrollBehavior },
-    instance: Virtualizer<TScrollElement, TItemElement, any>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
   ) => void
   observeElementRect: (
-    instance: Virtualizer<TScrollElement, TItemElement, any>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
     cb: (rect: Rect) => void,
   ) => void | (() => void)
   observeElementOffset: (
-    instance: Virtualizer<TScrollElement, TItemElement, any>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
     cb: ObserveOffsetCallBack,
   ) => void | (() => void)
   // Optional
@@ -400,14 +400,16 @@ export interface VirtualizerOptions<
   initialOffset?:
     | number
     | ((instance: Virtualizer<TScrollElement, TItemElement, TKey>) => number)
-  // Not inferred from getItemKey: TKey narrows only when passed explicitly,
-  // so existing code keeps the default `Key` type.
+  // Not inferred from getItemKey or initialMeasurementsCache: TKey narrows
+  // only when passed explicitly, so existing code keeps the default `Key` type.
   getItemKey?: (index: number) => [TKey][TKey extends any ? 0 : never]
   rangeExtractor?: (range: Range) => Array<number>
   scrollMargin?: number
   gap?: number
   indexAttribute?: string
-  initialMeasurementsCache?: Array<VirtualItem<TKey>>
+  initialMeasurementsCache?: Array<
+    VirtualItem<[TKey][TKey extends any ? 0 : never]>
+  >
   lanes?: number
   anchorTo?: ScrollAnchor
   followOnAppend?: FollowOnAppend
