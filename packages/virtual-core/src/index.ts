@@ -510,11 +510,14 @@ function findListedAnchor(
   getPreviousKey: (index: number) => Key,
   nextCount: number,
   getNextKey: (index: number) => Key,
-  getPreviousStart: (index: number) => number,
+  wasOnScreen: (index: number) => boolean,
 ): number | null {
   const listed = new Set<Key>()
   for (let i = 0; i < nextCount; i++) listed.add(getNextKey(i))
   if (listed.has(getPreviousKey(index))) return index
+  // The anchor is gone. Keep the next listed item where it is if it was on
+  // screen, otherwise the previous listed one, or the next one when nothing
+  // before it is listed.
   let after: number | null = null
   for (let i = index + 1; i < prevCount; i++) {
     if (listed.has(getPreviousKey(i))) {
@@ -522,18 +525,11 @@ function findListedAnchor(
       break
     }
   }
-  let before: number | null = null
+  if (after !== null && wasOnScreen(after)) return after
   for (let i = index - 1; i >= 0; i--) {
-    if (listed.has(getPreviousKey(i))) {
-      before = i
-      break
-    }
+    if (listed.has(getPreviousKey(i))) return i
   }
-  if (before === null || after === null) return after ?? before
-  const start = getPreviousStart(index)
-  return start - getPreviousStart(before) < getPreviousStart(after) - start
-    ? before
-    : after
+  return after
 }
 
 export class Virtualizer<
@@ -1003,7 +999,9 @@ export class Virtualizer<
               getPreviousKey,
               nextCount,
               merged.getItemKey,
-              (i) => notUndefined(measurements[i]).start,
+              (i) =>
+                notUndefined(measurements[i]).start <
+                this.getScrollOffset() + this.getSize(),
             )
           : null
 

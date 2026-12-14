@@ -190,7 +190,7 @@ test('anchorTo:end falls back to an earlier listed item when everything after th
   expect(scrollToFn.mock.calls[0]![0]).toBe(400)
 })
 
-test('anchorTo:end keeps the nearer listed item in place when rows on screen fold into a new row', () => {
+test('anchorTo:end keeps the previous listed item in place when rows on screen fold into a new row', () => {
   const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
   const { setMessages, scrollToFn } = createChatVirtualizer({
     messages,
@@ -207,6 +207,25 @@ test('anchorTo:end keeps the nearer listed item in place when rows on screen fol
 
   expect(scrollToFn).toHaveBeenCalledTimes(1)
   expect(scrollToFn.mock.calls[0]![0]).toBe(400)
+})
+
+test('anchorTo:end keeps an on-screen item in place when a taller anchor is removed by a prepend', () => {
+  const messages = Array.from({ length: 10 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, setMessages, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 200,
+  })
+  const older = Array.from({ length: 4 }, (_, i) => ({ id: `p-${i}` }))
+
+  // m-4 is 100px tall at the top of the viewport, so m-5 starts at 300 and
+  // is on screen. m-3 (150) is nearer to m-4's start, so picking by distance
+  // would move m-5.
+  virtualizer.resizeItem(4, 100)
+  setMessages([...older, ...messages.filter((m) => m.id !== 'm-4')])
+
+  // m-5 moved from 300 to 400; keeping it at viewport y 100 needs 300.
+  expect(scrollToFn).toHaveBeenCalledTimes(1)
+  expect(scrollToFn.mock.calls[0]![0]).toBe(300)
 })
 
 test('anchorTo:end keeps the item at the offset when only paddingStart changes', () => {
