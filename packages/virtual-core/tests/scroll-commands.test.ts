@@ -1610,6 +1610,30 @@ test('a resize above the target before the read-back is picked up by reconcile',
   expect(v.scrollState).toBeNull()
 })
 
+test('a lane growing before the sizer commits keeps scrollToIndex(last) on the item', () => {
+  // Item 0 grows from 450 to 600 before the sizer commits, so the DOM max is
+  // still 250 while the taller lane ends at 600. Subtracting that lane gap
+  // from the stale max landed at 0 and retired there, with item 3 (200..300)
+  // below the viewport.
+  const { v, el, settle } = setupHandDrivenScroll({
+    count: 4,
+    lanes: 2,
+    estimateSize: (i) => (i === 0 ? 450 : 100),
+  })
+  el.scrollHeight = 450
+
+  v.resizeItem(0, 600)
+  v.scrollToIndex(3)
+  settle()
+  expect(el.scrollTop).toBe(100)
+  expect(v.scrollState).toBeNull()
+
+  // The sizer commits and nothing moves.
+  el.scrollHeight = 600
+  settle()
+  expect(el.scrollTop).toBe(100)
+})
+
 test('rows at the old position measured during scrollToEnd do not push it off the end', () => {
   // scrollToEnd writes 4800, but until the read-back the rendered rows are
   // the ones at the top. They measure 20px smaller each; compensating them

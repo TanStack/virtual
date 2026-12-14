@@ -2880,7 +2880,12 @@ export class Virtualizer<
       ) {
         const tallestEnd =
           this._getLayoutTotalSize() + scrollMargin - paddingEnd
-        toOffset -= tallestEnd - item.end
+        // Never past the item's own end alignment, even before the DOM
+        // height catches up with a resize.
+        toOffset = Math.max(
+          toOffset - (tallestEnd - item.end),
+          item.end + scrollPaddingEnd - this.getSize(),
+        )
       }
       return [Math.max(Math.min(toOffset, maxOffset), 0), align] as const
     }
