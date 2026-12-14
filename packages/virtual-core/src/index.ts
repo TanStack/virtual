@@ -2874,8 +2874,29 @@ export class Virtualizer<
     // any other end-aligned item would instead of overshooting past it (#1257).
     if (align === 'end' && index === this.options.count - 1) {
       const maxOffset = this.getMaxScrollOffset()
-      const toOffset =
-        maxOffset - this.options.paddingEnd + this.options.scrollPaddingEnd
+      const {
+        lanes,
+        paddingEnd,
+        scrollMargin,
+        scrollPaddingStart,
+        scrollPaddingEnd,
+      } = this.options
+      let toOffset = maxOffset - paddingEnd + scrollPaddingEnd
+      // If the tallest lane would push the last item above the viewport,
+      // subtract only the difference between lane ends, keeping DOM padding.
+      if (
+        lanes > 1 &&
+        Math.min(toOffset, maxOffset) + scrollPaddingStart > item.start
+      ) {
+        const tallestEnd =
+          this._getLayoutTotalSize() + scrollMargin - paddingEnd
+        // Never past the item's own end alignment, even before the DOM
+        // height catches up with a resize.
+        toOffset = Math.max(
+          toOffset - (tallestEnd - item.end),
+          item.end + scrollPaddingEnd - this.getSize(),
+        )
+      }
       return [Math.max(Math.min(toOffset, maxOffset), 0), align] as const
     }
 

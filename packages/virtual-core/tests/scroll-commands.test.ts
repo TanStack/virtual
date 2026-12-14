@@ -1324,6 +1324,38 @@ test('#1001: scrollToIndex(last) in a shorter lane uses getMaxScrollOffset() lan
   )
 })
 
+test('scrollToIndex keeps the last item in view when another lane is taller', () => {
+  const { v, el, settle } = setupHandDrivenScroll({
+    count: 4,
+    lanes: 2,
+    estimateSize: (i) => (i === 0 ? 600 : 100),
+  })
+  el.scrollHeight = v.getTotalSize()
+
+  // Item 3 spans 200..300. The bottom of the taller lane shows 400..600.
+  v.scrollToIndex(3)
+  settle()
+  expect(el.scrollTop).toBe(100)
+
+  v.scrollToEnd()
+  settle()
+  expect(el.scrollTop).toBe(400)
+})
+
+test('scrollToIndex preserves DOM padding when the last item ends the tallest lane', () => {
+  const { v, el, settle } = setupHandDrivenScroll({
+    count: 4,
+    lanes: 2,
+    estimateSize: (i) => (i === 3 ? 200 : 100),
+  })
+  // The last item fills the viewport, with 20px before the list (#1001).
+  el.scrollHeight = v.getTotalSize() + 20
+
+  v.scrollToIndex(3)
+  settle()
+  expect(el.scrollTop).toBe(120)
+})
+
 // ─── #1257: paddingEnd=0 is a no-op ─────────────
 test('#1257: scrollToIndex(last) with paddingEnd=0 uses getMaxScrollOffset() unchanged', () => {
   const mockScrollElement = {
@@ -1576,6 +1608,30 @@ test('a resize above the target before the read-back is picked up by reconcile',
   // ...reconcile retargets to the row's new start.
   expect(el.scrollTop).toBe(1050)
   expect(v.scrollState).toBeNull()
+})
+
+test('a lane growing before the sizer commits keeps scrollToIndex(last) on the item', () => {
+  // Item 0 grows from 450 to 600 before the sizer commits, so the DOM max is
+  // still 250 while the taller lane ends at 600. Subtracting that lane gap
+  // from the stale max landed at 0 and retired there, with item 3 (200..300)
+  // below the viewport.
+  const { v, el, settle } = setupHandDrivenScroll({
+    count: 4,
+    lanes: 2,
+    estimateSize: (i) => (i === 0 ? 450 : 100),
+  })
+  el.scrollHeight = 450
+
+  v.resizeItem(0, 600)
+  v.scrollToIndex(3)
+  settle()
+  expect(el.scrollTop).toBe(100)
+  expect(v.scrollState).toBeNull()
+
+  // The sizer commits and nothing moves.
+  el.scrollHeight = 600
+  settle()
+  expect(el.scrollTop).toBe(100)
 })
 
 test('rows at the old position measured during scrollToEnd do not push it off the end', () => {
