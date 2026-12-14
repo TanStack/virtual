@@ -68,10 +68,10 @@ export interface Range {
   lanes?: number
 }
 
-type Key = number | string | bigint
+export type Key = number | string | bigint
 
-export interface VirtualItem {
-  key: Key
+export interface VirtualItem<TKey extends Key = Key> {
+  key: TKey
   index: number
   start: number
   end: number
@@ -130,7 +130,7 @@ export const defaultRangeExtractor = (range: Range) => {
 }
 
 export const observeElementRect = <T extends Element>(
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
   cb: (rect: Rect) => void,
 ) => {
   const element = instance.scrollElement
@@ -177,7 +177,7 @@ const addEventListenerOptions = {
 }
 
 export const observeWindowRect = (
-  instance: Virtualizer<Window, any>,
+  instance: Virtualizer<Window, any, any>,
   cb: (rect: Rect) => void,
 ) => {
   const element = instance.scrollElement
@@ -206,7 +206,7 @@ type ObserveOffsetCallBack = (offset: number, isScrolling: boolean) => void
 // listeners with the same lifecycle; they only differ in how to read the
 // current offset from the scroll target.
 const observeOffset = <T extends Element | Window>(
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
   cb: ObserveOffsetCallBack,
   readOffset: (target: T) => number,
 ) => {
@@ -256,7 +256,7 @@ const observeOffset = <T extends Element | Window>(
 }
 
 export const observeElementOffset = <T extends Element>(
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
   cb: ObserveOffsetCallBack,
 ) =>
   observeOffset(instance, cb, (el) => {
@@ -265,7 +265,7 @@ export const observeElementOffset = <T extends Element>(
   })
 
 export const observeWindowOffset = (
-  instance: Virtualizer<Window, any>,
+  instance: Virtualizer<Window, any, any>,
   cb: ObserveOffsetCallBack,
 ) =>
   observeOffset(instance, cb, (win) => {
@@ -276,7 +276,7 @@ export const observeWindowOffset = (
 export const measureElement = <TItemElement extends Element>(
   element: TItemElement,
   entry: ResizeObserverEntry | undefined,
-  instance: Virtualizer<any, TItemElement>,
+  instance: Virtualizer<any, TItemElement, any>,
 ) => {
   // When useCachedMeasurements is enabled, return the cached size
   // (or estimateSize as fallback) instead of measuring the DOM.
@@ -344,13 +344,13 @@ const scrollWithAdjustments = <
 export const windowScroll: <T extends Window>(
   offset: number,
   options: { adjustments?: number; behavior?: ScrollBehavior },
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
 ) => void = scrollWithAdjustments
 
 export const elementScroll: <T extends Element>(
   offset: number,
   options: { adjustments?: number; behavior?: ScrollBehavior },
-  instance: Virtualizer<T, any>,
+  instance: Virtualizer<T, any, any>,
 ) => void = scrollWithAdjustments
 
 type LaneAssignmentMode = 'estimate' | 'measured'
@@ -358,6 +358,7 @@ type LaneAssignmentMode = 'estimate' | 'measured'
 export interface VirtualizerOptions<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
+  TKey extends Key = Key,
 > {
   // Required from the user
   count: number
@@ -368,27 +369,27 @@ export interface VirtualizerOptions<
   scrollToFn: (
     offset: number,
     options: { adjustments?: number; behavior?: ScrollBehavior },
-    instance: Virtualizer<TScrollElement, TItemElement>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
   ) => void
   observeElementRect: (
-    instance: Virtualizer<TScrollElement, TItemElement>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
     cb: (rect: Rect) => void,
   ) => void | (() => void)
   observeElementOffset: (
-    instance: Virtualizer<TScrollElement, TItemElement>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
     cb: ObserveOffsetCallBack,
   ) => void | (() => void)
   // Optional
   debug?: boolean
   initialRect?: Rect
   onChange?: (
-    instance: Virtualizer<TScrollElement, TItemElement>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
     sync: boolean,
   ) => void
   measureElement?: (
     element: TItemElement,
     entry: ResizeObserverEntry | undefined,
-    instance: Virtualizer<TScrollElement, TItemElement>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
   ) => number
   overscan?: number
   horizontal?: boolean
@@ -398,13 +399,17 @@ export interface VirtualizerOptions<
   scrollPaddingEnd?: number
   initialOffset?:
     | number
-    | ((instance: Virtualizer<TScrollElement, TItemElement>) => number)
-  getItemKey?: (index: number) => Key
+    | ((instance: Virtualizer<TScrollElement, TItemElement, TKey>) => number)
+  // Not inferred from getItemKey or initialMeasurementsCache: TKey narrows
+  // only when passed explicitly, so existing code keeps the default `Key` type.
+  getItemKey?: (index: number) => [TKey][TKey extends any ? 0 : never]
   rangeExtractor?: (range: Range) => Array<number>
   scrollMargin?: number
   gap?: number
   indexAttribute?: string
-  initialMeasurementsCache?: Array<VirtualItem>
+  initialMeasurementsCache?: Array<
+    VirtualItem<[TKey][TKey extends any ? 0 : never]>
+  >
   lanes?: number
   anchorTo?: ScrollAnchor
   followOnAppend?: FollowOnAppend
@@ -502,9 +507,10 @@ function isAppendWithTrim(
 export class Virtualizer<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
+  TKey extends Key = Key,
 > {
   private unsubs: Array<void | (() => void)> = []
-  options!: Required<VirtualizerOptions<TScrollElement, TItemElement>>
+  options!: Required<VirtualizerOptions<TScrollElement, TItemElement, TKey>>
   scrollElement: TScrollElement | null = null
   targetWindow: (Window & typeof globalThis) | null = null
   isScrolling = false
@@ -524,15 +530,15 @@ export class Virtualizer<
       queueMicrotask(() => onSettled(reached))
     }
   }
-  measurementsCache: Array<VirtualItem> = []
+  measurementsCache: Array<VirtualItem<TKey>> = []
   // Keys belong to the layout build, even when VirtualItems are read later.
   // The flat [start, size, ...] buffer is reused across builds.
   private _singleLaneMeasurements: {
     flat: Float64Array
-    items: Array<Key | VirtualItem>
+    items: Array<TKey | VirtualItem<TKey>>
   } | null = null
-  itemSizeCache = new Map<Key, number>()
-  private elementKeys = new WeakMap<TItemElement, Key>()
+  itemSizeCache = new Map<TKey, number>()
+  private elementKeys = new WeakMap<TItemElement, TKey>()
   private itemSizeCacheVersion = 0
   private builtMeasurementOptions: object | null = null
   private builtItemSizeCacheVersion = -1
@@ -702,11 +708,11 @@ export class Virtualizer<
   shouldAdjustScrollPositionOnItemSizeChange:
     | undefined
     | ((
-        item: VirtualItem,
+        item: VirtualItem<TKey>,
         delta: number,
-        instance: Virtualizer<TScrollElement, TItemElement>,
+        instance: Virtualizer<TScrollElement, TItemElement, TKey>,
       ) => boolean)
-  elementsCache = new Map<Key, TItemElement>()
+  elementsCache = new Map<TKey, TItemElement>()
   // Set while a ResizeObserver callback measures its entries; `resizeItem`
   // records the pending notify here instead of firing it per entry.
   private _resizeBatch: { sync: boolean; notify?: boolean } | null = null
@@ -864,11 +870,13 @@ export class Virtualizer<
   })()
   range: { startIndex: number; endIndex: number } | null = null
 
-  constructor(opts: VirtualizerOptions<TScrollElement, TItemElement>) {
+  constructor(opts: VirtualizerOptions<TScrollElement, TItemElement, TKey>) {
     this.setOptions(opts)
   }
 
-  setOptions = (opts: VirtualizerOptions<TScrollElement, TItemElement>) => {
+  setOptions = (
+    opts: VirtualizerOptions<TScrollElement, TItemElement, TKey>,
+  ) => {
     // Skip `{...defaults, ...opts}` because explicit `undefined` values in
     // opts would override defaults with `undefined`.
     const merged = {
@@ -880,7 +888,7 @@ export class Virtualizer<
       scrollPaddingStart: 0,
       scrollPaddingEnd: 0,
       horizontal: false,
-      getItemKey: defaultKeyExtractor,
+      getItemKey: defaultKeyExtractor as (index: number) => TKey,
       rangeExtractor: defaultRangeExtractor,
       onChange: () => {},
       measureElement,
@@ -900,7 +908,9 @@ export class Virtualizer<
       useAnimationFrameWithResizeObserver: false,
       laneAssignmentMode: 'estimate',
       useCachedMeasurements: false,
-    } as unknown as Required<VirtualizerOptions<TScrollElement, TItemElement>>
+    } as unknown as Required<
+      VirtualizerOptions<TScrollElement, TItemElement, TKey>
+    >
 
     for (const key in opts) {
       const v = (opts as any)[key]
@@ -908,9 +918,9 @@ export class Virtualizer<
     }
 
     const prevOptions = this.options as
-      | Required<VirtualizerOptions<TScrollElement, TItemElement>>
+      | Required<VirtualizerOptions<TScrollElement, TItemElement, TKey>>
       | undefined
-    let anchor: [Key, number] | null = null
+    let anchor: [TKey, number] | null = null
     let followOnAppend: ScrollBehavior | null = null
     let edgeKeysChanged = false
 
@@ -2037,7 +2047,7 @@ export class Virtualizer<
           flat = next
         }
 
-        const items: Array<Key | VirtualItem> =
+        const items: Array<TKey | VirtualItem<TKey>> =
           min === 0
             ? new Array(count)
             : this._singleLaneMeasurements!.items.slice()
@@ -2447,7 +2457,7 @@ export class Virtualizer<
     // For lanes>1 we fall back to the cached VirtualItem array.
     let cachedSize: number
     let itemStart: number
-    let key: Key
+    let key: TKey
     const flat = this._singleLaneMeasurements?.flat
     if (this.options.lanes === 1 && flat != null) {
       key = this.options.getItemKey(index)
@@ -2575,7 +2585,7 @@ export class Virtualizer<
   getVirtualItems = memo(
     () => [this.getVirtualIndexes(), this.getMeasurements(), this._holdOffset],
     (indexes, measurements, hold) => {
-      const virtualItems: Array<VirtualItem> = []
+      const virtualItems: Array<VirtualItem<TKey>> = []
 
       for (let k = 0, len = indexes.length; k < len; k++) {
         const i = indexes[k]!
@@ -3162,8 +3172,8 @@ export class Virtualizer<
    * in the snapshot; unmeasured items will fall back to `estimateSize` on
    * restore. Returns an empty array if no items have been measured.
    */
-  takeSnapshot = (): Array<VirtualItem> => {
-    const snapshot: Array<VirtualItem> = []
+  takeSnapshot = (): Array<VirtualItem<TKey>> => {
+    const snapshot: Array<VirtualItem<TKey>> = []
     if (this.itemSizeCache.size === 0) return snapshot
     // Iterate measurementsCache only for indices whose key is in itemSizeCache
     // (i.e., have been measured). We build VirtualItem objects with the

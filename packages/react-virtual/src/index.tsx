@@ -10,6 +10,7 @@ import {
   windowScroll,
 } from '@tanstack/virtual-core'
 import type {
+  Key,
   PartialKeys,
   VirtualItem,
   VirtualizerOptions,
@@ -23,7 +24,8 @@ const useIsomorphicLayoutEffect =
 export type ReactVirtualizer<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
-> = Virtualizer<TScrollElement, TItemElement> & {
+  TKey extends Key = Key,
+> = Virtualizer<TScrollElement, TItemElement, TKey> & {
   /**
    * Ref callback for the inner size container element. Only meaningful when
    * `directDomUpdates: true` — the virtualizer writes the container's
@@ -35,7 +37,8 @@ export type ReactVirtualizer<
 export type ReactVirtualizerOptions<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
-> = VirtualizerOptions<TScrollElement, TItemElement> & {
+  TKey extends Key = Key,
+> = VirtualizerOptions<TScrollElement, TItemElement, TKey> & {
   useFlushSync?: boolean
   /**
    * Skip React re-renders for scroll-only updates. The virtualizer writes
@@ -76,15 +79,17 @@ export type ReactVirtualizerOptions<
 function useVirtualizerBase<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
+  TKey extends Key = Key,
 >({
   useFlushSync = true,
   directDomUpdates = false,
   directDomUpdatesMode = 'transform',
   ...options
-}: ReactVirtualizerOptions<TScrollElement, TItemElement>): ReactVirtualizer<
+}: ReactVirtualizerOptions<
   TScrollElement,
-  TItemElement
-> {
+  TItemElement,
+  TKey
+>): ReactVirtualizer<TScrollElement, TItemElement, TKey> {
   const [, dispatch] = React.useReducer((x: number) => x + 1, 0)
   // React DevTools replays hooks with a no-op dispatch while inspecting them.
   // Keep the original dispatch so that setOptions below cannot replace the
@@ -125,7 +130,7 @@ function useVirtualizerBase<
   // scroll (visible only in directDomUpdates mode — React-rendered sizers get
   // their height during render).
   const applyContainerSize = (
-    instance: Virtualizer<TScrollElement, TItemElement>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
   ) => {
     const state = directRef.current
     if (!state.enabled || !state.container) return
@@ -141,7 +146,7 @@ function useVirtualizerBase<
   // Writes one item's main-axis position to its element. Idempotent — guarded
   // by lastPositions.
   const applyItemPosition = (
-    instance: Virtualizer<TScrollElement, TItemElement>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
     item: VirtualItem,
     el: HTMLElement,
   ) => {
@@ -164,7 +169,7 @@ function useVirtualizerBase<
   // updates) and from a layout effect (covers post-render commits when refs
   // have just registered new items in elementsCache).
   const applyDirectStyles = (
-    instance: Virtualizer<TScrollElement, TItemElement>,
+    instance: Virtualizer<TScrollElement, TItemElement, TKey>,
   ) => {
     const state = directRef.current
     if (!state.enabled || !state.container) return
@@ -177,7 +182,11 @@ function useVirtualizerBase<
     }
   }
 
-  const resolvedOptions: VirtualizerOptions<TScrollElement, TItemElement> = {
+  const resolvedOptions: VirtualizerOptions<
+    TScrollElement,
+    TItemElement,
+    TKey
+  > = {
     ...options,
     onChange: (instance, sync) => {
       const state = directRef.current
@@ -217,7 +226,9 @@ function useVirtualizerBase<
   }
 
   const [instance] = React.useState(() => {
-    const v = new Virtualizer<TScrollElement, TItemElement>(resolvedOptions)
+    const v = new Virtualizer<TScrollElement, TItemElement, TKey>(
+      resolvedOptions,
+    )
     const measureElement = v.measureElement
     v.measureElement = (node: TItemElement | null) => {
       measuringFromRef.current = true
@@ -293,13 +304,14 @@ function useVirtualizerBase<
 export function useVirtualizer<
   TScrollElement extends Element,
   TItemElement extends Element,
+  TKey extends Key = Key,
 >(
   options: PartialKeys<
-    ReactVirtualizerOptions<TScrollElement, TItemElement>,
+    ReactVirtualizerOptions<TScrollElement, TItemElement, TKey>,
     'observeElementRect' | 'observeElementOffset' | 'scrollToFn'
   >,
-): ReactVirtualizer<TScrollElement, TItemElement> {
-  return useVirtualizerBase<TScrollElement, TItemElement>({
+): ReactVirtualizer<TScrollElement, TItemElement, TKey> {
+  return useVirtualizerBase<TScrollElement, TItemElement, TKey>({
     observeElementRect: observeElementRect,
     observeElementOffset: observeElementOffset,
     scrollToFn: elementScroll,
@@ -307,16 +319,19 @@ export function useVirtualizer<
   })
 }
 
-export function useWindowVirtualizer<TItemElement extends Element>(
+export function useWindowVirtualizer<
+  TItemElement extends Element,
+  TKey extends Key = Key,
+>(
   options: PartialKeys<
-    ReactVirtualizerOptions<Window, TItemElement>,
+    ReactVirtualizerOptions<Window, TItemElement, TKey>,
     | 'getScrollElement'
     | 'observeElementRect'
     | 'observeElementOffset'
     | 'scrollToFn'
   >,
-): ReactVirtualizer<Window, TItemElement> {
-  return useVirtualizerBase<Window, TItemElement>({
+): ReactVirtualizer<Window, TItemElement, TKey> {
+  return useVirtualizerBase<Window, TItemElement, TKey>({
     getScrollElement: () => (typeof document !== 'undefined' ? window : null),
     observeElementRect: observeWindowRect,
     observeElementOffset: observeWindowOffset,

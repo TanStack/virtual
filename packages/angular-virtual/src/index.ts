@@ -21,7 +21,11 @@ import {
 } from '@tanstack/virtual-core'
 import { signalProxy } from './proxy'
 import type { ElementRef } from '@angular/core'
-import type { PartialKeys, VirtualizerOptions } from '@tanstack/virtual-core'
+import type {
+  Key,
+  PartialKeys,
+  VirtualizerOptions,
+} from '@tanstack/virtual-core'
 import type { AngularVirtualizer } from './types'
 
 export * from '@tanstack/virtual-core'
@@ -30,7 +34,8 @@ export * from './types'
 export type AngularVirtualizerOptions<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
-> = VirtualizerOptions<TScrollElement, TItemElement> & {
+  TKey extends Key = Key,
+> = VirtualizerOptions<TScrollElement, TItemElement, TKey> & {
   /**
    * Whether to flush the DOM using `ApplicationRef.tick()`
    * @default true
@@ -71,8 +76,9 @@ function injectScheduleDomFlushViaAppRefTick() {
 function injectVirtualizerBase<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
+  TKey extends Key = Key,
 >(
-  options: () => AngularVirtualizerOptions<TScrollElement, TItemElement>,
+  options: () => AngularVirtualizerOptions<TScrollElement, TItemElement, TKey>,
   extensions: AngularExtensionOptions = {},
 ) {
   let injector = extensions.injector
@@ -85,7 +91,7 @@ function injectVirtualizerBase<
     const scheduleDomFlush = injectScheduleDomFlushViaAppRefTick()
 
     const resolvedOptions = computed<
-      VirtualizerOptions<TScrollElement, TItemElement>
+      VirtualizerOptions<TScrollElement, TItemElement, TKey>
     >(() => {
       const { useApplicationRefTick = true, ..._options } = options()
       return {
@@ -164,25 +170,26 @@ function injectVirtualizerBase<
       // Zero-arg methods exposed as computed signals
       ['getTotalSize', 'getVirtualItems'],
       // The rest is passed as is, and can be accessed or called before initialization
-    ) as unknown as AngularVirtualizer<TScrollElement, TItemElement>
+    ) as unknown as AngularVirtualizer<TScrollElement, TItemElement, TKey>
   })
 }
 
 export function injectVirtualizer<
   TScrollElement extends Element,
   TItemElement extends Element,
+  TKey extends Key = Key,
 >(
   options: () => PartialKeys<
     Omit<
-      AngularVirtualizerOptions<TScrollElement, TItemElement>,
+      AngularVirtualizerOptions<TScrollElement, TItemElement, TKey>,
       'getScrollElement'
     >,
     'observeElementRect' | 'observeElementOffset' | 'scrollToFn'
   > & {
     scrollElement: ElementRef<TScrollElement> | TScrollElement | undefined
   },
-): AngularVirtualizer<TScrollElement, TItemElement> {
-  return injectVirtualizerBase<TScrollElement, TItemElement>(() => {
+): AngularVirtualizer<TScrollElement, TItemElement, TKey> {
+  return injectVirtualizerBase<TScrollElement, TItemElement, TKey>(() => {
     const _options = options()
     return {
       observeElementRect: observeElementRect,
@@ -207,16 +214,19 @@ function isElementRef<T extends Element>(
   return elementOrRef != null && 'nativeElement' in elementOrRef
 }
 
-export function injectWindowVirtualizer<TItemElement extends Element>(
+export function injectWindowVirtualizer<
+  TItemElement extends Element,
+  TKey extends Key = Key,
+>(
   options: () => PartialKeys<
-    AngularVirtualizerOptions<Window, TItemElement>,
+    AngularVirtualizerOptions<Window, TItemElement, TKey>,
     | 'getScrollElement'
     | 'observeElementRect'
     | 'observeElementOffset'
     | 'scrollToFn'
   >,
-): AngularVirtualizer<Window, TItemElement> {
-  return injectVirtualizerBase<Window, TItemElement>(() => {
+): AngularVirtualizer<Window, TItemElement, TKey> {
+  return injectVirtualizerBase<Window, TItemElement, TKey>(() => {
     const resolvedOptions = options()
     return {
       getScrollElement: () => (typeof document !== 'undefined' ? window : null),
