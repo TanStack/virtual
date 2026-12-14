@@ -16,14 +16,23 @@ export type AngularVirtualizer<
   | 'scrollElement'
   | 'scrollOffset'
   | 'scrollRect'
+  | 'measurementsCache'
 > & {
+  (): Virtualizer<TScrollElement, TItemElement, TKey>
   getTotalSize: Signal<
     ReturnType<Virtualizer<TScrollElement, TItemElement, TKey>['getTotalSize']>
   >
   getVirtualItems: Signal<
-    ReturnType<Virtualizer<TScrollElement, TItemElement, TKey>['getVirtualItems']>
+    ReturnType<
+      Virtualizer<TScrollElement, TItemElement, TKey>['getVirtualItems']
+    >
   >
-  isScrolling: Signal<Virtualizer<TScrollElement, TItemElement, TKey>['isScrolling']>
+  isScrolling: Signal<
+    Virtualizer<TScrollElement, TItemElement, TKey>['isScrolling']
+  >
+  measurementsCache: Signal<
+    Virtualizer<TScrollElement, TItemElement, TKey>['measurementsCache']
+  >
   options: Signal<Virtualizer<TScrollElement, TItemElement, TKey>['options']>
   range: Signal<Virtualizer<TScrollElement, TItemElement, TKey>['range']>
   scrollDirection: Signal<
@@ -35,5 +44,7 @@ export type AngularVirtualizer<
   scrollOffset: Signal<
     Virtualizer<TScrollElement, TItemElement, TKey>['scrollOffset']
   >
-  scrollRect: Signal<Virtualizer<TScrollElement, TItemElement, TKey>['scrollRect']>
+  scrollRect: Signal<
+    Virtualizer<TScrollElement, TItemElement, TKey>['scrollRect']
+  >
 }

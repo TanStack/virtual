@@ -40,10 +40,8 @@ function useVirtualizerBase<
 
   watch(
     () => unref(options).getScrollElement(),
-    (el) => {
-      if (el) {
-        virtualizer._willUpdate()
-      }
+    () => {
+      virtualizer._willUpdate()
     },
     {
       immediate: true,
@@ -111,14 +109,22 @@ export function useWindowVirtualizer<
   >,
 ): Ref<Virtualizer<Window, TItemElement, TKey>> {
   return useVirtualizerBase<Window, TItemElement, TKey>(
-    computed(() => ({
-      getScrollElement: () => (typeof document !== 'undefined' ? window : null),
-      observeElementRect: observeWindowRect,
-      observeElementOffset: observeWindowOffset,
-      scrollToFn: windowScroll,
-      initialOffset: () =>
-        typeof document !== 'undefined' ? window.scrollY : 0,
-      ...unref(options),
-    })),
+    computed(() => {
+      const resolvedOptions = unref(options)
+      return {
+        getScrollElement: () =>
+          typeof document !== 'undefined' ? window : null,
+        observeElementRect: observeWindowRect,
+        observeElementOffset: observeWindowOffset,
+        scrollToFn: windowScroll,
+        initialOffset: () =>
+          typeof document !== 'undefined'
+            ? resolvedOptions.horizontal
+              ? window.scrollX * (resolvedOptions.isRtl ? -1 : 1)
+              : window.scrollY
+            : 0,
+        ...resolvedOptions,
+      }
+    }),
   )
 }

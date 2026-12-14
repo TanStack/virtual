@@ -1,10 +1,13 @@
 import {
+  ApplicationRef,
   DestroyRef,
-  afterNextRender,
+  Injector,
+  afterRenderEffect,
+  assertInInjectionContext,
   computed,
-  effect,
   inject,
-  signal,
+  linkedSignal,
+  runInInjectionContext,
   untracked,
 } from '@angular/core'
 import {
@@ -16,8 +19,8 @@ import {
   observeWindowRect,
   windowScroll,
 } from '@tanstack/virtual-core'
-import { proxyVirtualizer } from './proxy'
-import type { ElementRef, Signal } from '@angular/core'
+import { signalProxy } from './proxy'
+import type { ElementRef } from '@angular/core'
 import type {
   Key,
   PartialKeys,
@@ -28,59 +31,147 @@ import type { AngularVirtualizer } from './types'
 export * from '@tanstack/virtual-core'
 export * from './types'
 
-function createVirtualizerBase<
+export type AngularVirtualizerOptions<
+  TScrollElement extends Element | Window,
+  TItemElement extends Element,
+  TKey extends Key = Key,
+> = VirtualizerOptions<TScrollElement, TItemElement, TKey> & {
+  /**
+   * Whether to flush the DOM using `ApplicationRef.tick()`
+   * @default true
+   * */
+  useApplicationRefTick?: boolean
+}
+
+export type AngularExtensionOptions = {
+  /**
+   * The injector to use for the virtualizer.
+   * @default inject(Injector)
+   */
+  injector?: Injector
+}
+
+// Flush CD after virtual-core updates so template bindings hit the DOM
+// before the next frame's scroll reconciliation reads `scrollHeight`.
+function injectScheduleDomFlushViaAppRefTick() {
+  const appRef = inject(ApplicationRef)
+  const destroyRef = inject(DestroyRef)
+  let hostDestroyed = false
+  destroyRef.onDestroy(() => {
+    hostDestroyed = true
+  })
+  let domFlushQueued = false
+
+  return () => {
+    if (domFlushQueued) return
+    domFlushQueued = true
+    queueMicrotask(() => {
+      domFlushQueued = false
+      if (hostDestroyed) return
+      appRef.tick()
+    })
+  }
+}
+
+function injectVirtualizerBase<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
   TKey extends Key = Key,
 >(
-  options: Signal<VirtualizerOptions<TScrollElement, TItemElement, TKey>>,
-): AngularVirtualizer<TScrollElement, TItemElement, TKey> {
-  let virtualizer: Virtualizer<TScrollElement, TItemElement, TKey>
-  function lazyInit() {
-    virtualizer ??= new Virtualizer(options())
-    return virtualizer
+  options: () => AngularVirtualizerOptions<TScrollElement, TItemElement, TKey>,
+  extensions: AngularExtensionOptions = {},
+) {
+  let injector = extensions.injector
+  if (!injector) {
+    assertInInjectionContext(injectVirtualizerBase)
+    injector = inject(Injector)
   }
 
-  const virtualizerSignal = signal(virtualizer!, { equal: () => false })
+  return runInInjectionContext(injector, () => {
+    const scheduleDomFlush = injectScheduleDomFlushViaAppRefTick()
 
-  // two-way sync options
-  effect(
-    () => {
-      const _options = options()
-      lazyInit()
-      virtualizerSignal.set(virtualizer)
-      virtualizer.setOptions({
+    const resolvedOptions = computed<
+      VirtualizerOptions<TScrollElement, TItemElement, TKey>
+    >(() => {
+      const { useApplicationRefTick = true, ..._options } = options()
+      return {
         ..._options,
         onChange: (instance, sync) => {
-          // update virtualizerSignal so that dependent computeds recompute.
-          virtualizerSignal.set(instance)
+          reactiveVirtualizer.set(instance)
+          if (useApplicationRefTick) {
+            scheduleDomFlush()
+          }
           _options.onChange?.(instance, sync)
         },
-      })
-      // update virtualizerSignal so that dependent computeds recompute.
-      virtualizerSignal.set(virtualizer)
-    },
-    { allowSignalWrites: true },
-  )
-
-  const scrollElement = computed(() => options().getScrollElement())
-  // let the virtualizer know when the scroll element is changed
-  effect(
-    () => {
-      const el = scrollElement()
-      if (el) {
-        untracked(virtualizerSignal)._willUpdate()
       }
-    },
-    { allowSignalWrites: true },
-  )
+    })
 
-  let cleanup: () => void | undefined
-  afterNextRender({ read: () => (virtualizer ?? lazyInit())._didMount() })
+    // Computed here is used to lazily initialize the Virtualizer instance,
+    // allowing it to be created after input/model signals are initialized.
+    // Options are untracked to maintain a single instance of the Virtualizer.
+    const lazyVirtualizer = computed(
+      () => new Virtualizer(untracked(resolvedOptions)),
+    )
 
-  inject(DestroyRef).onDestroy(() => cleanup?.())
+    // The reference in onChange is safe since computed signals are not evaluated eagerly.
+    const reactiveVirtualizer = linkedSignal(
+      () => {
+        const virtualizer = lazyVirtualizer()
+        // If setOptions does not call onChange, it's safe to call it here
+        virtualizer.setOptions(resolvedOptions())
+        return virtualizer
+      },
+      { equal: () => false },
+    )
 
-  return proxyVirtualizer(virtualizerSignal, lazyInit)
+    afterRenderEffect((cleanup) => {
+      cleanup(lazyVirtualizer()._didMount())
+    })
+
+    afterRenderEffect(() => {
+      reactiveVirtualizer()._willUpdate()
+    })
+
+    return signalProxy(
+      reactiveVirtualizer,
+      // Methods that pass through: call on the instance without tracking the signal read
+      [
+        '_didMount',
+        '_willUpdate',
+        'calculateRange',
+        'cancelScroll',
+        'getVirtualIndexes',
+        'measure',
+        'measureElement',
+        'resizeItem',
+        'scrollBy',
+        'scrollToIndex',
+        'scrollToOffset',
+        'setOptions',
+      ],
+      // Attributes that will be transformed to signals
+      [
+        'isScrolling',
+        'measurementsCache',
+        'options',
+        'range',
+        'scrollDirection',
+        'scrollElement',
+        'scrollOffset',
+        'scrollRect',
+      ],
+      // Methods that will be tracked to the virtualizer signal
+      [
+        'getOffsetForAlignment',
+        'getOffsetForIndex',
+        'getVirtualItemForOffset',
+        'indexFromElement',
+      ],
+      // Zero-arg methods exposed as computed signals
+      ['getTotalSize', 'getVirtualItems'],
+      // The rest is passed as is, and can be accessed or called before initialization
+    ) as unknown as AngularVirtualizer<TScrollElement, TItemElement, TKey>
+  })
 }
 
 export function injectVirtualizer<
@@ -89,29 +180,32 @@ export function injectVirtualizer<
   TKey extends Key = Key,
 >(
   options: () => PartialKeys<
-    Omit<VirtualizerOptions<TScrollElement, TItemElement, TKey>, 'getScrollElement'>,
+    Omit<
+      AngularVirtualizerOptions<TScrollElement, TItemElement, TKey>,
+      'getScrollElement'
+    >,
     'observeElementRect' | 'observeElementOffset' | 'scrollToFn'
   > & {
     scrollElement: ElementRef<TScrollElement> | TScrollElement | undefined
   },
 ): AngularVirtualizer<TScrollElement, TItemElement, TKey> {
-  const resolvedOptions = computed(() => {
+  return injectVirtualizerBase<TScrollElement, TItemElement, TKey>(() => {
+    const _options = options()
     return {
       observeElementRect: observeElementRect,
       observeElementOffset: observeElementOffset,
       scrollToFn: elementScroll,
       getScrollElement: () => {
-        const elementOrRef = options().scrollElement
+        const elementOrRef = _options.scrollElement
         return (
           (isElementRef(elementOrRef)
             ? elementOrRef.nativeElement
             : elementOrRef) ?? null
         )
       },
-      ...options(),
+      ..._options,
     }
   })
-  return createVirtualizerBase<TScrollElement, TItemElement, TKey>(resolvedOptions)
 }
 
 function isElementRef<T extends Element>(
@@ -125,23 +219,27 @@ export function injectWindowVirtualizer<
   TKey extends Key = Key,
 >(
   options: () => PartialKeys<
-    VirtualizerOptions<Window, TItemElement, TKey>,
+    AngularVirtualizerOptions<Window, TItemElement, TKey>,
     | 'getScrollElement'
     | 'observeElementRect'
     | 'observeElementOffset'
     | 'scrollToFn'
   >,
 ): AngularVirtualizer<Window, TItemElement, TKey> {
-  const resolvedOptions = computed(() => {
+  return injectVirtualizerBase<Window, TItemElement, TKey>(() => {
+    const resolvedOptions = options()
     return {
       getScrollElement: () => (typeof document !== 'undefined' ? window : null),
       observeElementRect: observeWindowRect,
       observeElementOffset: observeWindowOffset,
       scrollToFn: windowScroll,
       initialOffset: () =>
-        typeof document !== 'undefined' ? window.scrollY : 0,
-      ...options(),
+        typeof document !== 'undefined'
+          ? resolvedOptions.horizontal
+            ? window.scrollX * (resolvedOptions.isRtl ? -1 : 1)
+            : window.scrollY
+          : 0,
+      ...resolvedOptions,
     }
   })
-  return createVirtualizerBase<Window, TItemElement, TKey>(resolvedOptions)
 }

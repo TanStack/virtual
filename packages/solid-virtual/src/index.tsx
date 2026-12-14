@@ -31,8 +31,11 @@ function createVirtualizerBase<
 >(
   options: VirtualizerOptions<TScrollElement, TItemElement, TKey>,
 ): Virtualizer<TScrollElement, TItemElement, TKey> {
-  const resolvedOptions: VirtualizerOptions<TScrollElement, TItemElement, TKey> =
-    mergeProps(options)
+  const resolvedOptions: VirtualizerOptions<
+    TScrollElement,
+    TItemElement,
+    TKey
+  > = mergeProps(options)
 
   const instance = new Virtualizer<TScrollElement, TItemElement, TKey>(
     resolvedOptions,
@@ -86,7 +89,9 @@ function createVirtualizerBase<
         },
       }),
     )
-    virtualizer.measure()
+    virtualizer._willUpdate()
+    setVirtualItems(reconcile(instance.getVirtualItems(), { key: 'index' }))
+    setTotalSize(instance.getTotalSize())
   })
 
   return virtualizer
@@ -135,7 +140,11 @@ export function createWindowVirtualizer<
         observeElementOffset: observeWindowOffset,
         scrollToFn: windowScroll,
         initialOffset: () =>
-          typeof document !== 'undefined' ? window.scrollY : 0,
+          typeof document !== 'undefined'
+            ? options.horizontal
+              ? window.scrollX * (options.isRtl ? -1 : 1)
+              : window.scrollY
+            : 0,
       },
       options,
     ),

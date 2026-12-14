@@ -7,6 +7,7 @@ import {
   observeWindowRect,
   windowScroll,
 } from '@tanstack/virtual-core'
+import { tick } from 'svelte'
 import { derived, writable } from 'svelte/store'
 import type {
   Key,
@@ -36,18 +37,22 @@ function createVirtualizerBase<
 ): Readable<SvelteVirtualizer<TScrollElement, TItemElement, TKey>> {
   const virtualizer = new Virtualizer(initialOptions)
   const originalSetOptions = virtualizer.setOptions
+  let onChange = initialOptions.onChange
 
   // eslint-disable-next-line prefer-const
-  let virtualizerWritable: Writable<Virtualizer<TScrollElement, TItemElement, TKey>>
+  let virtualizerWritable: Writable<
+    Virtualizer<TScrollElement, TItemElement, TKey>
+  >
 
   const setOptions = (
     options: Partial<VirtualizerOptions<TScrollElement, TItemElement, TKey>>,
   ) => {
     const resolvedOptions = {
       ...virtualizer.options,
+      onChange,
       ...options,
-      onChange: options.onChange,
     }
+    onChange = resolvedOptions.onChange
     originalSetOptions({
       ...resolvedOptions,
       onChange: (
@@ -59,11 +64,26 @@ function createVirtualizerBase<
       },
     })
     virtualizer._willUpdate()
+    // Force store update in case the range didn't change (e.g. count increased
+    // but scroll position stayed the same). Without this, the store only
+    // updates when onChange fires (on range change), so changes like a new
+    // count that don't shift the visible range would not trigger a re-render.
+    virtualizerWritable.set(virtualizer)
   }
 
   virtualizerWritable = writable(virtualizer, () => {
-    setOptions(initialOptions)
-    return virtualizer._didMount()
+    setOptions({})
+    let subscribed = true
+    // The store is usually subscribed before `bind:this` assigns the scroll
+    // element, so read it again once Svelte has updated the DOM.
+    tick().then(() => {
+      if (subscribed) virtualizer._willUpdate()
+    })
+    const cleanup = virtualizer._didMount()
+    return () => {
+      subscribed = false
+      cleanup()
+    }
   })
 
   return derived(virtualizerWritable, (instance) =>
@@ -106,7 +126,12 @@ export function createWindowVirtualizer<
     observeElementRect: observeWindowRect,
     observeElementOffset: observeWindowOffset,
     scrollToFn: windowScroll,
-    initialOffset: () => (typeof document !== 'undefined' ? window.scrollY : 0),
+    initialOffset: (instance) =>
+      typeof document !== 'undefined'
+        ? instance.options.horizontal
+          ? window.scrollX * (instance.options.isRtl ? -1 : 1)
+          : window.scrollY
+        : 0,
     ...options,
   })
 }

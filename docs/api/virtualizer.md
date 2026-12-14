@@ -80,7 +80,7 @@ The sync parameter indicates whether scrolling is currently in progress. It is `
 overscan?: number
 ```
 
-The number of items to render above and below the visible area. Increasing this number will increase the amount of time it takes to render the virtualizer, but might decrease the likelihood of seeing slow-rendering blank items at the top and bottom of the virtualizer when scrolling. The default value is `1`.
+The number of items to render above and below the visible area. Increasing this number will increase the amount of time it takes to render the virtualizer, but might decrease the likelihood of seeing slow-rendering blank items at the top and bottom of the virtualizer when scrolling. The default value is `1`. When `lanes` is greater than `1`, overscan counts whole rows of `lanes` items, so every lane renders the same number of extra items.
 
 ### `horizontal`
 
@@ -125,10 +125,10 @@ The padding to apply to the end of the virtualizer in pixels when scrolling to a
 ### `initialOffset`
 
 ```tsx
-initialOffset?: number | (() => number)
+initialOffset?: number | ((instance: Virtualizer<TScrollElement, TItemElement>) => number)
 ```
 
-The position where the list is scrolled to on render. This is useful if you are rendering the virtualizer in a SSR environment or are conditionally rendering the virtualizer.
+The position where the list is scrolled to on render. This is useful if you are rendering the virtualizer in a SSR environment or are conditionally rendering the virtualizer. A function is passed the virtualizer instance, and must not call methods that read the scroll offset, such as `getVirtualItems`.
 
 ### `getItemKey`
 
@@ -146,7 +146,7 @@ This function is passed the index of each item and should return a unique key fo
 rangeExtractor?: (range: Range) => number[]
 ```
 
-This function receives visible range indexes and should return array of indexes to render. This is useful if you need to add or remove items from the virtualizer manually regardless of the visible range, eg. rendering sticky items, headers, footers, etc. The default range extractor implementation will return the visible range indexes and is exported as `defaultRangeExtractor`.
+This function receives visible range indexes and should return array of indexes to render. This is useful if you need to add or remove items from the virtualizer manually regardless of the visible range, eg. rendering sticky items, headers, footers, etc. The default range extractor implementation will return the visible range indexes and is exported as `defaultRangeExtractor`. When `lanes` is greater than `1`, `range.lanes` holds the lane count and `defaultRangeExtractor` applies `overscan` as whole rows; a custom extractor that computes its own indexes should do the same to keep lanes aligned.
 
 ### `scrollToFn`
 
@@ -176,6 +176,8 @@ observeElementRect: (
 ```
 
 An optional function that if provided is called when the scrollElement changes and should implement the initial measurement and continuous monitoring of the scrollElement's `Rect` (an object with `width` and `height`). It's called with the instance (which also gives you access to the scrollElement via `instance.scrollElement`. Built-in implementations are exported as `observeElementRect` and `observeWindowRect` which are automatically configured for you by your framework adapter's exported functions like `useVirtualizer` or `useWindowVirtualizer`.
+
+The built-in `observeElementRect` measures the visible client area (`clientWidth` and `clientHeight`), excluding borders and scrollbars. Custom implementations should report the same viewport dimensions.
 
 ### `observeElementOffset`
 
@@ -216,6 +218,33 @@ transform: `translateY(${
 ``` 
 To dynamically measure value for `scrollMargin` you can use `getBoundingClientRect()` or ResizeObserver. This is helpful in scenarios when items above your virtual list might change their height.   
 
+With several lists in one scroller, put an empty `<div>` right before each list and use its top as that list's `scrollMargin`. Read `offsetTop` (give the scroller `position: relative`) from a `ResizeObserver` on the scroller's content.
+
+The virtualizer does not move the scroll position when `scrollMargin` changes. When content above the visible area changes height, Chromium and Firefox keep the rows in place with their scroll anchoring. Safari does not support it, and `overflow-anchor: none` turns it off. There, move the scroll position yourself, once, from the element that changed:
+
+```ts
+function keepScrollOnResize(scroller: HTMLElement, el: HTMLElement) {
+  const nativeAnchoring =
+    CSS.supports('overflow-anchor', 'auto') &&
+    getComputedStyle(scroller).overflowAnchor !== 'none'
+  let height = el.getBoundingClientRect().height
+  const observer = new ResizeObserver(() => {
+    const rect = el.getBoundingClientRect()
+    const delta = rect.height - height
+    height = rect.height
+    if (nativeAnchoring || delta === 0) return
+    // Only content that was entirely above the visible area.
+    if (rect.bottom - delta <= scroller.getBoundingClientRect().top) {
+      scroller.scrollTop += delta
+    }
+  })
+  observer.observe(el)
+  return () => observer.disconnect()
+}
+```
+
+Do it once per changed element, not once per list: every list below it shares the same scroll position.
+
 ### `gap`
 
 ```tsx
@@ -224,13 +253,112 @@ gap?: number
 
 This option allows you to set the spacing between items in the virtualized list. It's particularly useful for maintaining a consistent visual separation between items without having to manually adjust each item's margin or padding. The value is specified in pixels.
 
+### `indexAttribute`
+
+```tsx
+indexAttribute?: string
+```
+
+**Default:** `'data-index'`
+
+The name of the DOM attribute the virtualizer reads to find out which item a measured element belongs to. It is read by `measureElement` and by the `ResizeObserver` that keeps measurements up to date, so every element you measure must carry it, set to the item's index.
+
+The default is enough for a single virtualizer. Change it when **two virtualizers measure the same element**, as in a grid with both a row and a column virtualizer: a cell can't carry two different indexes in one `data-index` attribute, so give each virtualizer its own attribute:
+
+```tsx
+const rowVirtualizer = useVirtualizer({
+  count: rows.length,
+  getScrollElement: () => parentRef.current,
+  estimateSize: () => 35,
+  indexAttribute: 'data-row-index',
+})
+
+const columnVirtualizer = useVirtualizer({
+  horizontal: true,
+  count: columns.length,
+  getScrollElement: () => parentRef.current,
+  estimateSize: () => 100,
+  indexAttribute: 'data-column-index',
+})
+
+// ...
+
+<div
+  data-row-index={virtualRow.index}
+  data-column-index={virtualColumn.index}
+  ref={(node) => {
+    rowVirtualizer.measureElement(node)
+    columnVirtualizer.measureElement(node)
+  }}
+/>
+```
+
+If the attribute is missing on a measured element, the virtualizer logs a warning (`Missing attribute name '<indexAttribute>={index}' on measured element.`) and skips the measurement.
+
 ### `lanes`
 
 ```tsx
 lanes: number
 ```
 
-The number of lanes the list is divided into (aka columns for vertical lists and rows for horizontal lists).
+The number of lanes the list is divided into (aka columns for vertical lists and rows for horizontal lists). Items are assigned to the lane with the shortest total size. By default, lane assignments are cached immediately based on `estimateSize` to prevent items from jumping between lanes (see `laneAssignmentMode` below to change this behavior).
+
+### `laneAssignmentMode`
+
+```tsx
+laneAssignmentMode?: 'estimate' | 'measured'
+```
+
+**Default**: `'estimate'`
+
+Controls when lane assignments are cached in a masonry layout.
+
+- `'estimate'` (default): lane assignments are cached immediately based on `estimateSize`. This keeps items from jumping between lanes, but assignments may be suboptimal when the estimate is inaccurate.
+- `'measured'`: lane caching is deferred until items are measured via `measureElement`, so assignments reflect actual measured sizes. After the initial measurement, lanes are cached and remain stable.
+
+### `anchorTo`
+
+```tsx
+anchorTo?: 'start' | 'end'
+```
+
+**Default:** `'start'`
+
+Controls which side of the scrollable content should be treated as the stable anchor when list data changes. The default `'start'` preserves TanStack Virtual's existing top/left anchored behavior.
+
+Set `anchorTo: 'end'` for chat, logs, and reverse/inverted feeds. In end-anchored mode, the virtualizer keeps the current visible item stable when older items are prepended, and keeps an end-pinned viewport pinned when the last item grows during streaming output. See the [Chat guide](../chat) for the full pattern.
+
+For prepend stability, use a stable `getItemKey` based on each item's persistent id. Index keys cannot distinguish prepends from appends after items shift.
+
+The current visible item also stays in place when `paddingStart` changes. Put content above the items whose height can change, such as a "Load earlier messages" header, in `paddingStart`.
+
+The virtualizer does not anchor a `scrollMargin` change. When content above the list changes height and `scrollMargin` follows it, the browser's own scroll anchoring keeps the rows in place in Chromium and Firefox (except at a scroll offset of 0). Safari does not support scroll anchoring, and `overflow-anchor: none` on the scroll element (or on `html` or `body` for a window virtualizer) turns it off. There the rows move by that change in height, unless the app moves the scroll position itself (see [`scrollMargin`](#scrollmargin)).
+
+### `followOnAppend`
+
+```tsx
+followOnAppend?: boolean | 'auto' | 'smooth' | 'instant'
+```
+
+**Default:** `false`
+
+When used with `anchorTo: 'end'`, controls whether the virtualizer scrolls to the end after new items are appended. The follow only happens if the viewport was already at the end before the append; users who have scrolled up to read history are not pulled down.
+
+Passing `true` is equivalent to `'auto'`. Passing a scroll behavior uses that behavior for the follow.
+
+Following also works when older items are trimmed from the start in the same update without increasing the count. This requires persistent keys, a non-empty suffix of the old list retained in order, and appended items with new keys. Non-growing updates with no retained items are not automatically followed.
+
+This option does not follow prepends. It only follows appended output, and only when the viewport was already within `scrollEndThreshold` of the end before the append.
+
+### `scrollEndThreshold`
+
+```tsx
+scrollEndThreshold?: number
+```
+
+**Default:** `1`
+
+The pixel threshold used by `isAtEnd()` and `followOnAppend` to decide whether the viewport is close enough to the end to count as pinned.
 
 ### `isScrollingResetDelay`
 
@@ -260,6 +388,18 @@ isRtl: boolean
 
 Whether to invert horizontal scrolling to support right-to-left language locales.
 
+### `initialMeasurementsCache`
+
+```tsx
+initialMeasurementsCache: Array<VirtualItem>
+```
+
+**Default:** `[]`
+
+A previously-captured snapshot of measured item sizes (from `takeSnapshot()`) to seed the virtualizer with on mount. Useful for restoring scroll position after navigation: persist the result of `takeSnapshot()` (plus the current `scrollOffset`) in your route state, then pass them back as `initialMeasurementsCache` and `initialOffset` to land users at the same position without re-measuring everything from scratch.
+
+Items not present in the cache fall back to `estimateSize`; items present have their measured `size` restored. The cache is consumed only once, on the first `getMeasurements()` call after mount.
+
 ### `useAnimationFrameWithResizeObserver`
 
 ```tsx
@@ -282,6 +422,22 @@ When enabled, defers ResizeObserver measurement processing to the next animation
 - **Defeats optimization:** The browser has already computed the measurements synchronously; deferring them provides no performance benefit for reading values
 
 Only enable this option if you have a specific reason and have measured that it improves your use case.
+
+### `useCachedMeasurements`
+
+```tsx
+useCachedMeasurements?: boolean
+```
+
+**Default:** `false`
+
+When enabled, the default `measureElement` implementation skips DOM measurement and returns the previously cached size for each item (falling back to `estimateSize` if no cached size exists).
+
+This is useful when the virtualized list is temporarily hidden (e.g. via `display: none` on a parent element). Without this option, the ResizeObserver fires with size `0` for all items when hidden, resetting all measurements. When the list becomes visible again, items may need to be re-measured, which can cause layout shifts.
+
+**Usage:** Toggle this option to `true` before hiding the list and back to `false` when showing it. The ResizeObserver remains attached, so real measurements resume automatically when the flag is turned off and elements become visible again.
+
+> ⚠️ This option only affects the default `measureElement`. If you provide a custom `measureElement`, you are responsible for handling this case yourself.
 
 ## Virtualizer Instance
 
@@ -326,12 +482,13 @@ scrollToOffset: (
   toOffset: number,
   options?: {
     align?: 'start' | 'center' | 'end' | 'auto',
-    behavior?: 'auto' | 'smooth'
+    behavior?: 'auto' | 'smooth',
+    onSettled?: (reached: boolean) => void
   }
 ) => void
 ```
 
-Scrolls the virtualizer to the pixel offset provided. You can optionally pass an alignment mode to anchor the scroll to a specific part of the scrollElement.
+Scrolls the virtualizer to the pixel offset provided. You can optionally pass an alignment mode to anchor the scroll to a specific part of the scrollElement. Pass [`onSettled`](#onsettled) to be told when the scroll is over.
 
 ### `scrollToIndex`
 
@@ -340,12 +497,13 @@ scrollToIndex: (
   index: number,
   options?: {
     align?: 'start' | 'center' | 'end' | 'auto',
-    behavior?: 'auto' | 'smooth'
+    behavior?: 'auto' | 'smooth',
+    onSettled?: (reached: boolean) => void
   }
 ) => void
 ```
 
-Scrolls the virtualizer to the items of the index provided. You can optionally pass an alignment mode to anchor the scroll to a specific part of the scrollElement.
+Scrolls the virtualizer to the items of the index provided. You can optionally pass an alignment mode to anchor the scroll to a specific part of the scrollElement. Pass [`onSettled`](#onsettled) to be told when the scroll is over.
 
 > 🧠 During smooth scrolling, the virtualizer only measures items within a buffer range around the scroll target. Items far from the target are skipped to prevent their size changes from shifting the target position and breaking the smooth animation.
 >
@@ -357,12 +515,91 @@ Scrolls the virtualizer to the items of the index provided. You can optionally p
 scrollBy: (
   delta: number,
   options?: {
-    behavior?: 'auto' | 'smooth'
+    behavior?: 'auto' | 'smooth',
+    onSettled?: (reached: boolean) => void
   }
 ) => void
 ```
 
-Scrolls the virtualizer by the specified number of pixels relative to the current scroll position.
+Scrolls the virtualizer by the specified number of pixels relative to the current scroll position. Pass [`onSettled`](#onsettled) to be told when the scroll is over.
+
+### `scrollToEnd`
+
+```tsx
+scrollToEnd: (
+  options?: {
+    behavior?: 'auto' | 'smooth' | 'instant',
+    onSettled?: (reached: boolean) => void
+  }
+) => void
+```
+
+Scrolls the virtualizer to the end of the content. For vertical lists this is the bottom; for horizontal lists this is the right edge.
+
+This is useful for "Jump to latest" controls in chat and log views. Pass [`onSettled`](#onsettled) to be told when the scroll is over.
+
+### `onSettled`
+
+```tsx
+onSettled?: (reached: boolean) => void
+```
+
+An option of `scrollToOffset`, `scrollToIndex`, `scrollBy` and `scrollToEnd`. These do not finish when they return: the virtualizer writes the position, waits for the browser to report it, and keeps correcting toward the target while items are measured. Pass `onSettled` to be told when that is over:
+
+```tsx
+virtualizer.scrollToIndex(index, {
+  align: 'start',
+  onSettled: (reached) => {
+    if (reached) highlightRow(index)
+  },
+})
+```
+
+`onSettled` is called once for the command it was passed to:
+
+- `reached` is `true` when the virtualizer arrived at the target. At that moment `scrollOffset` is within a pixel of it, and `getVirtualItems()` returns the items for it.
+- `reached` is `false` when the command ended any other way: the user scrolled, another scroll command replaced it, `cancelScroll()` was called, the scroll element went away, or the virtualizer gave up on a target it could not reach.
+
+It runs in a microtask, so never inside the call that started the command, and it is safe to start another scroll command from it. `reached` describes how the command ended, not where the list is when `onSettled` runs: a command started in the same task as the one that ended, for example from `onChange`, can have moved it again by then. A command is finished on an animation frame, so in a tab the browser is not painting `onSettled` waits until it does.
+
+A few cases to know about:
+
+- The scroll element going away includes the component unmounting, so `onSettled(false)` can run after it has. Guard anything that must not run then.
+- A command made before the virtualizer has its scroll element, or with `enabled: false`, reports `false`: nothing is scrolled.
+- A target is clamped to what the list can scroll to, so a `scrollToOffset` past the end reports `true` at the end.
+- The scroll that [`followOnAppend`](#followonappend) makes for appended items replaces a command in flight. A `scrollToEnd` carries on as that scroll and reports when it lands; any other command reports `false`. While items keep being appended before each of these scrolls has landed, the `scrollToEnd` does not report: it reports once they stop.
+- On an empty list `scrollToIndex` reports `false`, as there is no item to go to, and `scrollToEnd` reports `true`. If items arrive before that `scrollToEnd` is over, it goes to their end and reports from there.
+- A user scroll ends an instant `scrollToIndex` or `scrollToEnd` straight away. It does not end a `scrollToOffset`, a `scrollBy`, or a smooth scroll that is still travelling: `onSettled` then reports `false` only when the virtualizer gives up on the target, about five seconds later, or `true` if the position is back at the target before that.
+
+### `cancelScroll`
+
+```tsx
+cancelScroll: () => void
+```
+
+Cancels an in-flight `scrollToIndex`, `scrollToOffset`, `scrollBy` or `scrollToEnd`. After those calls, the virtualizer keeps correcting toward the target for a short time while items are measured. Call `cancelScroll` when the user starts their own scroll (for example from `wheel`, `touchstart` or `keydown` handlers) so the viewport stays where the user takes it.
+
+The current scroll position is not changed. It does nothing when no scroll is in flight.
+
+### `getDistanceFromEnd`
+
+```tsx
+getDistanceFromEnd: () => number
+```
+
+Returns the current pixel distance from the end of the virtualized content.
+
+For a vertical list, this is the distance from the bottom.
+
+### `isAtEnd`
+
+```tsx
+isAtEnd: (threshold?: number) => boolean
+```
+
+Returns whether the viewport is within `threshold` pixels of the end. If no threshold is provided, `scrollEndThreshold` is used.
+
+Use this to decide whether to show "Jump to latest" UI or whether incoming output should be treated as pinned.
 
 ### `getTotalSize`
 
@@ -380,6 +617,38 @@ measure: () => void
 
 Resets any prev item measurements.
 
+### `takeSnapshot`
+
+```tsx
+takeSnapshot: () => Array<VirtualItem>
+```
+
+Returns a snapshot of currently-measured items as plain `VirtualItem`
+objects, suitable for round-tripping through state storage and feeding
+back as `initialMeasurementsCache` on remount. Pair with the current
+`scrollOffset` to restore exact scroll position after navigation.
+
+Only items the consumer has actually rendered (and thus measured) appear
+in the snapshot; unmeasured items will fall back to `estimateSize` on
+restore. Returns an empty array if no items have been measured.
+
+```tsx
+// Capture state on unmount
+const snapshot = virtualizer.takeSnapshot()
+const offset = virtualizer.scrollOffset
+sessionStorage.setItem('myList', JSON.stringify({ snapshot, offset }))
+
+// Restore on remount
+const saved = JSON.parse(sessionStorage.getItem('myList') ?? 'null')
+useVirtualizer({
+  count: items.length,
+  estimateSize: () => 50,
+  getScrollElement: () => parentRef.current,
+  initialMeasurementsCache: saved?.snapshot,
+  initialOffset: saved?.offset,
+})
+```
+
 ### `measureElement`
 
 ```tsx
@@ -387,6 +656,8 @@ measureElement: (el: TItemElement | null) => void
 ```
 
 Measures the element using your configured `measureElement` virtualizer option. You are responsible for calling this in your virtualizer markup when the component is rendered (eg. using something like React's ref callback prop) also adding `data-index`
+
+Call it each time an item's element mounts, not later. The first ResizeObserver report of an element registered for an item that left the range and came back counts as a first measurement, since its cached size may be out of date. An element registered later (for example only when the user first interacts with it) would apply that rule to an unrelated size change.
 
 ```tsx
  <div
@@ -399,13 +670,15 @@ Measures the element using your configured `measureElement` virtualizer option. 
 
 By default the `measureElement` virtualizer option is configured to measure elements with `getBoundingClientRect()`.
 
+> ⚠️ Give columns that size to their content a fixed width, or a minimum width that fits every row. This applies to a table with `table-layout: auto` and to grid columns sized `auto`, `min-content` or `max-content`. Only the rendered rows decide how wide such a column is, so scrolling changes the column width, which changes how rows wrap and how tall they are, which changes the rendered range again. That layout can't settle, and the list can jump back and forth near the same offset. `table-layout: fixed` or fixed `grid-template-columns` widths break the loop.
+
 ### `resizeItem`
 
 ```tsx
 resizeItem: (index: number, size: number) => void
 ```
 
-Change the virtualized item's size manually. Use this function to manually set the size calculated for this index. Useful in occations when using some custom morphing transition and you know the morphed item's size beforehand.
+Change the virtualized item's size manually. Use this function to manually set the size calculated for this index. Useful in occasions when using some custom morphing transition and you know the morphed item's size beforehand.
 
 You can also use this method with a throttled ResizeObserver instead of `Virtualizer.measureElement` to reduce re-rendering.
 
@@ -425,7 +698,25 @@ Current `Rect` of the scroll element.
 shouldAdjustScrollPositionOnItemSizeChange: undefined | ((item: VirtualItem, delta: number, instance: Virtualizer<TScrollElement, TItemElement>) => boolean)
 ```
 
-The shouldAdjustScrollPositionOnItemSizeChange method enables fine-grained control over the adjustment of scroll position when the size of dynamically rendered items differs from the estimated size. When jumping in the middle of the list and scrolling backward new elements may have a different size than the initially estimated size. This discrepancy can cause subsequent items to shift, potentially disrupting the user's scrolling experience, particularly when navigating backward through the list. 
+Provides fine-grained control over the scroll-position adjustment that fires when an above-viewport item's measured size differs from its estimated size. By default the virtualizer applies this correction only when the user is **not** scrolling backward, which avoids the well-known "items jump while scrolling up" jank. A first measurement is the exception: an item measured for the first time, or the first report of an item rendered again after it left the range, is corrected in both directions, since its previous size may be only an estimate or out of date. Supply this callback only if you want to override that default — for example, to apply corrections during backward scroll, or to skip them in additional scenarios.
+
+This is a virtualizer instance property, not a `VirtualizerOptions` option. Assign it directly on the virtualizer instance after creating the virtualizer:
+
+```tsx
+virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
+  item,
+  delta,
+  instance,
+) => {
+  return item.start < (instance.scrollOffset ?? 0)
+}
+```
+
+The callback receives the resized `item`, the size `delta`, and the `instance`; return `true` to apply the scroll adjustment, `false` to skip it.
+
+On iOS WebKit, scroll-position writes are deferred regardless of this callback while a finger is on screen, during momentum-scroll, and during elastic-overscroll bounce. The cumulative delta is flushed in a single write once the scroll settles, preserving iOS's native momentum physics.
+
+On iOS 27 and later a write no longer stops a fling but is overridden by it within a frame, so a `scrollToIndex`, `scrollToOffset` or `scrollToEnd` issued during a fling is written once the fling ends (about 150ms after its last frame) rather than being lost; a drag before then cancels it, a tap does not.
 
 ### `isScrolling`
 
@@ -450,3 +741,7 @@ scrollOffset: number
 ```
 
 This option represents the current scroll position along the scrolling axis. It is measured in pixels from the starting point of the scrollable area.
+
+It is a position in the list's layout, and it stays consistent with `getOffsetForIndex`, the argument to `scrollToOffset`, and `initialOffset`: restoring a saved value returns to the same layout position. That is the same item only while the items and sizes before it are unchanged; to restore across changes, pair it with `takeSnapshot()` and `initialMeasurementsCache` as described above, or scroll to the item with `scrollToIndex`.
+
+While a scroll correction is held, because a write to the element is impossible at that moment (a touch gesture or its momentum on iOS, or the element rubber-banding past an edge), `getVirtualItems()` and `getTotalSize()` describe what is rendered, shifted by the held amount so the rows on screen do not move, while `scrollOffset` keeps the layout position. The hold ends with a single write once the element can take it. Prefer `getVirtualItems()` positions over `item.start - scrollOffset` for where a row sits in the viewport, since that difference is off by the held amount for the length of the gesture or bounce.

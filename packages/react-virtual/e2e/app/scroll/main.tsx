@@ -21,10 +21,14 @@ const randomHeight = (() => {
 
 const App = () => {
   const parentRef = React.useRef<HTMLDivElement>(null)
+  const initialOffset = Number(
+    new URLSearchParams(window.location.search).get('initialOffset') ?? 0,
+  )
   const rowVirtualizer = useVirtualizer({
     count: 1002,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 50,
+    initialOffset,
     debug: true,
   })
 
@@ -44,6 +48,12 @@ const App = () => {
       </button>
       <button id="scroll-to-0" onClick={() => rowVirtualizer.scrollToIndex(0)}>
         Scroll to 0
+      </button>
+      <button
+        id="scroll-to-offset"
+        onClick={() => rowVirtualizer.scrollToOffset(40000)}
+      >
+        Scroll to offset 40000
       </button>
 
       <div

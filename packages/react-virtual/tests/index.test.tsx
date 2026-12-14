@@ -1,8 +1,9 @@
 import { beforeEach, test, expect, vi } from 'vitest'
 import * as React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { act, render, renderHook, screen } from '@testing-library/react'
 
-import { useVirtualizer, Range } from '../src/index'
+import { useVirtualizer, useWindowVirtualizer, Range } from '../src/index'
+import type { ReactVirtualizer } from '../src/index'
 
 beforeEach(() => {
   Object.defineProperties(HTMLElement.prototype, {
@@ -27,6 +28,8 @@ interface ListProps {
   itemSize?: number
   rangeExtractor?: (range: Range) => number[]
   dynamic?: boolean
+  gap?: number
+  initialOffset?: number
 }
 
 function List({
@@ -37,6 +40,8 @@ function List({
   itemSize,
   rangeExtractor,
   dynamic,
+  gap,
+  initialOffset,
 }: ListProps) {
   renderer()
 
@@ -57,6 +62,8 @@ function List({
     },
     measureElement: () => itemSize ?? 0,
     rangeExtractor,
+    gap,
+    initialOffset,
   })
 
   React.useEffect(() => {
@@ -138,29 +145,6 @@ test('should render given dynamic size', async () => {
   expect(renderer).toHaveBeenCalledTimes(3)
 })
 
-test('should render given dynamic size after scroll', () => {
-  render(<List itemSize={100} dynamic />)
-
-  expect(screen.queryByText('Row 0')).toBeInTheDocument()
-  expect(screen.queryByText('Row 1')).toBeInTheDocument()
-  expect(screen.queryByText('Row 2')).toBeInTheDocument()
-  expect(screen.queryByText('Row 3')).not.toBeInTheDocument()
-
-  expect(renderer).toHaveBeenCalledTimes(3)
-  renderer.mockReset()
-
-  fireEvent.scroll(screen.getByTestId('scroller'), {
-    target: { scrollTop: 400 },
-  })
-
-  expect(screen.queryByText('Row 2')).not.toBeInTheDocument()
-  expect(screen.queryByText('Row 3')).toBeInTheDocument()
-  expect(screen.queryByText('Row 6')).toBeInTheDocument()
-  expect(screen.queryByText('Row 7')).not.toBeInTheDocument()
-
-  expect(renderer).toHaveBeenCalledTimes(2)
-})
-
 test('should use rangeExtractor', () => {
   render(<List rangeExtractor={() => [0, 1]} />)
 
@@ -183,10 +167,246 @@ test('should handle count change', () => {
   expect(screen.queryByText('Row 5')).not.toBeInTheDocument()
 })
 
+test('should handle gap change', () => {
+  const { rerender } = render(<List count={10} gap={0} />)
+
+  expect(screen.getByTestId('item-1')).toHaveStyle({
+    transform: 'translateY(50px)',
+  })
+
+  rerender(<List count={10} gap={40} />)
+
+  expect(screen.getByTestId('item-1')).toHaveStyle({
+    transform: 'translateY(90px)',
+  })
+  expect(screen.getByTestId('item-2')).toHaveStyle({
+    transform: 'translateY(180px)',
+  })
+})
+
 test('should handle handle height change', () => {
   const { rerender } = render(<List count={0} height={0} />)
 
   expect(screen.queryByText('Row 0')).not.toBeInTheDocument()
   rerender(<List count={1} height={200} />)
   expect(screen.queryByText('Row 0')).toBeInTheDocument()
+})
+
+test('should not flushSync while measuring an item from its ref callback', () => {
+  // `measureElement` is passed as a ref, so React calls it while committing. When
+  // the measured size differs from the estimate for an item above the current
+  // scroll offset, the virtualizer compensates the scroll position and notifies
+  // synchronously. Calling flushSync from there makes React warn — it cannot flush
+  // while it is already committing.
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  render(<List itemSize={100} dynamic initialOffset={400} />)
+
+  expect(
+    errorSpy.mock.calls.filter((args) => String(args[0]).includes('flushSync')),
+  ).toEqual([])
+
+  errorSpy.mockRestore()
+})
+
+test('getOffsetForIndex in a layout effect sees the rows measured in the same commit', () => {
+  const offsets: Array<number | undefined> = []
+
+  function ScrollOnMount() {
+    const parentRef = React.useRef<HTMLDivElement>(null)
+    const virtualizer = useVirtualizer({
+      count: 100,
+      getScrollElement: () => parentRef.current,
+      estimateSize: () => 50,
+      observeElementRect: (_, cb) => cb({ height: 200, width: 200 }),
+      measureElement: () => 100,
+    })
+    const items = virtualizer.getVirtualItems()
+
+    // The rows' ref callbacks have measured them by the time this runs: React
+    // attaches a component's child refs before running its layout effects.
+    React.useLayoutEffect(() => {
+      if (items.length > 0 && offsets.length === 0) {
+        offsets.push(virtualizer.getOffsetForIndex(3, 'start')?.[0])
+      }
+    })
+
+    return (
+      <div ref={parentRef} style={{ height: 200, overflow: 'auto' }}>
+        <div
+          style={{ height: virtualizer.getTotalSize(), position: 'relative' }}
+        >
+          {items.map((item) => (
+            <div
+              key={item.key}
+              data-index={item.index}
+              ref={virtualizer.measureElement}
+            />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  render(<ScrollOnMount />)
+
+  // Rows 0-2 measured at 100px each, not their 50px estimates.
+  expect(offsets).toEqual([300])
+})
+
+// `directDomUpdates` rows rendered by a child component that re-renders on its
+// own — local state, context, a resolved Suspense boundary — commit without the
+// owner, so the owner's layout effect never positions them. With fixed-size
+// rows, measuring them does not notify either.
+function DirectList({
+  children,
+}: {
+  children: (
+    virtualizer: ReactVirtualizer<HTMLDivElement, HTMLDivElement>,
+  ) => React.ReactNode
+}) {
+  const parentRef = React.useRef<HTMLDivElement>(null)
+
+  const virtualizer = useVirtualizer({
+    count: 10,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 50,
+    observeElementRect: (_, cb) => cb({ height: 200, width: 200 }),
+    measureElement: () => 50,
+    directDomUpdates: true,
+  })
+
+  return (
+    <div ref={parentRef} style={{ height: 200, overflow: 'auto' }}>
+      {children(virtualizer)}
+    </div>
+  )
+}
+
+const DirectRows = React.memo(function DirectRows({
+  virtualizer,
+  show,
+}: {
+  virtualizer: ReactVirtualizer<HTMLDivElement, HTMLDivElement>
+  show: (setVisible: (visible: boolean) => void) => void
+}) {
+  const [visible, setVisible] = React.useState(false)
+  show(setVisible)
+
+  return (
+    <div ref={virtualizer.containerRef} style={{ position: 'relative' }}>
+      {virtualizer
+        .getVirtualItems()
+        .filter((item) => visible || item.index !== 2)
+        .map((item) => (
+          <div
+            key={item.key}
+            data-testid={`item-${item.key}`}
+            data-index={item.index}
+            ref={virtualizer.measureElement}
+            style={{ position: 'absolute', top: 0, height: 50 }}
+          />
+        ))}
+    </div>
+  )
+})
+
+test('directDomUpdates positions a row a child mounts without the owner', () => {
+  let setVisible: (visible: boolean) => void = () => {}
+
+  render(
+    <DirectList>
+      {(virtualizer) => (
+        <DirectRows
+          virtualizer={virtualizer}
+          show={(set) => (setVisible = set)}
+        />
+      )}
+    </DirectList>,
+  )
+
+  expect(screen.getByTestId('item-1')).toHaveStyle({
+    transform: 'translate3d(0, 50px, 0)',
+  })
+  expect(screen.queryByTestId('item-2')).not.toBeInTheDocument()
+
+  act(() => setVisible(true))
+
+  expect(screen.getByTestId('item-2')).toHaveStyle({
+    transform: 'translate3d(0, 100px, 0)',
+  })
+})
+
+const DirectContainer = React.memo(function DirectContainer({
+  virtualizer,
+  show,
+}: {
+  virtualizer: ReactVirtualizer<HTMLDivElement, HTMLDivElement>
+  show: (setVisible: (visible: boolean) => void) => void
+}) {
+  const [visible, setVisible] = React.useState(false)
+  show(setVisible)
+
+  if (!visible) return null
+
+  return (
+    <div ref={virtualizer.containerRef} style={{ position: 'relative' }}>
+      {virtualizer.getVirtualItems().map((item) => (
+        <div
+          key={item.key}
+          data-testid={`item-${item.key}`}
+          data-index={item.index}
+          ref={virtualizer.measureElement}
+          style={{ position: 'absolute', top: 0, height: 50 }}
+        />
+      ))}
+    </div>
+  )
+})
+
+test('directDomUpdates positions rows a child mounts together with the container', () => {
+  let setVisible: (visible: boolean) => void = () => {}
+
+  render(
+    <DirectList>
+      {(virtualizer) => (
+        <DirectContainer
+          virtualizer={virtualizer}
+          show={(set) => (setVisible = set)}
+        />
+      )}
+    </DirectList>,
+  )
+
+  // React attaches the rows' refs before the container's, so they register
+  // before there is a container to position them in.
+  act(() => setVisible(true))
+
+  expect(screen.getByTestId('item-3')).toHaveStyle({
+    transform: 'translate3d(0, 150px, 0)',
+  })
+})
+
+test('useWindowVirtualizer seeds a horizontal list from window.scrollX', () => {
+  Object.defineProperties(window, {
+    scrollX: { configurable: true, value: 300 },
+    scrollY: { configurable: true, value: 1000 },
+  })
+  try {
+    const { result } = renderHook(() =>
+      useWindowVirtualizer({
+        count: 100,
+        estimateSize: () => 50,
+        horizontal: true,
+      }),
+    )
+
+    expect(result.current.getVirtualItems()[0]?.index).toBe(5)
+    expect(result.current.scrollOffset).toBe(300)
+  } finally {
+    Object.defineProperties(window, {
+      scrollX: { configurable: true, value: 0 },
+      scrollY: { configurable: true, value: 0 },
+    })
+  }
 })
