@@ -102,7 +102,8 @@ function useVirtualizerBase<
     // node — e.g. when `enabled` is toggled off then on) is treated as fresh
     // and gets its style written.
     lastPositions: new WeakMap<HTMLElement, number>(),
-    prevRange: null as {
+    // The range and `isScrolling` of the last render.
+    renderedRange: null as {
       startIndex: number
       endIndex: number
       isScrolling: boolean
@@ -187,21 +188,12 @@ function useVirtualizerBase<
 
         // Only re-render on range / isScrolling changes
         const range = instance.range
-        const prev = state.prevRange
+        const rendered = state.renderedRange
         shouldRerender =
-          !prev ||
-          prev.isScrolling !== instance.isScrolling ||
-          prev.startIndex !== range?.startIndex ||
-          prev.endIndex !== range?.endIndex
-        if (shouldRerender) {
-          state.prevRange = range
-            ? {
-                startIndex: range.startIndex,
-                endIndex: range.endIndex,
-                isScrolling: instance.isScrolling,
-              }
-            : null
-        }
+          !rendered ||
+          rendered.isScrolling !== instance.isScrolling ||
+          rendered.startIndex !== range?.startIndex ||
+          rendered.endIndex !== range?.endIndex
       }
 
       if (shouldRerender) {
@@ -261,6 +253,17 @@ function useVirtualizerBase<
   })
 
   instance.setOptions(resolvedOptions)
+
+  // Recorded here rather than in `onChange`: new options (`enabled`, `count`)
+  // can change the range this render shows without a notify.
+  if (directDomUpdates) {
+    const range = instance.calculateRange()
+    directRef.current.renderedRange = range && {
+      startIndex: range.startIndex,
+      endIndex: range.endIndex,
+      isScrolling: instance.isScrolling,
+    }
+  }
 
   useIsomorphicLayoutEffect(() => {
     return instance._didMount()
