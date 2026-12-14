@@ -1757,6 +1757,17 @@ export class Virtualizer<
     const el = this.scrollElement
     if (!el) return
 
+    // An empty list still has an end, but no row to reach. The last
+    // target offset may now be unreachable or match 0 by coincidence.
+    if (
+      this.options.count === 0 &&
+      this.scrollState.index != null &&
+      !this.scrollState.toEnd
+    ) {
+      this.scrollState = null
+      return
+    }
+
     // Safety valve: bail out if reconciliation has been running too long
     const MAX_RECONCILE_MS = 5000
     if (this.now() - this.scrollState.startedAt > MAX_RECONCILE_MS) {

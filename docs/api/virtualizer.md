@@ -581,7 +581,7 @@ A few cases to know about:
 - A command made before the virtualizer has its scroll element, or with `enabled: false`, reports `false`: nothing is scrolled.
 - A target is clamped to what the list can scroll to, so a `scrollToOffset` past the end reports `true` at the end.
 - The scroll that [`followOnAppend`](#followonappend) makes for appended items replaces a command in flight. A `scrollToEnd` carries on as that scroll and reports when it lands; any other command reports `false`. While items keep being appended before each of these scrolls has landed, the `scrollToEnd` does not report: it reports once they stop.
-- On an empty list `scrollToIndex` reports `false`, as there is no item to go to, and `scrollToEnd` reports `true`. If items arrive before that `scrollToEnd` is over, it goes to their end and reports from there.
+- On an empty list `scrollToIndex` reports `false`, as there is no item to go to. It also reports `false` if the list is empty on a frame before the command settles. `scrollToEnd` reports `true` on an empty list. If items arrive before that `scrollToEnd` is over, it goes to their end and reports from there.
 - A user scroll ends an instant `scrollToIndex` or `scrollToEnd` straight away. It does not end a `scrollToOffset`, a `scrollBy`, or a smooth scroll that is still travelling: `onSettled` then reports `false` only when the virtualizer gives up on the target, about five seconds later, or `true` if the position is back at the target before that.
 
 ### `cancelScroll`
