@@ -126,6 +126,30 @@ test('multi-lane range stops at the viewport when a lane has no more items', () 
   expect(virtualizer.getTotalSize()).toBe(1_000_000)
 })
 
+test('multi-lane covering item is kept when its lane only has the last item in the block', () => {
+  // Item 0 fills lane 0 to 5000 and items 1..100 fill lane 1 to 5000, so
+  // item 101 is lane 0's only other item. It ends the range, and no walk
+  // reads it, but item 0 still covers the viewport at 4000.
+  const virtualizer = new Virtualizer({
+    count: 102,
+    lanes: 2,
+    overscan: 0,
+    estimateSize: (index) => (index === 0 ? 5_000 : 50),
+    initialRect: { width: 400, height: 600 },
+    initialOffset: 4_000,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  const indexes = virtualizer.getVirtualIndexes()
+  expect(virtualizer.getMeasurements()[101]!.lane).toBe(0)
+  expect(virtualizer.range!.endIndex).toBe(101)
+  expect(virtualizer.range!.covering).toEqual([0])
+  expect(indexes[0]).toBe(0)
+})
+
 test('multi-lane covering items are added to a custom rangeExtractor', () => {
   const rangeExtractor = vi.fn(defaultRangeExtractor)
   const virtualizer = new Virtualizer({

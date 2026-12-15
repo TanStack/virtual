@@ -3498,6 +3498,16 @@ function calculateRangeImpl(
       if (firstSeen[item.lane] === -1) firstSeen[item.lane] = endIndex
       endIndex++
     }
+    // The block also takes endIndex and the rest of its row, which the walk
+    // above does not read. Its lanes count as seen too.
+    const blockEnd = Math.min(
+      lastIndex,
+      endIndex + (lanes - 1 - (endIndex % lanes)),
+    )
+    for (let index = endIndex; index <= blockEnd; index++) {
+      const lane = measurements[index]!.lane
+      if (firstSeen[lane] === -1) firstSeen[lane] = index
+    }
 
     // Expand backward until we include all lanes' visible items closer to
     // the top, but no more than 16 rows past the visible block. A lane still
@@ -3545,7 +3555,7 @@ function calculateRangeImpl(
       covering = covering.filter((index) => index < blockStart)
     }
     // Align endIndex to the end of its lane
-    endIndex = Math.min(lastIndex, endIndex + (lanes - 1 - (endIndex % lanes)))
+    endIndex = blockEnd
   }
 
   return { startIndex, endIndex, covering }
