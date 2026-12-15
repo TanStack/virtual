@@ -12,14 +12,15 @@ Both composables accept options as a plain object or a Vue ref (`MaybeRef<T> = T
 function useVirtualizer<
   TScrollElement extends Element,
   TItemElement extends Element,
+  TKey extends Key = Key,
 >(
   options: MaybeRef<
     PartialKeys<
-      VirtualizerOptions<TScrollElement, TItemElement>,
+      VirtualizerOptions<TScrollElement, TItemElement, TKey>,
       'observeElementRect' | 'observeElementOffset' | 'scrollToFn'
     >
   >,
-): Ref<Virtualizer<TScrollElement, TItemElement>>
+): Ref<Virtualizer<TScrollElement, TItemElement, TKey>>
 ```
 
 The virtualizer uses an HTML element as its scroll element.
@@ -27,17 +28,20 @@ The virtualizer uses an HTML element as its scroll element.
 ## `useWindowVirtualizer`
 
 ```tsx
-function useWindowVirtualizer<TItemElement extends Element>(
+function useWindowVirtualizer<
+  TItemElement extends Element,
+  TKey extends Key = Key,
+>(
   options: MaybeRef<
     PartialKeys<
-      VirtualizerOptions<Window, TItemElement>,
+      VirtualizerOptions<Window, TItemElement, TKey>,
       | 'observeElementRect'
       | 'observeElementOffset'
       | 'scrollToFn'
       | 'getScrollElement'
     >
   >,
-): Ref<Virtualizer<Window, TItemElement>>
+): Ref<Virtualizer<Window, TItemElement, TKey>>
 ```
 
 The virtualizer uses the window as its scroll element.
