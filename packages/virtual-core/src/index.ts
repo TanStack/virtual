@@ -790,19 +790,19 @@ export class Virtualizer<
 
       if (!node.isConnected) {
         this.observer.unobserve(node)
-        // Find the cache entry pointing to this exact node and remove
-        // it. We can't call getItemKey(index) here because items may
-        // have been removed since this node was rendered — the index
-        // could be stale and out-of-bounds in the user's data array
-        // (regression test in e2e/.../stale-index.spec.ts, fix #1148).
-        // The === comparison naturally handles the React-replaced-
-        // a-node-for-the-same-key case: that entry now points to a
-        // different node, so this loop won't match.
-        for (const [cacheKey, cachedNode] of this.elementsCache) {
-          if (cachedNode === node) {
-            this.elementsCache.delete(cacheKey)
-            break
-          }
+        // Remove the cache entry pointing to this exact node, found by the
+        // key it was cached under. We can't call getItemKey(index) here
+        // because items may have been removed since this node was rendered
+        // — the index could be stale and out-of-bounds in the user's data
+        // array (regression test in e2e/.../stale-index.spec.ts, fix #1148).
+        // The === comparison handles the React-replaced-a-node-for-the-
+        // same-key case: that entry now points to a different node.
+        const cacheKey = this.elementKeys.get(node)
+        if (
+          cacheKey !== undefined &&
+          this.elementsCache.get(cacheKey) === node
+        ) {
+          this.elementsCache.delete(cacheKey)
         }
         return
       }
