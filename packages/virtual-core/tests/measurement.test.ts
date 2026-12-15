@@ -455,6 +455,78 @@ test('RO callback should remove disconnected node from elementsCache', () => {
   expect(virtualizer.elementsCache.has(3)).toBe(false)
 })
 
+test('RO callback finds a disconnected node without scanning elementsCache', () => {
+  let roCallback: ResizeObserverCallback | null = null
+  const MockResizeObserver = vi.fn(function (cb: ResizeObserverCallback) {
+    roCallback = cb
+    return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() }
+  })
+  const mockScrollElement = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollWidth: 1000,
+    scrollHeight: 5000,
+    offsetWidth: 400,
+    offsetHeight: 600,
+    ownerDocument: {
+      defaultView: {
+        requestAnimationFrame: vi.fn(),
+        cancelAnimationFrame: vi.fn(),
+        performance: { now: () => Date.now() },
+        ResizeObserver: MockResizeObserver,
+      },
+    },
+  } as unknown as HTMLDivElement
+
+  const virtualizer = new Virtualizer({
+    count: 10,
+    estimateSize: () => 50,
+    getScrollElement: () => mockScrollElement,
+    scrollToFn: vi.fn(),
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 600 })
+      return () => {}
+    },
+    observeElementOffset: (_inst, cb) => {
+      cb(0, false)
+      return () => {}
+    },
+  })
+  virtualizer._willUpdate()
+
+  const nodes = [0, 1, 2].map(
+    (index) =>
+      ({
+        getAttribute: (name: string) =>
+          name === 'data-index' ? String(index) : null,
+        getBoundingClientRect: () => ({ height: 50, width: 400 }),
+        isConnected: true,
+        setAttribute: vi.fn(),
+      }) as unknown as HTMLElement,
+  )
+  nodes.forEach((node) => virtualizer.measureElement(node))
+  ;(nodes[1] as any).isConnected = false
+
+  // With hundreds of rows detaching in one delivery, a scan per row adds
+  // up to rows². The node's own key is enough to find its entry.
+  const scan = vi.spyOn(virtualizer.elementsCache, Symbol.iterator)
+  roCallback!(
+    [
+      {
+        target: nodes[1]!,
+        contentRect: { height: 50, width: 400 } as DOMRectReadOnly,
+        borderBoxSize: [{ blockSize: 50, inlineSize: 400 }],
+        contentBoxSize: [{ blockSize: 50, inlineSize: 400 }],
+        devicePixelContentBoxSize: [{ blockSize: 50, inlineSize: 400 }],
+      } as ResizeObserverEntry,
+    ],
+    {} as ResizeObserver,
+  )
+
+  expect(scan).not.toHaveBeenCalled()
+  expect([...virtualizer.elementsCache.keys()]).toEqual([0, 2])
+})
+
 test('measureElement should not cache a 0 size for a node that is not connected yet', () => {
   // Vue calls function refs during patch, before the parent is inserted,
   // so measureElement can receive a node whose offsetHeight is still 0.
