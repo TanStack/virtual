@@ -115,6 +115,7 @@ test('multi-lane range stops at the viewport when a lane has no more items', () 
   const indexes = virtualizer.getVirtualIndexes()
   // Item 0 is still on screen, and the range is contiguous, so it starts at 0.
   expect(indexes[0]).toBe(0)
+  expect(indexes[indexes.length - 1]).toBeGreaterThanOrEqual(5012)
   expect(indexes[indexes.length - 1]).toBeLessThan(5020)
   expect(virtualizer.getTotalSize()).toBe(1_000_000)
 })
