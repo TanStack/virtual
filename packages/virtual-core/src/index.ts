@@ -2426,7 +2426,6 @@ export class Virtualizer<
   private canShiftFromPendingResizes = (): boolean =>
     this.options.lanes === 1 &&
     this._singleLaneMeasurements !== null &&
-    this.shouldAdjustScrollPositionOnItemSizeChange === undefined &&
     !this.lanesChangedFlag &&
     !this.lanesSettling &&
     this.getMeasurementOptions() === this.builtMeasurementOptions &&
@@ -2517,8 +2516,10 @@ export class Virtualizer<
         (this.shouldAdjustScrollPositionOnItemSizeChange !== undefined
           ? this.shouldAdjustScrollPositionOnItemSizeChange(
               // The callback expects a VirtualItem; build one lazily only
-              // when the consumer actually supplied a custom predicate.
-              this.measurementsCache[index] ?? {
+              // when the consumer actually supplied a custom predicate. The
+              // cached one has a stale start once an earlier entry of this
+              // batch shifted it.
+              (startShift === 0 && this.measurementsCache[index]) || {
                 index,
                 key,
                 start: itemStart,
