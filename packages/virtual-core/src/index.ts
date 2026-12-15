@@ -542,7 +542,11 @@ export class Virtualizer<
   private itemSizeCacheVersion = 0
   private builtMeasurementOptions: object | null = null
   private builtItemSizeCacheVersion = -1
-  private pendingResizes: Array<{ index: number; delta: number }> = []
+  private pendingResizes: Array<{
+    index: number
+    delta: number
+    lane: number
+  }> = []
   private laneAssignments = new Map<number, number>() // index → lane cache
   // Index of each lane's last item in the lanes > 1 build, so a lane with no
   // more items doesn't send the range or total size through the whole list.
@@ -2428,9 +2432,12 @@ export class Virtualizer<
     this.itemSizeCacheVersion ===
     this.builtItemSizeCacheVersion + this.pendingResizes.length
 
+  // 'estimate' mode caches every item's lane, so a resize moves only the
+  // later items of its own lane, and a rebuild keeps every lane as it is.
   private canShiftFromPendingResizes = (): boolean =>
-    this.options.lanes === 1 &&
-    this._singleLaneMeasurements !== null &&
+    (this.options.lanes === 1
+      ? this._singleLaneMeasurements !== null
+      : this.options.laneAssignmentMode === 'estimate') &&
     !this.lanesChangedFlag &&
     !this.lanesSettling &&
     this.getMeasurementOptions() === this.builtMeasurementOptions &&
@@ -2475,10 +2482,14 @@ export class Virtualizer<
     // offset (#1218). Without a scroll move, the caches are exactly as stale
     // as they were before batching, so skip the rebuild.
     let startShift = 0
+    const lane =
+      this.options.lanes === 1 ? 0 : (this.measurementsCache[index]?.lane ?? 0)
     if (this._resizeBatch?.sync) {
       if (this.canShiftFromPendingResizes()) {
         for (const resize of this.pendingResizes) {
-          if (resize.index < index) startShift += resize.delta
+          if (resize.index < index && resize.lane === lane) {
+            startShift += resize.delta
+          }
         }
       } else {
         this.getMeasurements()
@@ -2500,7 +2511,7 @@ export class Virtualizer<
       const item = this.measurementsCache[index]
       if (!item) return
       key = item.key
-      itemStart = item.start
+      itemStart = item.start + startShift
       cachedSize = item.size
     }
 
@@ -2553,7 +2564,7 @@ export class Virtualizer<
       }
       this.itemSizeCache.set(key, size)
       this.itemSizeCacheVersion++
-      this.pendingResizes.push({ index, delta })
+      this.pendingResizes.push({ index, delta, lane })
 
       // Before a command's read-back, an index or end target is retargeted
       // from fresh measurements by reconcileScroll next frame; an offset
