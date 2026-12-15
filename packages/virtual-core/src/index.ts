@@ -544,6 +544,9 @@ export class Virtualizer<
   private builtItemSizeCacheVersion = -1
   private pendingResizes: Array<{ index: number; delta: number }> = []
   private laneAssignments = new Map<number, number>() // index → lane cache
+  // Index of each lane's last item in the lanes > 1 build, so a lane with no
+  // more items doesn't send the range or total size through the whole list.
+  private laneLastIndex: Array<number | undefined> = []
   // Earliest index dirtied since last getMeasurements() rebuild, or null.
   private pendingMin: number | null = null
   private prevLanes: number | undefined = undefined
@@ -2192,6 +2195,7 @@ export class Virtualizer<
       }
 
       this.measurementsCache = measurements
+      this.laneLastIndex = laneLastIndex
 
       return measurements
     },
@@ -2233,6 +2237,7 @@ export class Virtualizer<
         lanes === 1 && this._singleLaneMeasurements !== null
           ? this._singleLaneMeasurements.flat
           : null,
+        this.laneLastIndex,
       )
       return this.range
     },
@@ -3174,18 +3179,11 @@ export class Virtualizer<
         end = measurements[lastIdx]?.end ?? 0
       }
     } else {
-      const endByLane = Array<number | null>(this.options.lanes).fill(null)
-      let endIndex = measurements.length - 1
-      while (endIndex >= 0 && endByLane.some((val) => val === null)) {
-        const item = measurements[endIndex]!
-        if (endByLane[item.lane] === null) {
-          endByLane[item.lane] = item.end
-        }
-
-        endIndex--
+      // Each lane's last item ends lowest in that lane.
+      end = -Infinity
+      for (const index of this.laneLastIndex) {
+        if (index !== undefined) end = Math.max(end, measurements[index]!.end)
       }
-
-      end = Math.max(...endByLane.filter((val): val is number => val !== null))
     }
 
     return Math.max(
@@ -3385,6 +3383,7 @@ function calculateRangeImpl(
   scrollOffset: number,
   lanes: number,
   flat: Float64Array | null,
+  laneLastIndex: Array<number | undefined>,
 ) {
   const lastIndex = measurements.length - 1
 
@@ -3425,11 +3424,16 @@ function calculateRangeImpl(
     }
   } else if (lanes > 1) {
     // Expand forward until we include the visible items from all lanes
-    // which are closer to the end of the virtualizer window
+    // which are closer to the end of the virtualizer window. A lane whose
+    // last item is behind endIndex has nothing more to add.
     const endPerLane = Array(lanes).fill(0)
     while (
       endIndex < lastIndex &&
-      endPerLane.some((pos) => pos < scrollOffset + outerSize)
+      endPerLane.some(
+        (pos, lane) =>
+          pos < scrollOffset + outerSize &&
+          (laneLastIndex[lane] ?? -1) >= endIndex,
+      )
     ) {
       const item = measurements[endIndex]!
       endPerLane[item.lane] = item.end
