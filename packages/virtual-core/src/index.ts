@@ -426,7 +426,8 @@ export interface VirtualizerOptions<
 type ScrollState = {
   // what we want
   index: number | null
-  align: ScrollAlignment
+  // An automatic end alignment applies only while the item fits.
+  align: ScrollAlignment | 'autoEnd'
   // scrollToEnd. With a last item (`index`), track the DOM max scroll offset
   // instead of the item's offset.
   toEnd?: boolean
@@ -1594,7 +1595,9 @@ export class Virtualizer<
     // through the row does not stop there.
     if (state.index != null && state.align === 'auto') {
       const offsetInfo = this.getOffsetForIndex(state.index, 'auto')
-      if (offsetInfo) state.align = offsetInfo[1]
+      if (offsetInfo) {
+        state.align = offsetInfo[1] === 'end' ? 'autoEnd' : offsetInfo[1]
+      }
     }
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
@@ -1751,7 +1754,7 @@ export class Virtualizer<
         ? undefined
         : state.toEnd
           ? ([Math.max(this.getMaxScrollOffset(), 0)] as const)
-          : this.getOffsetForIndex(state.index, state.align)
+          : this._getOffsetForIndex(state.index, state.align)
     return offsetInfo ? offsetInfo[0] : state.lastTargetOffset
   }
   private reconcileScroll() {
@@ -2868,7 +2871,10 @@ export class Virtualizer<
     return Math.max(Math.min(maxOffset, toOffset), 0)
   }
 
-  getOffsetForIndex = (index: number, align: ScrollAlignment = 'auto') => {
+  getOffsetForIndex = (index: number, align: ScrollAlignment = 'auto') =>
+    this._getOffsetForIndex(index, align)
+
+  private _getOffsetForIndex(index: number, align: ScrollState['align']) {
     index = Math.max(0, Math.min(index, this.options.count - 1))
 
     const size = this.getSize()
@@ -2879,13 +2885,17 @@ export class Virtualizer<
     const item = this.getMeasurements()[index]
     if (!item) return
 
-    if (align === 'auto') {
+    if (align === 'auto' || align === 'autoEnd') {
       const viewStart = scrollOffset + this.options.scrollPaddingStart
       const viewEnd = scrollOffset + size - this.options.scrollPaddingEnd
       // Like `scrollIntoView({ block: 'nearest' })`, an item larger than the
       // viewport shows its start, and stays where it is when it fills it.
       const isLarger = size > 0 && item.size > viewEnd - viewStart
-      if (isLarger && item.start <= viewStart && item.end >= viewEnd) {
+      // Recheck only the size. A smooth scroll can pass through the item
+      // before reaching the chosen edge.
+      if (align === 'autoEnd') {
+        align = isLarger ? 'start' : 'end'
+      } else if (isLarger && item.start <= viewStart && item.end >= viewEnd) {
         return [scrollOffset, align] as const
       } else if (item.end >= viewEnd) {
         align = isLarger ? 'start' : 'end'
@@ -2972,7 +2982,9 @@ export class Virtualizer<
       if (onSettled) queueMicrotask(() => onSettled(false))
       return
     }
-    const [offset, align] = offsetInfo
+    const [offset, resolved] = offsetInfo
+    const align =
+      initialAlign === 'auto' && resolved === 'end' ? 'autoEnd' : resolved
 
     this._startScroll({ index, align }, offset, behavior, 'absolute', onSettled)
   }

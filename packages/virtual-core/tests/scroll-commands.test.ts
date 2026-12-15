@@ -2520,6 +2520,45 @@ test("scrollToIndex align 'auto' shows the top of an item taller than the viewpo
   expect(offsetFor(0, 5)).toEqual([800, 'end'])
 })
 
+test.each([
+  { align: 'auto', size: 500, expected: 1000 },
+  { align: 'end', size: 500, expected: 1300 },
+  { align: 'auto', size: 150, expected: 950 },
+] as const)(
+  'scrollToIndex with $align when the target measures $size after the first frame',
+  ({ align, size, expected }) => {
+    const { v, el, scroll, frame, settle } = setupHandDrivenScroll()
+    v.scrollToIndex(20, { align })
+    // The 50px estimate fits the 200px viewport, so both aim at its end.
+    expect(el.scrollTop).toBe(850)
+    scroll(850, true)
+    frame()
+
+    v.resizeItem(20, size)
+    el.scrollHeight = v.getTotalSize()
+    settle()
+
+    expect(el.scrollTop).toBe(expected)
+    expect(v['scrollState']).toBeNull()
+  },
+)
+
+test('a smooth auto scroll keeps aiming at the end of an item that fits', () => {
+  const { v, el, scroll, frame } = setupHandDrivenScroll()
+  v.scrollToIndex(20, { behavior: 'smooth' })
+  expect(el.scrollTop).toBe(850)
+
+  // Row 20 moves to 960..1010. It is visible at the animation's next
+  // report, but that report is not where the command was aiming.
+  v.resizeItem(19, 10)
+  el.scrollHeight = v.getTotalSize()
+  el.scrollTop = 830
+  scroll(830, true)
+  frame()
+
+  expect(el.scrollTop).toBe(810)
+})
+
 // ─── `onSettled`: a scroll command reports when it is over
 
 // `onSettled` runs in a microtask.
