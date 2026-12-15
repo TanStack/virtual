@@ -1356,6 +1356,53 @@ test('scrollToIndex preserves DOM padding when the last item ends the tallest la
   expect(el.scrollTop).toBe(120)
 })
 
+// ─── #1459: content after the list is not part of the list end ─────────────
+// The DOM max also counts whatever follows the list in the scroll element.
+// A footer as tall as the viewport would put the last row above it.
+test.each(['end', 'auto'] as const)(
+  '#1459: scrollToIndex(last, %s) keeps the last row in view when a footer follows the list',
+  async (align) => {
+    const onSettled = vi.fn()
+    const { v, el, settle } = setupHandDrivenScroll({ count: 21 })
+    el.scrollHeight = v.getTotalSize() + 500
+
+    v.scrollToIndex(20, { align, onSettled })
+    settle()
+    await microtasks()
+
+    // The row spans 1000..1050 and ends at the viewport end; the DOM max
+    // is 1350.
+    expect(el.scrollTop).toBe(850)
+    expect(v.getVirtualItems().map((item) => item.index)).toContain(20)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+  },
+)
+
+test('#1459: scrollToIndex(last) still reaches the DOM max past content shorter than the viewport', () => {
+  const { v, el, settle } = setupHandDrivenScroll({ count: 21 })
+  // Could as well be padding or a header before the list (#1001).
+  el.scrollHeight = v.getTotalSize() + 100
+
+  v.scrollToIndex(20, { align: 'end' })
+  settle()
+  expect(el.scrollTop).toBe(950)
+})
+
+test('#1459: scrollToIndex(last) keeps the last row in view when a footer follows a shorter lane', () => {
+  const { v, el, settle } = setupHandDrivenScroll({
+    count: 4,
+    lanes: 2,
+    estimateSize: (i) => (i === 0 ? 600 : 100),
+  })
+  el.scrollHeight = v.getTotalSize() + 500
+
+  // Item 3 spans 200..300.
+  v.scrollToIndex(3, { align: 'end' })
+  settle()
+  expect(el.scrollTop).toBe(100)
+})
+
 // ─── #1257: paddingEnd=0 is a no-op ─────────────
 test('#1257: scrollToIndex(last) with paddingEnd=0 uses getMaxScrollOffset() unchanged', () => {
   const mockScrollElement = {

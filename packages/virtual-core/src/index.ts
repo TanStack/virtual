@@ -2909,6 +2909,7 @@ export class Virtualizer<
         scrollPaddingStart,
         scrollPaddingEnd,
       } = this.options
+      const ownEnd = item.end + scrollPaddingEnd - size
       let toOffset = maxOffset - paddingEnd + scrollPaddingEnd
       // If the tallest lane would push the last item above the viewport,
       // subtract only the difference between lane ends, keeping DOM padding.
@@ -2920,11 +2921,13 @@ export class Virtualizer<
           this._getLayoutTotalSize() + scrollMargin - paddingEnd
         // Never past the item's own end alignment, even before the DOM
         // height catches up with a resize.
-        toOffset = Math.max(
-          toOffset - (tallestEnd - item.end),
-          item.end + scrollPaddingEnd - this.getSize(),
-        )
+        toOffset = Math.max(toOffset - (tallestEnd - item.end), ownEnd)
       }
+      toOffset = Math.min(toOffset, maxOffset)
+      // The DOM max also counts content after the list, like a footer. If
+      // it would leave the item wholly above the viewport, the extra is not
+      // unmeasured borders or padding: align to the item's own end (#1459).
+      if (toOffset + scrollPaddingStart >= item.end) toOffset = ownEnd
       return [Math.max(Math.min(toOffset, maxOffset), 0), align] as const
     }
 
