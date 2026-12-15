@@ -2656,6 +2656,43 @@ test.each([
   },
 )
 
+test('an auto target survives the browser clamp after a compensation write', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({
+    estimateSize: () => 300,
+  })
+  const commitSizer = () => {
+    el.scrollHeight = v.getTotalSize()
+    const max = el.scrollHeight - el.clientHeight
+    if (el.scrollTop > max) {
+      el.scrollTop = max
+      scroll(max, true)
+    }
+  }
+  v.resizeItem(99, 20)
+  commitSizer()
+  const onSettled = vi.fn()
+  v.scrollToIndex(98, { onSettled })
+  scroll(el.scrollTop, true)
+  frame()
+
+  // Row 0 grows: a compensation write moves the element to 29700, past the
+  // command's last write (29400).
+  v.resizeItem(0, 600)
+  commitSizer()
+  v._willUpdate()
+  expect(el.scrollTop).toBe(29700)
+  scroll(29700, true)
+
+  // Row 98 now fits: its end target (29550) is below the clamp (29570).
+  v.resizeItem(98, 50)
+  commitSizer()
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(29550)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
 test('a smooth auto scroll keeps aiming at the end of an item that fits', () => {
   const { v, el, scroll, frame } = setupHandDrivenScroll()
   v.scrollToIndex(20, { behavior: 'smooth' })

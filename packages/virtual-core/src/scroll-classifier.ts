@@ -156,6 +156,8 @@ export interface RetireInput {
   // The command's target recomputed against the current layout. Called
   // only once every cheaper clause has passed, and at most once.
   target: () => number
+  // Where the element was before this event, in layout coordinates.
+  prevOffset: number
   // The element's max scroll offset, in layout coordinates.
   maxOffset: () => number
 }
@@ -170,6 +172,7 @@ export function externalRetiresCommand({
   offset,
   command,
   target,
+  prevOffset,
   maxOffset,
 }: RetireInput): boolean {
   let fresh: number | undefined
@@ -195,10 +198,15 @@ export function externalRetiresCommand({
     !isAnimating(command.phase) &&
     !approxEqual(offset, command.lastTargetOffset) &&
     !approxEqual(offset, freshTarget()) &&
-    // The max dropped below our last write and the browser clamped the
-    // element to it. The fresh target moved too (an `auto` target that now
-    // fits switches edges), so reconcile writes it.
-    !(command.lastTargetOffset > offset && approxEqual(offset, maxOffset())) &&
+    // The max dropped below where the element was (our last write, or a
+    // compensation write since) and the browser clamped it there. The fresh
+    // target moved too (an `auto` target that now fits switches edges), so
+    // reconcile writes it.
+    !(
+      prevOffset > offset &&
+      !approxEqual(prevOffset, offset) &&
+      approxEqual(offset, maxOffset())
+    ) &&
     // Our own write reported again at rest (`restEcho`): nothing else has
     // moved the element, but reconcile writes only a target that moved. Once
     // the target has moved since the command wrote it, reconcile lands the

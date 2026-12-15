@@ -251,6 +251,7 @@ describe('externalRetiresCommand', () => {
       offset: 500,
       command,
       target,
+      prevOffset: 1000,
       maxOffset: () => 5000,
       ...input,
     })
@@ -259,14 +260,11 @@ describe('externalRetiresCommand', () => {
 
   test('the browser clamping the element below our last write keeps the command', () => {
     // An `auto` target that now fits moved to its end edge (950), and the
-    // same resize lowered the max below the last write (1000).
+    // same resize lowered the max below where the element was (1000).
     const clamp = { offset: 970, maxOffset: () => 970 }
     expect(retires(clamp, 950).result).toBe(false)
-    // A user scroll that happens to stop at the max still retires.
-    expect(
-      retires({ ...clamp, command: { ...command, lastTargetOffset: 900 } }, 950)
-        .result,
-    ).toBe(true)
+    // A user scroll down that happens to stop at the max still retires.
+    expect(retires({ ...clamp, prevOffset: 900 }, 950).result).toBe(true)
   })
 
   test('an external scroll away from an index command retires it', () => {

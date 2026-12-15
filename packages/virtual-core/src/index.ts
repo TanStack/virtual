@@ -1308,6 +1308,7 @@ export class Virtualizer<
               offset,
               command: this.scrollState,
               target: () => this.getScrollStateTarget(this.scrollState!),
+              prevOffset: this.getScrollOffset(),
               maxOffset: () => this.getMaxScrollOffset(),
             })
           ) {
