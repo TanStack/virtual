@@ -706,3 +706,20 @@ test('iOS 27: a waiting auto scrollToIndex to a row larger than the viewport kee
   expect(h.rowTop(30)).toBe(0)
   expect(h.v.scrollState).toBeNull()
 })
+
+test('iOS 27: an auto target can outgrow the viewport after a queued write', () => {
+  const h = flingOnIOS27()
+  h.run(() => {
+    // Row 31 is visible at 1500. The fling moves it below the viewport.
+    h.v.scrollToIndex(31, { behavior: 'smooth' })
+    h.scroll(true, 1000)
+    h.scroll(false)
+  })
+  h.expireTail()
+  expect(h.writes).toEqual([1400])
+  h.run(() => {
+    h.v.resizeItem(31, 500)
+    h.frame()
+  })
+  expect(h.writes).toEqual([1400, 1550])
+})
