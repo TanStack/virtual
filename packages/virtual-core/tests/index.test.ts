@@ -566,6 +566,26 @@ test('takeSnapshot: returns measured items only, restorable via initialMeasureme
   expect(m2[5]!.size).toBe(50)
 })
 
+test('takeSnapshot: builds VirtualItems only for measured items on the lazy path', () => {
+  const v = new Virtualizer({
+    count: 100_000,
+    estimateSize: () => 50,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+  v['getMeasurements']()
+  v.resizeItem(5, 80)
+  v['getMeasurements']()
+
+  expect(v.takeSnapshot()).toEqual([
+    { index: 5, key: 5, start: 250, size: 80, end: 330, lane: 0 },
+  ])
+  const items = v['_singleLaneMeasurements']!.items
+  expect(items.filter((item) => typeof item === 'object').length).toBe(1)
+})
+
 test('takeSnapshot: works with lanes>1 too', () => {
   const v = new Virtualizer({
     count: 6,

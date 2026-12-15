@@ -3211,9 +3211,14 @@ export class Virtualizer<
     // (i.e., have been measured). We build VirtualItem objects with the
     // current start/size/end so they can be persisted as plain data.
     const m = this.getMeasurements()
-    for (const item of m) {
-      if (item && this.itemSizeCache.has(item.key)) {
-        // Force materialization (lazy path) and copy plain fields.
+    // Check keys on the lazy path without reading the view: each read
+    // builds and keeps a VirtualItem, so walking it would build all of them.
+    const lazyItems =
+      this.options.lanes === 1 ? this._singleLaneMeasurements?.items : null
+    for (let i = 0; i < m.length; i++) {
+      const key = lazyItems ? getMeasurementKey(lazyItems[i]!) : m[i]!.key
+      if (this.itemSizeCache.has(key)) {
+        const item = m[i]!
         snapshot.push({
           index: item.index,
           key: item.key,
