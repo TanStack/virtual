@@ -1403,6 +1403,87 @@ test('#1459: scrollToIndex(last) keeps the last row in view when a footer follow
   expect(el.scrollTop).toBe(100)
 })
 
+test.each([
+  ['a one-row list', { count: 1 }, 0, 0],
+  ['scrollMargin', { count: 21, scrollMargin: 300 }, 20, 1150],
+  ['paddingEnd', { count: 21, paddingEnd: 40 }, 20, 850],
+  ['scrollPaddingEnd', { count: 21, scrollPaddingEnd: 30 }, 20, 880],
+  [
+    'a last row taller than the viewport',
+    { count: 21, estimateSize: (i: number) => (i === 20 ? 300 : 50) },
+    20,
+    1100,
+  ],
+] as const)(
+  '#1459: scrollToIndex(last, end) keeps the last row in view past a footer with %s',
+  (_name, options, index, expected) => {
+    const { v, el, settle } = setupHandDrivenScroll(options)
+    el.scrollHeight = v.getTotalSize() + (options.scrollMargin ?? 0) + 500
+
+    v.scrollToIndex(index, { align: 'end' })
+    settle()
+    expect(el.scrollTop).toBe(expected)
+    expect(v.scrollState).toBeNull()
+  },
+)
+
+test('#1459: the footer bound is the row end at the viewport start, less scrollPaddingStart', () => {
+  const at = (footer: number, scrollPaddingStart = 0) => {
+    const { v, el, settle } = setupHandDrivenScroll({
+      count: 21,
+      scrollPaddingStart,
+    })
+    el.scrollHeight = v.getTotalSize() + footer
+    v.scrollToIndex(20, { align: 'end' })
+    settle()
+    return el.scrollTop
+  }
+  // One pixel of the row in view: still the DOM max (#1001).
+  expect(at(199)).toBe(1049)
+  expect(at(200)).toBe(850)
+  // A row under a 60px sticky header counts as out of view.
+  expect(at(139, 60)).toBe(989)
+  expect(at(140, 60)).toBe(850)
+})
+
+test('#1459: a repeated auto scrollToIndex(last) stays on the row, and scrollToEnd still reaches the DOM max', () => {
+  const { v, el, settle } = setupHandDrivenScroll({ count: 21 })
+  el.scrollHeight = v.getTotalSize() + 500
+
+  v.scrollToIndex(20)
+  settle()
+  expect(el.scrollTop).toBe(850)
+  v.scrollToIndex(20)
+  settle()
+  expect(el.scrollTop).toBe(850)
+
+  v.scrollToEnd()
+  settle()
+  expect(el.scrollTop).toBe(1350)
+  expect(v.isAtEnd()).toBe(true)
+
+  // From inside the footer the row is above the viewport: start-aligned.
+  v.scrollToIndex(20)
+  settle()
+  expect(el.scrollTop).toBe(1000)
+})
+
+test('#1459: the last row growing in flight keeps its own end as the target', async () => {
+  const onSettled = vi.fn()
+  const { v, el, settle } = setupHandDrivenScroll({ count: 21 })
+  el.scrollHeight = v.getTotalSize() + 500
+
+  v.scrollToIndex(20, { align: 'end', onSettled })
+  v.resizeItem(20, 120)
+  el.scrollHeight = v.getTotalSize() + 500
+  settle()
+  await microtasks()
+
+  expect(el.scrollTop).toBe(920)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
 // ─── #1257: paddingEnd=0 is a no-op ─────────────
 test('#1257: scrollToIndex(last) with paddingEnd=0 uses getMaxScrollOffset() unchanged', () => {
   const mockScrollElement = {
