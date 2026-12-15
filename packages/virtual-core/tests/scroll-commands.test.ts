@@ -3026,6 +3026,42 @@ test('onSettled: followOnAppend replacing a command that was not heading to the 
   expect(onSettled).toHaveBeenCalledWith(false)
 })
 
+test.each([0, 20])(
+  'onSettled: scrollToIndex(%i) reports false if the list empties before the command settles',
+  async (index) => {
+    const onSettled = vi.fn()
+    const { v, el, frames } = setupHandDrivenScroll()
+    v.scrollToIndex(index, { behavior: 'smooth', onSettled })
+
+    // A filter removes all rows before the first scroll event.
+    v.setOptions({ ...v.options, count: 0 })
+    el.scrollHeight = el.clientHeight
+    el.scrollTop = 0
+    v._willUpdate()
+    frames()
+    await microtasks()
+
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(false)
+  },
+)
+
+test('onSettled: scrollToEnd still reaches the end when the list empties', async () => {
+  const onSettled = vi.fn()
+  const { v, el, frames } = setupHandDrivenScroll()
+  v.scrollToEnd({ behavior: 'smooth', onSettled })
+
+  v.setOptions({ ...v.options, count: 0 })
+  el.scrollHeight = el.clientHeight
+  el.scrollTop = 0
+  v._willUpdate()
+  frames()
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
 test('onSettled: scrollToEnd on an empty list reports true, as the list is at its end', async () => {
   const onSettled = vi.fn()
   const { v, frame } = setupHandDrivenScroll({ count: 0 })
