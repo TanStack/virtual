@@ -2619,6 +2619,43 @@ test('scrollToIndex with auto follows scrollPaddingEnd when the target stops fit
   expect(v['scrollState']).toBeNull()
 })
 
+test.each([
+  { index: 98, paddingEnd: 0, expected: 29250 },
+  { index: 99, paddingEnd: 30, expected: 29550 },
+])(
+  'an auto target near the end that measures smaller survives the browser clamp (index $index)',
+  async ({ index, paddingEnd, expected }) => {
+    const { v, el, scroll, frame, settle } = setupHandDrivenScroll({
+      estimateSize: () => 300,
+      paddingEnd,
+    })
+    // Lowers the max like a browser: the element clamps and reports it.
+    const commitSizer = () => {
+      el.scrollHeight = v.getTotalSize()
+      const max = el.scrollHeight - el.clientHeight
+      if (el.scrollTop > max) {
+        el.scrollTop = max
+        scroll(max, true)
+      }
+    }
+    if (index !== 99) v.resizeItem(99, 20)
+    commitSizer()
+    const onSettled = vi.fn()
+    v.scrollToIndex(index, { onSettled })
+    scroll(el.scrollTop, true)
+    frame()
+
+    // The row now fits, so the target moves to its end, below the clamp.
+    v.resizeItem(index, 50)
+    commitSizer()
+    settle()
+    await Promise.resolve()
+
+    expect(el.scrollTop).toBe(expected)
+    expect(onSettled).toHaveBeenCalledWith(true)
+  },
+)
+
 test('a smooth auto scroll keeps aiming at the end of an item that fits', () => {
   const { v, el, scroll, frame } = setupHandDrivenScroll()
   v.scrollToIndex(20, { behavior: 'smooth' })
