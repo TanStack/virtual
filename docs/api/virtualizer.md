@@ -159,7 +159,7 @@ A virtualizer with a narrowed key type is not assignable to `Virtualizer<TScroll
 rangeExtractor?: (range: Range) => number[]
 ```
 
-This function receives visible range indexes and should return array of indexes to render. This is useful if you need to add or remove items from the virtualizer manually regardless of the visible range, eg. rendering sticky items, headers, footers, etc. The default range extractor implementation will return the visible range indexes and is exported as `defaultRangeExtractor`. When `lanes` is greater than `1`, `range.lanes` holds the lane count and `defaultRangeExtractor` applies `overscan` as whole rows; a custom extractor that computes its own indexes should do the same to keep lanes aligned.
+This function receives visible range indexes and should return array of indexes to render. This is useful if you need to add or remove items from the virtualizer manually regardless of the visible range, eg. rendering sticky items, headers, footers, etc. The default range extractor implementation will return the visible range indexes and is exported as `defaultRangeExtractor`. When `lanes` is greater than `1`, `range.lanes` holds the lane count and `defaultRangeExtractor` applies `overscan` as whole rows; a custom extractor that computes its own indexes should do the same to keep lanes aligned. The range it receives is always one block of indexes. In a multi-lane layout, an item that still reaches into the viewport from far above, such as a very tall item in another lane, is not part of that block: the virtualizer adds it to the returned indexes afterwards.
 
 ### `scrollToFn`
 
@@ -487,6 +487,8 @@ type getVirtualIndexes = () => number[]
 ```
 
 Returns the virtual row indexes for the current state of the virtualizer.
+
+The indexes are sorted but not always consecutive. When `lanes` is greater than `1`, an item in another lane that reaches into the viewport from far above (a very tall item, for example) is included on its own, without the items between it and the visible rows. `virtualizer.range.covering` lists those items.
 
 ### `scrollToOffset`
 

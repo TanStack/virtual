@@ -547,6 +547,9 @@ export class Virtualizer<
   // Index of each lane's last item in the lanes > 1 build, so a lane with no
   // more items doesn't send the range or total size through the whole list.
   private laneLastIndex: Array<number | undefined> = []
+  // Index of the previous item in the same lane (-1 for a lane's first), so
+  // the range can reach a lane's item far above without walking every index.
+  private prevInLane: Int32Array | null = null
   // Earliest index dirtied since last getMeasurements() rebuild, or null.
   private pendingMin: number | null = null
   private prevLanes: number | undefined = undefined
@@ -871,7 +874,16 @@ export class Virtualizer<
       },
     }
   })()
-  range: { startIndex: number; endIndex: number } | null = null
+  range: {
+    startIndex: number
+    endIndex: number
+    /**
+     * Items outside `startIndex..endIndex` that still reach into the
+     * viewport, such as a tall item in another lane of a masonry layout.
+     * `getVirtualIndexes()` adds them to what `rangeExtractor` returns.
+     */
+    covering: ReadonlyArray<number>
+  } | null = null
 
   constructor(opts: VirtualizerOptions<TScrollElement, TItemElement, TKey>) {
     this.setOptions(opts)
@@ -1149,6 +1161,7 @@ export class Virtualizer<
         this.isScrolling,
         this.range ? this.range.startIndex : null,
         this.range ? this.range.endIndex : null,
+        coveringKey(this.range),
       ]
     },
     (isScrolling) => {
@@ -1161,7 +1174,8 @@ export class Virtualizer<
         this.isScrolling,
         this.range ? this.range.startIndex : null,
         this.range ? this.range.endIndex : null,
-      ] as [boolean, number | null, number | null],
+        coveringKey(this.range),
+      ] as [boolean, number | null, number | null, string],
     },
   )
 
@@ -2106,6 +2120,7 @@ export class Virtualizer<
       // how many lanes have at least one item, mirroring the previous
       // "all lanes seen → shortest lane, else i % lanes" branch.
       const laneEnds = new Float64Array(lanes)
+      const prevIndexInLane = new Int32Array(count).fill(-1)
       let filledLanes = 0
 
       // Initialize from existing measurements (before min)
@@ -2113,6 +2128,7 @@ export class Virtualizer<
         const item = measurements[m]
         if (item) {
           if (laneLastIndex[item.lane] === undefined) filledLanes++
+          prevIndexInLane[m] = laneLastIndex[item.lane] ?? -1
           laneLastIndex[item.lane] = m
           laneEnds[item.lane] = item.end
         }
@@ -2190,12 +2206,14 @@ export class Virtualizer<
 
         // ✅ Performance: Update lane's last item index + running end
         if (laneLastIndex[lane] === undefined) filledLanes++
+        prevIndexInLane[i] = laneLastIndex[lane] ?? -1
         laneLastIndex[lane] = i
         laneEnds[lane] = end
       }
 
       this.measurementsCache = measurements
       this.laneLastIndex = laneLastIndex
+      this.prevInLane = prevIndexInLane
 
       return measurements
     },
@@ -2238,6 +2256,7 @@ export class Virtualizer<
           ? this._singleLaneMeasurements.flat
           : null,
         this.laneLastIndex,
+        this.prevInLane,
       )
       return this.range
     },
@@ -2256,7 +2275,13 @@ export class Virtualizer<
         startIndex = range.startIndex
         endIndex = range.endIndex
       }
-      this.maybeNotify.updateDeps([this.isScrolling, startIndex, endIndex])
+      const covering = coveringKey(range)
+      this.maybeNotify.updateDeps([
+        this.isScrolling,
+        startIndex,
+        endIndex,
+        covering,
+      ])
       return [
         this.options.rangeExtractor,
         this.options.overscan,
@@ -2264,18 +2289,25 @@ export class Virtualizer<
         startIndex,
         endIndex,
         this.options.lanes,
+        covering,
       ]
     },
     (rangeExtractor, overscan, count, startIndex, endIndex, lanes) => {
-      return startIndex === null || endIndex === null
-        ? []
-        : rangeExtractor({
-            startIndex,
-            endIndex,
-            overscan,
-            count,
-            lanes,
-          })
+      if (startIndex === null || endIndex === null) return []
+      const indexes = rangeExtractor({
+        startIndex,
+        endIndex,
+        overscan,
+        count,
+        lanes,
+      })
+      const covering = this.range?.covering ?? noCovering
+      if (covering.length === 0) return indexes
+      const seen = new Set(indexes)
+      const extra = covering.filter((index) => !seen.has(index))
+      return extra.length === 0
+        ? indexes
+        : [...extra, ...indexes].sort((a, b) => a - b)
     },
     {
       key: process.env.NODE_ENV !== 'production' && 'getVirtualIndexes',
@@ -3394,6 +3426,11 @@ function findNearestBinarySearchFlat(
   return low > 0 ? low - 1 : 0
 }
 
+const noCovering: ReadonlyArray<number> = []
+
+const coveringKey = (range: { covering: ReadonlyArray<number> } | null) =>
+  range === null || range.covering.length === 0 ? '' : range.covering.join()
+
 function calculateRangeImpl(
   measurements: Array<VirtualItem>,
   outerSize: number,
@@ -3401,12 +3438,13 @@ function calculateRangeImpl(
   lanes: number,
   flat: Float64Array | null,
   laneLastIndex: Array<number | undefined>,
-) {
+  prevInLane: Int32Array | null,
+): NonNullable<Virtualizer<any, any>['range']> {
   const lastIndex = measurements.length - 1
 
   // handle case when item count is less than or equal to lanes
   if (measurements.length <= lanes) {
-    return { startIndex: 0, endIndex: lastIndex }
+    return { startIndex: 0, endIndex: lastIndex, covering: noCovering }
   }
 
   if (lanes === 1 && flat !== null) {
@@ -3424,13 +3462,14 @@ function calculateRangeImpl(
     ) {
       endIndex++
     }
-    return { startIndex, endIndex }
+    return { startIndex, endIndex, covering: noCovering }
   }
 
   // Fallback (lanes > 1 or no flat array): closure-based reads.
   const getStart = (index: number) => measurements[index]!.start
   let startIndex = findNearestBinarySearch(0, lastIndex, getStart, scrollOffset)
   let endIndex = startIndex
+  let covering: ReadonlyArray<number> = noCovering
 
   if (lanes === 1) {
     while (
@@ -3444,6 +3483,8 @@ function calculateRangeImpl(
     // which are closer to the end of the virtualizer window. A lane whose
     // last item is behind endIndex has nothing more to add.
     const endPerLane = Array(lanes).fill(0)
+    // Earliest index of each lane seen by either walk, -1 when unseen.
+    const firstSeen = Array<number>(lanes).fill(-1)
     while (
       endIndex < lastIndex &&
       endPerLane.some(
@@ -3454,23 +3495,58 @@ function calculateRangeImpl(
     ) {
       const item = measurements[endIndex]!
       endPerLane[item.lane] = item.end
+      if (firstSeen[item.lane] === -1) firstSeen[item.lane] = endIndex
       endIndex++
     }
 
-    // Expand backward until we include all lanes' visible items
-    // closer to the top
+    // Expand backward until we include all lanes' visible items closer to
+    // the top, but no more than 16 rows past the visible block. A lane still
+    // open then has its item above in a far index (one tall item in a lane);
+    // every index skipped ends above the viewport in its own lane, so that
+    // lane's items are added by themselves instead (#1451).
+    const firstIndex = startIndex
+    const floor = firstIndex - (endIndex - firstIndex + 1) - 16 * lanes
     const startPerLane = Array(lanes).fill(scrollOffset + outerSize)
-    while (startIndex >= 0 && startPerLane.some((pos) => pos >= scrollOffset)) {
+    while (
+      startIndex >= 0 &&
+      startIndex > floor &&
+      startPerLane.some((pos) => pos >= scrollOffset)
+    ) {
       const item = measurements[startIndex]!
       startPerLane[item.lane] = item.start
+      firstSeen[item.lane] = startIndex
       startIndex--
+    }
+
+    if (startIndex >= 0 && prevInLane !== null) {
+      const found: Array<number> = []
+      for (let lane = 0; lane < lanes; lane++) {
+        if (startPerLane[lane] < scrollOffset) continue
+        // The lane's last item before the walked block.
+        const last = laneLastIndex[lane] ?? -1
+        const seen = firstSeen[lane]!
+        let index =
+          seen !== -1 ? prevInLane[seen]! : last <= startIndex ? last : -1
+        while (index >= 0) {
+          const item = measurements[index]!
+          if (item.end <= scrollOffset) break
+          found.push(index)
+          if (item.start < scrollOffset) break
+          index = prevInLane[index]!
+        }
+      }
+      if (found.length > 0) covering = found.sort((a, b) => a - b)
     }
 
     // Align startIndex to the beginning of its lane
     startIndex = Math.max(0, startIndex - (startIndex % lanes))
+    if (covering.length > 0) {
+      const blockStart = startIndex
+      covering = covering.filter((index) => index < blockStart)
+    }
     // Align endIndex to the end of its lane
     endIndex = Math.min(lastIndex, endIndex + (lanes - 1 - (endIndex % lanes)))
   }
 
-  return { startIndex, endIndex }
+  return { startIndex, endIndex, covering }
 }
