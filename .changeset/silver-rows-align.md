@@ -2,4 +2,4 @@
 '@tanstack/virtual-core': patch
 ---
 
-Show the start of a row when `scrollToIndex` with `align: 'auto'` finds that the measured row is larger than the viewport.
+`scrollToIndex` with `align: 'auto'` lands where it would if the target's size had been known up front, when the target is measured during the scroll and grows past or shrinks into the viewport.

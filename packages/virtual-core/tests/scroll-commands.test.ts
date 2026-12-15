@@ -2543,6 +2543,82 @@ test.each([
   },
 )
 
+test('scrollToIndex with auto aims at the end once a target estimated larger than the viewport fits', () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({
+    estimateSize: () => 300,
+  })
+  el.scrollHeight = v.getTotalSize()
+  v.scrollToIndex(20)
+  // The 300px estimate does not fit the 200px viewport: its start.
+  expect(el.scrollTop).toBe(6000)
+  scroll(6000, true)
+  frame()
+
+  v.resizeItem(20, 50)
+  el.scrollHeight = v.getTotalSize()
+  settle()
+
+  // As for a row known to be 50px at the call: its end, from below.
+  expect(el.scrollTop).toBe(5850)
+  expect(v['scrollState']).toBeNull()
+})
+
+test.each([500, 150])(
+  'scrollToIndex with auto keeps the start of a target above the viewport when it measures %i',
+  (size) => {
+    const { v, el, scroll, frame, settle } = setupHandDrivenScroll()
+    el.scrollTop = 2000
+    scroll(2000, false)
+    v.scrollToIndex(20)
+    expect(el.scrollTop).toBe(1000)
+    scroll(1000, true)
+    frame()
+
+    v.resizeItem(20, size)
+    el.scrollHeight = v.getTotalSize()
+    settle()
+
+    expect(el.scrollTop).toBe(1000)
+    expect(v['scrollState']).toBeNull()
+  },
+)
+
+test('scrollToIndex with auto keeps the edge it came from when rows before the target shrink', () => {
+  const { v, el, scroll, settle } = setupHandDrivenScroll()
+  v.scrollToIndex(20, { behavior: 'smooth' })
+  expect(el.scrollTop).toBe(850)
+
+  // Rows 5-19 measure 10px on the way: row 20 is at 400..450, and the
+  // animation is past it at 600.
+  for (let i = 5; i < 20; i++) v.resizeItem(i, 10)
+  el.scrollHeight = v.getTotalSize()
+  el.scrollTop = 600
+  scroll(600, true)
+  settle()
+
+  // Still its end at the end of the viewport, not its start.
+  expect(el.scrollTop).toBe(250)
+  expect(v['scrollState']).toBeNull()
+})
+
+test('scrollToIndex with auto follows scrollPaddingEnd when the target stops fitting', () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({
+    scrollPaddingEnd: 40,
+  })
+  v.scrollToIndex(20)
+  expect(el.scrollTop).toBe(890)
+  scroll(890, true)
+  frame()
+
+  // 180px fits the element, but not the 160px the padding leaves.
+  v.resizeItem(20, 180)
+  el.scrollHeight = v.getTotalSize()
+  settle()
+
+  expect(el.scrollTop).toBe(1000)
+  expect(v['scrollState']).toBeNull()
+})
+
 test('a smooth auto scroll keeps aiming at the end of an item that fits', () => {
   const { v, el, scroll, frame } = setupHandDrivenScroll()
   v.scrollToIndex(20, { behavior: 'smooth' })
