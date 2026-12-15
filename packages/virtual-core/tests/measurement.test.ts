@@ -1148,6 +1148,28 @@ test('ResizeObserver batch: later entries see starts updated by earlier ones (#1
   expect(virtualizer.scrollOffset).toBe(550)
 })
 
+test('a custom shouldAdjust sees the current size of a row resized twice before a rebuild', () => {
+  const sizes: Array<number> = []
+  const virtualizer = new Virtualizer({
+    count: 20,
+    estimateSize: () => 100,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+  virtualizer['getMeasurements']()
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item) => {
+    sizes.push(item.size)
+    return false
+  }
+
+  virtualizer.resizeItem(10, 200)
+  virtualizer.resizeItem(10, 250)
+
+  expect(sizes).toEqual([100, 200])
+})
+
 test('ResizeObserver batch: a custom shouldAdjust sees shifted starts without a rebuild per entry', () => {
   const { virtualizer, sizes, deliver } = setupResizeBatch(() => {})
   const seen: Array<{ index: number; start: number; built: number }> = []
