@@ -2431,11 +2431,28 @@ export class Virtualizer<
   private canShiftFromPendingResizes = (): boolean =>
     this.options.lanes === 1 &&
     this._singleLaneMeasurements !== null &&
-    this.shouldAdjustScrollPositionOnItemSizeChange === undefined &&
     !this.lanesChangedFlag &&
     !this.lanesSettling &&
     this.getMeasurementOptions() === this.builtMeasurementOptions &&
     this.onlyPendingResizesSinceBuild()
+
+  private callbackItem = (
+    index: number,
+    key: TKey,
+    start: number,
+    size: number,
+  ): VirtualItem<TKey> => {
+    const cached = this.measurementsCache[index]
+    if (cached && cached.start === start && cached.size === size) return cached
+    return {
+      index,
+      key,
+      start,
+      size,
+      end: start + size,
+      lane: cached?.lane ?? 0,
+    }
+  }
 
   resizeItem = (index: number, size: number) => {
     if (!this.isIndexInRange(index)) return
@@ -2522,15 +2539,10 @@ export class Virtualizer<
         (this.shouldAdjustScrollPositionOnItemSizeChange !== undefined
           ? this.shouldAdjustScrollPositionOnItemSizeChange(
               // The callback expects a VirtualItem; build one lazily only
-              // when the consumer actually supplied a custom predicate.
-              this.measurementsCache[index] ?? {
-                index,
-                key,
-                start: itemStart,
-                size: cachedSize,
-                end: itemStart + cachedSize,
-                lane: 0,
-              },
+              // when the consumer actually supplied a custom predicate. The
+              // cached one is stale once an earlier entry of this batch
+              // shifted it, or this row was resized since the last build.
+              this.callbackItem(index, key, itemStart, itemSize),
               delta,
               this,
             )

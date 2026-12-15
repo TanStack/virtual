@@ -1220,6 +1220,59 @@ test('ResizeObserver batch: later entries see starts updated by earlier ones (#1
   expect(virtualizer.scrollOffset).toBe(550)
 })
 
+test('a custom shouldAdjust sees the current size of a row resized twice before a rebuild', () => {
+  const sizes: Array<number> = []
+  const virtualizer = new Virtualizer({
+    count: 20,
+    estimateSize: () => 100,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+  virtualizer['getMeasurements']()
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item) => {
+    sizes.push(item.size)
+    return false
+  }
+
+  virtualizer.resizeItem(10, 200)
+  virtualizer.resizeItem(10, 250)
+
+  expect(sizes).toEqual([100, 200])
+})
+
+test('ResizeObserver batch: a custom shouldAdjust sees shifted starts without a rebuild per entry', () => {
+  const { virtualizer, sizes, deliver } = setupResizeBatch(() => {})
+  const seen: Array<{ index: number; start: number; built: number }> = []
+  // Same rule as the default for a re-measurement at rest.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
+    item,
+    _delta,
+    instance,
+  ) => {
+    seen.push({
+      index: item.index,
+      start: item.start,
+      built: (instance as any).builtItemSizeCacheVersion,
+    })
+    return item.end <= instance.getScrollOffset()
+  }
+  const built = (virtualizer as any).builtItemSizeCacheVersion
+
+  sizes.set(3, 200)
+  sizes.set(4, 150)
+  deliver([3, 4])
+
+  // Item 3 grew by 100 above item 4, so item 4 now starts at 500. The batch
+  // reads that from the pending resizes instead of rebuilding the layout.
+  expect(seen).toEqual([
+    { index: 3, start: 300, built },
+    { index: 4, start: 500, built },
+  ])
+  expect(virtualizer.scrollOffset).toBe(550)
+})
+
 test('ResizeObserver batch: a sync re-render does not drop queued entries (#1036)', () => {
   const notifies: Array<boolean> = []
   const { virtualizer, sizes, node, deliver } = setupResizeBatch(
