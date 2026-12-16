@@ -5,6 +5,7 @@ import { LIB_SCENARIO_EXCLUSIONS as LIB_SCENARIO_EXCLUSIONS_RAW } from './libSce
 
 export type LibraryName =
   | 'tanstack'
+  | 'tanstack-direct'
   | 'tanstack-rac'
   | 'virtua'
   | 'virtuoso'
@@ -64,6 +65,10 @@ export interface ScenarioMetrics {
   shiftPx: number | null
   /** scroll-up only: frames with no row under the viewport's center. */
   blankFrames: number | null
+  /** scroll-up only: average main-thread time per frame, from the frame's
+   * start to a task after it rendered. Covers scroll handlers, re-renders,
+   * layout, ResizeObserver callbacks and paint. */
+  frameWorkMs: number | null
 }
 
 export interface ScenarioResult {

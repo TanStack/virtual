@@ -11,9 +11,12 @@ import type { ScenarioInput } from '../scenarios/types'
 
 interface Props {
   scenario: ScenarioInput
+  /** `directDomUpdates`: positions and the total size are written to the DOM
+   * by the virtualizer, and React re-renders only when the range changes. */
+  directDom?: boolean
 }
 
-export function TanstackPage({ scenario }: Props) {
+export function TanstackPage({ scenario, directDom = false }: Props) {
   // Mount-start mark is set BEFORE this component renders by main.tsx.
   const items = useMemo(
     () =>
@@ -32,6 +35,7 @@ export function TanstackPage({ scenario }: Props) {
     getScrollElement: () => parentRef.current,
     estimateSize: () => scenario.itemSize,
     overscan: 5,
+    directDomUpdates: directDom,
   })
 
   // Register the bench harness once we have a ref.
@@ -64,11 +68,12 @@ export function TanstackPage({ scenario }: Props) {
     <div
       ref={parentRef}
       className="scroll-host"
-      data-bench-scroll-host="tanstack"
+      data-bench-scroll-host={directDom ? 'tanstack-direct' : 'tanstack'}
     >
       <div
+        ref={directDom ? virtualizer.containerRef : undefined}
         style={{
-          height: `${virtualizer.getTotalSize()}px`,
+          height: directDom ? undefined : `${virtualizer.getTotalSize()}px`,
           width: '100%',
           position: 'relative',
         }}
@@ -79,14 +84,20 @@ export function TanstackPage({ scenario }: Props) {
             <div
               key={vi.key}
               data-index={vi.index}
-              ref={scenario.dynamic ? virtualizer.measureElement : undefined}
+              // Direct mode positions only rows registered through
+              // measureElement, so it needs the ref for fixed rows too.
+              ref={
+                scenario.dynamic || directDom
+                  ? virtualizer.measureElement
+                  : undefined
+              }
               className={'item ' + (vi.index % 2 === 0 ? 'even' : '')}
               style={{
                 position: 'absolute',
                 top: 0,
                 left: 0,
                 width: '100%',
-                transform: `translateY(${vi.start}px)`,
+                transform: directDom ? undefined : `translateY(${vi.start}px)`,
                 minHeight: scenario.dynamic ? undefined : scenario.itemSize,
               }}
             >
@@ -104,4 +115,9 @@ export function TanstackPage({ scenario }: Props) {
 export function TanstackPageRoot({ scenario }: Props) {
   markMountStart()
   return <TanstackPage scenario={scenario} />
+}
+
+export function TanstackDirectPageRoot({ scenario }: Props) {
+  markMountStart()
+  return <TanstackPage scenario={scenario} directDom />
 }

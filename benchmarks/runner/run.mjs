@@ -19,6 +19,7 @@ const BASE = `http://localhost:${PORT}`
 
 const ALL_LIBS = [
   'tanstack',
+  'tanstack-direct',
   'tanstack-rac',
   'virtua',
   'virtuoso',
@@ -39,6 +40,7 @@ const ALL_SCENARIOS = [
   'jump-to-last-accuracy-dynamic-10k',
   'jump-while-measuring-accuracy-dynamic-10k',
   'jump-wide-variance-accuracy-10k',
+  'scroll-up-dynamic-100k',
 ]
 
 function parseArgs() {
@@ -202,6 +204,11 @@ function makeTable(results, libs, scenarios) {
       scenarios: ['scroll-up-dynamic-100k'],
     },
     {
+      title: 'Scroll-up main-thread time per frame (lower is better, ms)',
+      key: 'frameWorkMs',
+      scenarios: ['scroll-up-dynamic-100k'],
+    },
+    {
       title: 'Jump-to-end settle time (lower is better, ms)',
       key: 'actionMs',
       scenarios: ['jump-to-end-dynamic-10k'],
@@ -327,6 +334,7 @@ async function main() {
                 landingErrorPx: null,
                 shiftPx: null,
                 blankFrames: null,
+                frameWorkMs: null,
               },
               ranAt: new Date().toISOString(),
               notes: 'error: ' + e.message,
