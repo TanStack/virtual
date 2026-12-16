@@ -513,6 +513,25 @@ test('anchorTo:end follows several resizes at the end without rebuilding the lay
   expect(virtualizer.getTotalSize()).toBe(1070)
 })
 
+test('anchorTo:end follows a resize at the end when the custom predicate reads the total size', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 800,
+  })
+  // Reading the total size rebuilds the layout with the pending resizes.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (_item, _d, v) => {
+    v.getTotalSize()
+    return false
+  }
+
+  virtualizer.resizeItem(17, 30)
+  virtualizer.resizeItem(18, 60)
+
+  expect(scrollToFn.mock.calls.map(([, o]) => o.adjustments)).toEqual([-20, 10])
+  expect(virtualizer.scrollOffset).toBe(790)
+})
+
 test('anchorTo:end compares a first measurement with the row start after an earlier correction', () => {
   const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
   const { virtualizer } = createChatVirtualizer({ messages, offset: 300 })

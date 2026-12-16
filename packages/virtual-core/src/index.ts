@@ -2616,6 +2616,12 @@ export class Virtualizer<
       const prevTotalSize = wasAtEnd
         ? (pendingTotalSize ?? this._getLayoutTotalSize())
         : 0
+      // Read now: a custom predicate below may rebuild the layout and clear
+      // the pending resizes that `pendingDelta` sums.
+      const nextTotalSize =
+        wasAtEnd && endFromPending
+          ? this.singleLaneTotalSize(pendingDelta + delta)
+          : undefined
       // Default anchoring predicate (used unless the consumer supplies a
       // custom shouldAdjustScrollPositionOnItemSizeChange).
       const scrollOffset = this.getScrollOffset()
@@ -2665,9 +2671,7 @@ export class Virtualizer<
       if (!this._awaitingCommandReadBack()) {
         if (wasAtEnd) {
           adjustedSync = this.applyScrollAdjustment(
-            (endFromPending
-              ? this.singleLaneTotalSize(pendingDelta + delta)
-              : this._getLayoutTotalSize()) - prevTotalSize,
+            (nextTotalSize ?? this._getLayoutTotalSize()) - prevTotalSize,
           )
         } else if (shouldAdjustScroll) {
           adjustedSync = this.applyScrollAdjustment(delta)
