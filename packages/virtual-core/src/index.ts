@@ -582,6 +582,11 @@ export class Virtualizer<
    * this stays the layout position.
    */
   scrollOffset: number | null = null
+  /**
+   * The scroll element the cached `scrollOffset` was read from, so a cache from
+   * one element is not carried into another (#1479).
+   */
+  private scrollOffsetElement: Element | Window | null = null
   scrollDirection: ScrollDirection | null = null
   /**
    * @deprecated Always 0: a scroll correction is folded into `scrollOffset`
@@ -1262,11 +1267,15 @@ export class Virtualizer<
 
       this.scrollElement = scrollElement
       /*
-       * The cached offset belonged to the element just detached. Drop it so the
-       * read below adopts the new element's own position instead of writing the
-       * old element's position into it (#1479).
+       * Drop a cached offset that was read from a different element, so the read
+       * below adopts this element's own position instead of writing the previous
+       * element's position into it (#1479). A cache from this same element
+       * survives a detach and reattach, and `initialOffset` is not re-evaluated.
        */
-      this.scrollOffset = null
+      if (this.scrollOffsetElement !== null && this.scrollOffsetElement !== scrollElement) {
+        this.scrollOffset = null
+        this.scrollOffsetElement = null
+      }
 
       if (this.scrollElement && 'ownerDocument' in this.scrollElement) {
         this.targetWindow = this.scrollElement.ownerDocument.defaultView
@@ -1976,6 +1985,7 @@ export class Virtualizer<
        */
       const elementOffset = this._readElementOffset()
       this.scrollOffset = elementOffset !== null && elementOffset !== 0 ? elementOffset : initialOffset
+      this.scrollOffsetElement = this.scrollElement
     }
 
     return this.scrollOffset
