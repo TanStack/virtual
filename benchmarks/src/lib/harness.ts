@@ -160,10 +160,10 @@ function rowTop(root: HTMLElement, row: CenterRow): number | null {
   return el ? el.getBoundingClientRect().top : null
 }
 
-async function measureScrollUp(
+async function measureScrollSteps(
   el: HTMLElement,
   root: HTMLElement,
-  step: number,
+  delta: number,
   durationMs = 1500,
 ): Promise<{
   fps: number
@@ -190,12 +190,16 @@ async function measureScrollUp(
   let anchor: CenterRow | null = null
   let lastT = await afterNextFrame()
   const startT = lastT
-  while (lastT - startT < durationMs && el.scrollTop > 0) {
+  const canScroll = () =>
+    delta < 0
+      ? el.scrollTop > 0
+      : el.scrollTop + el.clientHeight < el.scrollHeight - 1
+  while (lastT - startT < durationMs && canScroll()) {
     if (anchor) {
       const top = rowTop(root, anchor)
       if (top != null) shiftPx += Math.abs(top - anchor.top)
     }
-    el.scrollTop -= step
+    el.scrollTop += delta
     anchor = rowAtCenter(root, el)
     if (!anchor) blankFrames++
     const t = await afterNextFrame()
@@ -399,28 +403,44 @@ export function installBenchAPI(): void {
         } else {
           ;(window as any).__landingErrorPx = -1
         }
-      } else if (scenario.action === 'scroll-up') {
-        // Start at the end, as after a jump there, and let it settle.
+      } else if (
+        scenario.action === 'scroll-up' ||
+        scenario.action === 'scroll-down'
+      ) {
+        const up = scenario.action === 'scroll-up'
         const t0 = performance.now()
-        if (h.scrollToIndex) {
-          h.scrollToIndex(scenario.count - 1, { align: 'end' })
-        } else {
-          container.scrollTop = container.scrollHeight
+        if (up) {
+          // Start at the end, as after a jump there.
+          if (h.scrollToIndex) {
+            h.scrollToIndex(scenario.count - 1, { align: 'end' })
+          } else {
+            container.scrollTop = container.scrollHeight
+          }
         }
+        // Let the position and the first measurements settle.
         let stableCount = 0
-        let lastTop = container.scrollTop
+        let last = [container.scrollTop, container.scrollHeight]
         while (stableCount < 8 && performance.now() - t0 < 5000) {
           await nextFrame()
-          const cur = container.scrollTop
-          if (Math.abs(cur - lastTop) < 0.5) stableCount++
+          const cur = [container.scrollTop, container.scrollHeight]
+          if (
+            Math.abs(cur[0]! - last[0]!) < 0.5 &&
+            Math.abs(cur[1]! - last[1]!) < 0.5
+          )
+            stableCount++
           else stableCount = 0
-          lastTop = cur
+          last = cur
         }
 
         const searchRoot = h.getSearchRoot?.() ?? container
         const t1 = performance.now()
         const rendersBefore = window.__bench?.rowRenders ?? 0
-        const r = await measureScrollUp(container, searchRoot, 50, 1500)
+        const r = await measureScrollSteps(
+          container,
+          searchRoot,
+          up ? -50 : 50,
+          1500,
+        )
         actionMs = performance.now() - t1
         if (scenario.heavy) {
           rowRenders = (window.__bench?.rowRenders ?? 0) - rendersBefore

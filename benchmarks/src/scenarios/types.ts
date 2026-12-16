@@ -40,6 +40,7 @@ export interface ScenarioInput {
     | 'jump-wide-variance-accuracy'
     | 'wait-dynamic-measure'
     | 'scroll-up'
+    | 'scroll-down'
 }
 
 export interface ScenarioMetrics {
@@ -60,14 +61,14 @@ export interface ScenarioMetrics {
   /** Accuracy metric for jump-to-middle: |actual landing position - target| in pixels.
    * Lower is better. Null for scenarios that don't measure accuracy. */
   landingErrorPx: number | null
-  /** scroll-up only: total on-screen movement of the row at the viewport's
+  /** scroll-up / scroll-down only: total on-screen movement of the row at the viewport's
    * center that the scroll input did not cause, in px. Re-renders, late
    * measurements and scroll corrections all show up here. 0 means no row
    * visibly jumped. */
   shiftPx: number | null
-  /** scroll-up only: frames with no row under the viewport's center. */
+  /** scroll-up / scroll-down only: frames with no row under the viewport's center. */
   blankFrames: number | null
-  /** scroll-up only: average main-thread time per frame, from the frame's
+  /** scroll-up / scroll-down only: average main-thread time per frame, from the frame's
    * start to a task after it rendered. Covers scroll handlers, re-renders,
    * layout, ResizeObserver callbacks and paint. */
   frameWorkMs: number | null
@@ -203,5 +204,22 @@ export const SCENARIOS: Array<ScenarioInput> = [
     dynamic: true,
     heavy: true,
     action: 'scroll-up',
+  },
+  {
+    // Scroll down from the top: every row measured near the top shifts the
+    // offsets of everything after it, so the cost of that update grows with
+    // the item count.
+    id: 'scroll-down-dynamic-100k',
+    count: 100_000,
+    itemSize: 30,
+    dynamic: true,
+    action: 'scroll-down',
+  },
+  {
+    id: 'scroll-down-dynamic-1m',
+    count: 1_000_000,
+    itemSize: 30,
+    dynamic: true,
+    action: 'scroll-down',
   },
 ]
