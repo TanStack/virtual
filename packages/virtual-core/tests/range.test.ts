@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   Virtualizer,
   defaultRangeExtractor,
@@ -311,6 +311,77 @@ test('lazy fast path: getVirtualItemForOffset binary search returns correct item
   expect(found?.start).toBe(480)
   expect(found?.end).toBe(510)
 })
+
+// ─── getVirtualItemForOffset with lanes ──────────────────────────────────────
+
+describe.each(['estimate', 'measured'] as const)(
+  'getVirtualItemForOffset with lanes after a resize (laneAssignmentMode: %s)',
+  (laneAssignmentMode) => {
+    const setup = () => {
+      const v = new Virtualizer({
+        count: 6,
+        lanes: 2,
+        estimateSize: () => 50,
+        laneAssignmentMode,
+        getScrollElement: () => null,
+        scrollToFn: vi.fn(),
+        observeElementRect: vi.fn(),
+        observeElementOffset: vi.fn(),
+      })
+      v['getMeasurements']()
+      for (let i = 0; i < 6; i++) v.resizeItem(i, 50)
+      v.resizeItem(0, 200)
+      return v
+    }
+
+    test('rows keep their lane order, so starts are out of index order', () => {
+      const v = setup()
+      expect(
+        v['getMeasurements']().map(
+          (m) => `${m.index}:lane${m.lane}@${m.start}`,
+        ),
+      ).toEqual([
+        '0:lane0@0',
+        '1:lane1@0',
+        '2:lane0@200',
+        '3:lane1@50',
+        '4:lane0@250',
+        '5:lane1@100',
+      ])
+    })
+
+    test('returns the row covering the offset', () => {
+      const v = setup()
+      expect(v.getVirtualItemForOffset(120)).toMatchObject({
+        index: 5,
+        start: 100,
+        end: 150,
+      })
+    })
+
+    test('returns a covering row even when another row starts nearer to the offset', () => {
+      const v = setup()
+      // 170 lies in row 0 [0, 200]; row 5 [100, 150] starts closer to it but
+      // ends above it.
+      expect(v.getVirtualItemForOffset(170)?.index).toBe(0)
+    })
+
+    test('returns the nearest start when no row covers the offset', () => {
+      const v = setup()
+      // Past the last row end (300): nearest start below the offset is row 4.
+      expect(v.getVirtualItemForOffset(400)?.index).toBe(4)
+      // Before every row.
+      expect(v.getVirtualItemForOffset(-10)?.index).toBe(0)
+    })
+
+    test('still finds rows that start at a lane boundary', () => {
+      const v = setup()
+      expect(v.getVirtualItemForOffset(0)?.index).toBe(0)
+      expect(v.getVirtualItemForOffset(100)?.index).toBe(5)
+      expect(v.getVirtualItemForOffset(250)?.index).toBe(4)
+    })
+  },
+)
 
 test('lazy fast path: 1M-item list returns a sparse view, not an eagerly-allocated array', () => {
   // Functional contract for the lazy fast path: a 1M-item virtualizer

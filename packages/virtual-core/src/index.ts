@@ -2692,6 +2692,26 @@ export class Virtualizer<
     if (measurements.length === 0) {
       return undefined
     }
+    if (this.options.lanes > 1) {
+      // Lanes lay rows out independently, so `start` is only ordered within
+      // a lane. After a resize a later row can start above an earlier one,
+      // and a binary search over index order lands on the wrong row, so walk
+      // every row: the covering row with the latest start wins, else the
+      // nearest start below the offset, else the first row.
+      let covering: VirtualItem<TKey> | undefined
+      let nearest: VirtualItem<TKey> | undefined
+      for (const item of measurements) {
+        if (item.start > offset) continue
+        if (item.end > offset) {
+          if (covering === undefined || item.start > covering.start) {
+            covering = item
+          }
+        } else if (nearest === undefined || item.start > nearest.start) {
+          nearest = item
+        }
+      }
+      return covering ?? nearest ?? measurements[0]
+    }
     // Same fast-path as calculateRange: read start values directly from the
     // typed array during binary search to skip the Proxy.get materialization
     // per probe.
