@@ -3504,7 +3504,10 @@ function setupSmoothBrowser() {
     ownerDocument: { defaultView: mockWindow },
   }
   const max = () => Math.max(0, el.scrollHeight - viewport)
-  const realSize = (index: number) => 30 + ((index * 37) % 50)
+  // Rows whose element changed size from the model's default.
+  const resized = new Map<number, number>()
+  const realSize = (index: number) =>
+    resized.get(index) ?? 30 + ((index * 37) % 50)
   let smoothTarget: number | null = null
   let reported = 0
   let scrollCallback: ((offset: number, isScrolling: boolean) => void) | null =
@@ -3607,7 +3610,16 @@ function setupSmoothBrowser() {
   const stopAnimation = () => {
     smoothTarget = null
   }
-  return { v, el, frame, frames, unmeasured, stopAnimation, observed }
+  return {
+    v,
+    el,
+    frame,
+    frames,
+    unmeasured,
+    stopAnimation,
+    observed,
+    resized,
+  }
 }
 
 test('a smooth scrollToOffset leaves no mounted row at its estimate', async () => {
@@ -3680,4 +3692,37 @@ test('unmounting during a smooth scroll leaves no row observed', () => {
   unmount()
 
   expect(observed.size).toBe(0)
+})
+
+test('a row that remounts while a smooth scroll travels backward is corrected as a remount when it is cancelled', () => {
+  const { v, el, frame, frames, stopAnimation, resized } = setupSmoothBrowser()
+  // Where row `index` is drawn in the viewport.
+  const top = (index: number) =>
+    v.getMeasurements()[index]!.start - el.scrollTop
+
+  // Row 499 is measured, then leaves the range and grows by 100px.
+  v.scrollToIndex(500, { align: 'start' })
+  frames(5)
+  const at = v.getMeasurements()[500]!.start + 25
+  v.scrollToOffset(at + 2000)
+  frames(5)
+  resized.set(499, v.getMeasurements()[499]!.size + 100)
+
+  // Backward, toward a target far from row 499: the first step lands with
+  // row 500 25px above the viewport, and row 499 mounts in the overscan.
+  v.scrollToOffset(2 * at - el.scrollTop, { behavior: 'smooth' })
+  frame()
+  expect(v['scrollState']?.phase).toBe('smooth')
+  expect(el.scrollTop).toBe(at)
+  expect(top(500)).toBe(-25)
+  expect(v.getVirtualItems().some((item) => item.index === 499)).toBe(true)
+  // Far from the target, its entry is not measured.
+  expect(v.getMeasurements()[499]!.size).toBe(resized.get(499)! - 100)
+
+  stopAnimation()
+  v.cancelScroll()
+  frames(1)
+
+  expect(v.getMeasurements()[499]!.size).toBe(resized.get(499))
+  expect(top(500)).toBe(-25)
 })

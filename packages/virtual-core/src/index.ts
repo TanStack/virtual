@@ -735,7 +735,7 @@ export class Virtualizer<
   // Set while a microtask waits to run `dropDisconnected` again.
   private _dropQueued = false
   // Nodes mounted for a key that already has a cached size but no node, until
-  // their first ResizeObserver entry. The cached size can be from before the
+  // their first measured ResizeObserver entry. The cached size can be from before the
   // row left the range, and the mount-time measurement answers from it
   // (#1183), so that entry is measured as a first one. A node that replaces
   // another for the same key, or a node that moves to another key, is a row
@@ -825,10 +825,10 @@ export class Virtualizer<
 
       if (!this.isIndexInRange(index)) return
 
-      // Only the first entry counts, also when it is skipped.
-      const remounted = this._remountedNodes.delete(node)
+      // Only the first measured entry counts. A skipped one leaves the mark
+      // for the entry a smooth scroll replays when it stops travelling.
       if (this.shouldMeasureDuringScroll(index)) {
-        this._measuringRemount = remounted
+        this._measuringRemount = this._remountedNodes.delete(node)
         try {
           this.resizeItem(index, this.options.measureElement(node, entry, this))
         } finally {
