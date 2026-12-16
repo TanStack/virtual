@@ -33,17 +33,18 @@ describe('mounting into an already scrolled element', () => {
     // Nothing may write the default `initialOffset` over the position the
     // element is already at: several virtualizers can share one scroll
     // element, and a write of 0 sends all of them back to the top (#1479).
-    const written = scrollToFn.mock.calls[0]?.[0] ?? 1000
-    expect(written).toBe(1000)
+    expect(scrollToFn).toHaveBeenCalledTimes(1)
+    expect(scrollToFn.mock.calls[0][0]).toBe(1000)
   })
 
   test('still honours an explicit initialOffset on an element at the top', () => {
     const { scrollToFn } = mountVirtualizer(0, 1000)
-    expect(scrollToFn.mock.calls[0]?.[0] ?? 1000).toBe(1000)
+    expect(scrollToFn).toHaveBeenCalledTimes(1)
+    expect(scrollToFn.mock.calls[0][0]).toBe(1000)
   })
 
   test('writes nothing that moves an element that is already at the top', () => {
     const { scrollToFn } = mountVirtualizer(0)
-    expect(scrollToFn.mock.calls[0]?.[0] ?? 0).toBe(0)
+    expect(scrollToFn.mock.calls[0][0]).toBe(0)
   })
 })
