@@ -330,8 +330,9 @@ async function main() {
           process.stderr.write(
             `\n  ${lib.padEnd(9)} ${scenarioId.padEnd(28)} run ${r + 1}/${opts.runs} ... `,
           )
-          const page = await context.newPage()
+          let page
           try {
+            page = await context.newPage()
             const { scenario, metrics } = await runScenario(
               page,
               lib,
@@ -368,8 +369,9 @@ async function main() {
               ranAt: new Date().toISOString(),
               notes: 'error: ' + e.message,
             })
+          } finally {
+            await page?.close().catch(() => {})
           }
-          await page.close()
         }
       }
     }
