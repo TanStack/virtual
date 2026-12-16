@@ -2039,11 +2039,12 @@ export class Virtualizer<
         this.measurementsCache.forEach((item) => {
           this.itemSizeCache.set(item.key, item.size)
           // Keep the item's lane too: in 'estimate' mode it was picked before
-          // this size was known. Skip the first row, which always fills lanes
-          // in order, and lanes that don't fit this list or lane count.
+          // this size was known. Skip the 'estimate' first row, which always
+          // fills lanes in order, and lanes that don't fit this list or lane
+          // count.
           if (
             lanes > 1 &&
-            item.index >= lanes &&
+            (laneAssignmentMode === 'measured' || item.index >= lanes) &&
             item.index < count &&
             Number.isInteger(item.lane) &&
             item.lane >= 0 &&
@@ -2184,9 +2185,9 @@ export class Virtualizer<
             this.laneAssignments.set(laneKey, lane)
           }
         } else {
-          // No cache and not every lane seeded yet — seed lanes in order,
-          // matching the previous `i % lanes` fallback for the first row.
-          lane = i % this.options.lanes
+          // No cache and not every lane seeded yet — seed the first empty
+          // lane. A 'measured' lane cached by key may have taken another one.
+          lane = laneLastIndex.indexOf(undefined)
           start = paddingStart + scrollMargin
 
           if (shouldCacheLane) {
