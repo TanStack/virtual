@@ -1567,12 +1567,13 @@ export class Virtualizer<
     // A position past the end of a list that fits can also have no record:
     // the attach write of an offset that rows measured before the attach
     // moved (there was no element to record against), or a correction whose
-    // record a command dropped (a follow on append).
+    // record a command dropped (a follow on append). Not while a correction
+    // is held: the layout position is then the element's 0 plus the hold.
     const target = clamped?.target ?? this.scrollOffset
     if (
       committed &&
       target !== null &&
-      (clamped !== null || target > 0) &&
+      (clamped !== null || (target > 0 && this._holdOffset === 0)) &&
       this._isUnscrollable()
     ) {
       // The sizer is committed and did not grow, nor will it: the layout

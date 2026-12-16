@@ -381,6 +381,42 @@ test('iOS deferral: a positive delta at the end clamp still replays (growth abov
   })
 })
 
+test('iOS deferral: a held correction on an end-anchored list that fits is not adopted as 0 at the commit', () => {
+  // The element cannot scroll, but the layout position is the hold, not 0:
+  // the rows are exposed shifted by it. A smooth command keeps the hold
+  // (`_flushHoldIfReady` lets it travel), so the commit sees it.
+  withFakeIOSUserAgent(() => {
+    const { v, touch } = makeIOSTouchVirtualizer(
+      { scrollTop: 0, scrollHeight: 200 },
+      {
+        count: 3,
+        anchorTo: 'end',
+        observeElementRect: (
+          _inst: unknown,
+          cb: (rect: { width: number; height: number }) => void,
+        ) => {
+          cb({ width: 400, height: 200 })
+          return () => {}
+        },
+      },
+    )
+    touch('touchstart')
+    v.resizeItem(0, 100) // 150 → 200: still fits the 200px viewport
+    expect(v['_holdOffset']).toBe(50)
+    expect(v.scrollOffset).toBe(50)
+    touch('touchend')
+
+    v.scrollToOffset(50, { behavior: 'smooth' })
+    // The adapter commits the sizer, short by the hold.
+    expect(v.getTotalSize()).toBe(150)
+    v._willUpdate()
+
+    expect(v['_holdOffset']).toBe(50)
+    expect(v.scrollOffset).toBe(50)
+    expect(v['scrollState']?.lastTargetOffset).toBe(50)
+  })
+})
+
 // ─── #1307: orderings the hold has to get right, and ones to keep ───────────
 //
 // Each case asserts what the user sees (row positions, the element) through
