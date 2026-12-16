@@ -1,5 +1,25 @@
 # @tanstack/virtual-core
 
+## 3.22.0
+
+### Minor Changes
+
+- [#1461](https://github.com/TanStack/virtual/pull/1461) [`09f861e`](https://github.com/TanStack/virtual/commit/09f861e0aaf2e1acc04ab8934d8c4b1d9cacc0e5) - Add a `keepMeasured` option to `measure()`. `measure({ keepMeasured: true })` keeps the measured item sizes and lays out the other items again with the current `estimateSize`.
+
+### Patch Changes
+
+- [#1462](https://github.com/TanStack/virtual/pull/1462) [`3946d03`](https://github.com/TanStack/virtual/commit/3946d0383fee1b18af1ae95d2620ba0138d1ac91) - With `anchorTo: 'end'`, stop rebuilding the whole layout for every resized row in a single-lane list. A resize now reads the at-end state, the scroll correction and the row's current start from the pending resizes. A prepend that arrives before those resizes are built keeps the row at the scroll offset in place, also when `getItemKey` already returns the new keys.
+
+- [#1463](https://github.com/TanStack/virtual/pull/1463) [`4e956c2`](https://github.com/TanStack/virtual/commit/4e956c2f4e363fe592e1c7636b242c7cbbb0a084) - With `laneAssignmentMode: 'measured'`, cache each item's lane by its key, like its size, so items keep their lanes and the lanes stay level after items are prepended, removed or reordered.
+
+- [#1466](https://github.com/TanStack/virtual/pull/1466) [`1b342ce`](https://github.com/TanStack/virtual/commit/1b342cec3a2c50e117b90508612d3e377fe3d566) - Land `scrollToIndex` on its target when a size correction moves the element and not the target (a row in another lane, or corrections that cancel out at the target), instead of ending off target with `onSettled(false)`. A clamp retry recorded before the command retargets no longer writes over it.
+
+- [#1478](https://github.com/TanStack/virtual/pull/1478) [`3ff5e55`](https://github.com/TanStack/virtual/commit/3ff5e55a4198761f7254b9902a8660093efe78e5) - Stop rebuilding every row after a resized one in a single-lane list. When only row sizes changed since the last layout, the stored offsets are shifted by the size changes, so a resize near the top of a long list no longer walks all rows after it (17 ms to under 1 ms per layout at 1M rows).
+
+- [#1464](https://github.com/TanStack/virtual/pull/1464) [`0c1cfc9`](https://github.com/TanStack/virtual/commit/0c1cfc988316d9932f530067ec804a1b90f5220b) - Fix `scrollOffset` staying above 0 on an end-anchored list that fits its viewport when its rows were measured before the scroll element was attached (rows drawn with `initialRect`) or when `followOnAppend` filled it. Commands to the end, to the first row or to offset 0 now settle at once instead of waiting 5 seconds and reporting `onSettled(false)`.
+
+- [#1465](https://github.com/TanStack/virtual/pull/1465) [`acad66f`](https://github.com/TanStack/virtual/commit/acad66f1dcc433ef4437bbd3cffcc5f2b5ee2708) - Measure the rows a smooth scroll skipped on its way once it stops travelling. Before, rows still mounted when a smooth `scrollToIndex`, `scrollToOffset` or `scrollBy` ended kept their estimated size until they left the range.
+
 ## 3.21.1
 
 ### Patch Changes
