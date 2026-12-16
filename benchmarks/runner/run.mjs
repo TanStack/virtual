@@ -42,6 +42,8 @@ const ALL_SCENARIOS = [
   'jump-wide-variance-accuracy-10k',
   'scroll-up-dynamic-100k',
   'scroll-up-heavy-100k',
+  'scroll-down-dynamic-100k',
+  'scroll-down-dynamic-1m',
 ]
 
 function parseArgs() {
@@ -182,6 +184,8 @@ function makeTable(results, libs, scenarios) {
         'fast-scroll-dynamic-10k',
         'scroll-up-dynamic-100k',
         'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
       ],
     },
     {
@@ -192,24 +196,41 @@ function makeTable(results, libs, scenarios) {
         'fast-scroll-dynamic-10k',
         'scroll-up-dynamic-100k',
         'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
       ],
     },
     {
       title:
-        'Scroll-up visible shift — px a row moved without scroll input (lower is better)',
+        'Stepped scroll visible shift — px a row moved without scroll input (lower is better)',
       key: 'shiftPx',
-      scenarios: ['scroll-up-dynamic-100k', 'scroll-up-heavy-100k'],
+      scenarios: [
+        'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
+      ],
     },
     {
       title:
-        'Scroll-up blank frames — no row at the viewport center (lower is better)',
+        'Stepped scroll blank frames — no row at the viewport center (lower is better)',
       key: 'blankFrames',
-      scenarios: ['scroll-up-dynamic-100k', 'scroll-up-heavy-100k'],
+      scenarios: [
+        'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
+      ],
     },
     {
-      title: 'Scroll-up main-thread time per frame (lower is better, ms)',
+      title: 'Stepped scroll main-thread time per frame (lower is better, ms)',
       key: 'frameWorkMs',
-      scenarios: ['scroll-up-dynamic-100k', 'scroll-up-heavy-100k'],
+      scenarios: [
+        'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
+      ],
     },
     {
       title: 'Scroll-up row renders — heavy rows (lower is better)',

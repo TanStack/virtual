@@ -4,5 +4,7 @@ export const LIB_SCENARIO_EXCLUSIONS = {
     'mount-fixed-100k',
     'scroll-up-dynamic-100k',
     'scroll-up-heavy-100k',
+    'scroll-down-dynamic-100k',
+    'scroll-down-dynamic-1m',
   ],
 }
