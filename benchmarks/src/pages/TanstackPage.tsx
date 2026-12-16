@@ -84,7 +84,13 @@ export function TanstackPage({ scenario, directDom = false }: Props) {
             <div
               key={vi.key}
               data-index={vi.index}
-              ref={scenario.dynamic ? virtualizer.measureElement : undefined}
+              // Direct mode positions only rows registered through
+              // measureElement, so it needs the ref for fixed rows too.
+              ref={
+                scenario.dynamic || directDom
+                  ? virtualizer.measureElement
+                  : undefined
+              }
               className={'item ' + (vi.index % 2 === 0 ? 'even' : '')}
               style={{
                 position: 'absolute',
