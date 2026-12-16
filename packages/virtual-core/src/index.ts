@@ -509,6 +509,34 @@ function isAppendWithTrim(
   return true
 }
 
+function findListedAnchor(
+  index: number,
+  prevCount: number,
+  getPreviousKey: (index: number) => Key,
+  nextCount: number,
+  getNextKey: (index: number) => Key,
+  wasOnScreen: (index: number) => boolean,
+): number | null {
+  const listed = new Set<Key>()
+  for (let i = 0; i < nextCount; i++) listed.add(getNextKey(i))
+  if (listed.has(getPreviousKey(index))) return index
+  // The anchor is gone. Keep the next listed item where it is if it was on
+  // screen, otherwise the previous listed one, or the next one when nothing
+  // before it is listed.
+  let after: number | null = null
+  for (let i = index + 1; i < prevCount; i++) {
+    if (listed.has(getPreviousKey(i))) {
+      after = i
+      break
+    }
+  }
+  if (after !== null && wasOnScreen(after)) return after
+  for (let i = index - 1; i >= 0; i--) {
+    if (listed.has(getPreviousKey(i))) return i
+  }
+  return after
+}
+
 export class Virtualizer<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
@@ -976,8 +1004,25 @@ export class Virtualizer<
               measurements[0])
             : null
 
-        if (item) {
-          anchor = [item.key, this.getScrollOffset() - item.start]
+        const anchorItem = item
+          ? findListedAnchor(
+              item.index,
+              prevCount,
+              getPreviousKey,
+              nextCount,
+              merged.getItemKey,
+              (i) =>
+                notUndefined(measurements[i]).start <
+                this.getScrollOffset() + this.getSize(),
+            )
+          : null
+
+        if (anchorItem !== null) {
+          const anchorStart = notUndefined(measurements[anchorItem]).start
+          anchor = [
+            getPreviousKey(anchorItem),
+            this.getScrollOffset() - anchorStart,
+          ]
         }
 
         const behavior =
