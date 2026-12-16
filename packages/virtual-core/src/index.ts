@@ -465,8 +465,9 @@ const initialScrollPhase = (
 ): ScrollPhase =>
   behavior === 'smooth' ? (atTarget ? 'smoothLanded' : 'smooth') : 'instant'
 
-// A smooth scroll owns the position: size compensation, the prepend anchor
-// sync and far measurements hold off until it switches to instant writes.
+// A smooth scroll owns the position: size compensation and the prepend
+// anchor sync hold off until it switches to instant writes. Far measurements
+// hold off only while it travels (`shouldMeasureDuringScroll`).
 const isSmoothScroll = (state: ScrollState | null): state is ScrollState =>
   state?.phase === 'smooth' || state?.phase === 'smoothLanded'
 
@@ -530,6 +531,9 @@ export class Virtualizer<
   private set scrollState(next: ScrollState | null) {
     const prev = this._scrollState
     this._scrollState = next
+    if (prev?.phase === 'smooth' && next?.phase !== 'smooth') {
+      this.remeasureMountedRows()
+    }
     if (prev !== null && prev !== next && prev.onSettled) {
       const { onSettled, reached = false } = prev
       queueMicrotask(() => onSettled(reached))
@@ -1177,12 +1181,13 @@ export class Virtualizer<
   private cleanup = () => {
     this.unsubs.filter(Boolean).forEach((d) => d!())
     this.unsubs = []
+    // Ended before the disconnect: ending a smooth command observes the rows.
+    this.scrollState = null
     this.observer.disconnect()
     if (this.rafId != null && this.targetWindow) {
       this.targetWindow.cancelAnimationFrame(this.rafId)
       this.rafId = null
     }
-    this.scrollState = null
     // The element is let go of: give it back its overflow now. A stop the
     // next element needs starts afresh.
     this._momentumStop?.restore()
@@ -1845,6 +1850,7 @@ export class Virtualizer<
       // finishing one is now an instant scroll.
       if (this.scrollState.phase === 'smooth') {
         this.scrollState.phase = 'smoothLanded'
+        this.remeasureMountedRows()
       } else if (this.scrollState.phase === 'smoothFinishing') {
         this.scrollState.phase = 'instant'
       }
@@ -1890,6 +1896,7 @@ export class Virtualizer<
         } else if (this.scrollState.phase === 'smooth') {
           // The final approach is instant, but the animation can still report.
           this.scrollState.phase = 'smoothFinishing'
+          this.remeasureMountedRows()
         } else if (this.scrollState.phase === 'smoothLanded') {
           this.scrollState.phase = 'instant'
         }
@@ -2338,12 +2345,12 @@ export class Virtualizer<
 
   /**
    * Determines if an item at the given index should be measured during smooth scroll.
-   * During smooth scroll, only items within a buffer range around the target are measured
-   * to prevent items far from the target from pushing it away.
+   * While a smooth scroll travels, only items within a buffer range around the target
+   * are measured to prevent items far from the target from pushing it away.
    */
   private shouldMeasureDuringScroll = (index: number): boolean => {
-    // No scroll state or not smooth scroll - always allow measurements
-    if (!isSmoothScroll(this.scrollState)) {
+    // No scroll state or not travelling smoothly - always allow measurements
+    if (this.scrollState?.phase !== 'smooth') {
       return true
     }
 
@@ -2366,6 +2373,16 @@ export class Virtualizer<
     }
 
     return true
+  }
+
+  // The rows `shouldMeasureDuringScroll` skipped while a smooth scroll
+  // travelled had their only ResizeObserver entry ignored. Observe the
+  // mounted rows again once it stops travelling, so each reports its size.
+  private remeasureMountedRows = () => {
+    this.elementsCache.forEach((node) => {
+      this.observer.unobserve(node)
+      this.observer.observe(node)
+    })
   }
 
   private dropDisconnected = () => {

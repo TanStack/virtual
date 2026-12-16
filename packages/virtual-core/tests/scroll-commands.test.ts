@@ -3461,3 +3461,223 @@ test('onSettled: a scrollToEnd made on an empty list goes to the end of rows tha
   expect(onSettled).toHaveBeenCalledWith(true)
   expect(v.isAtEnd()).toBe(true)
 })
+
+// ─── rows a smooth command skipped are measured once it stops travelling ────
+// While a smooth scroll travels, rows far from its target are not measured,
+// at mount or at their ResizeObserver entry. A browser reports an entry
+// only once per size, so the rows still mounted when the scroll stops would
+// keep their estimate.
+
+type SmoothRow = {
+  index: number
+  isConnected: boolean
+  getAttribute: (name: string) => string | null
+}
+
+function setupSmoothBrowser() {
+  const viewport = 600
+  const rafs: Array<FrameRequestCallback> = []
+  let clock = 0
+  // A browser reports a newly observed element once, after the frame's
+  // animation frame callbacks.
+  const observed = new Set<SmoothRow>()
+  let deliver: ResizeObserverCallback | null = null
+  const mockWindow = {
+    requestAnimationFrame: (cb: FrameRequestCallback) => rafs.push(cb),
+    cancelAnimationFrame: () => {},
+    performance: { now: () => clock },
+    ResizeObserver: vi.fn(function (cb: ResizeObserverCallback) {
+      deliver = cb
+      return {
+        observe: (target: SmoothRow) => observed.add(target),
+        unobserve: (target: SmoothRow) => observed.delete(target),
+        disconnect: () => observed.clear(),
+      }
+    }),
+  }
+  const el = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollHeight: 0,
+    clientHeight: viewport,
+    offsetHeight: viewport,
+    ownerDocument: { defaultView: mockWindow },
+  }
+  const max = () => Math.max(0, el.scrollHeight - viewport)
+  const realSize = (index: number) => 30 + ((index * 37) % 50)
+  let smoothTarget: number | null = null
+  let reported = 0
+  let scrollCallback: ((offset: number, isScrolling: boolean) => void) | null =
+    null
+  const v = new Virtualizer({
+    count: 2000,
+    estimateSize: () => 50,
+    getScrollElement: () => el as any,
+    measureElement: (node) => realSize((node as unknown as SmoothRow).index),
+    scrollToFn: (offset, { adjustments = 0, behavior }) => {
+      const to = Math.round(Math.max(0, Math.min(offset + adjustments, max())))
+      if (behavior === 'smooth') {
+        smoothTarget = to
+      } else {
+        smoothTarget = null
+        el.scrollTop = to
+      }
+    },
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: viewport })
+      return () => {}
+    },
+    observeElementOffset: (_inst, cb) => {
+      scrollCallback = cb
+      cb(0, false)
+      return () => {}
+    },
+  })
+  const rows = new Map<number, SmoothRow>()
+  // What an adapter does on render: mount and measure the rows in the
+  // range, drop the others, and size the container.
+  const render = () => {
+    const items = v.getVirtualItems()
+    const keep = new Set(items.map((item) => item.index))
+    for (const item of items) {
+      let row = rows.get(item.index)
+      if (!row) {
+        const node: SmoothRow = {
+          index: item.index,
+          isConnected: true,
+          getAttribute: (name) =>
+            name === 'data-index' ? String(node.index) : null,
+        }
+        rows.set(item.index, (row = node))
+      }
+      v.measureElement(row as any)
+    }
+    let dropped = false
+    for (const [index, row] of rows) {
+      if (!keep.has(index)) {
+        row.isConnected = false
+        rows.delete(index)
+        dropped = true
+      }
+    }
+    if (dropped) v.measureElement(null)
+    v._willUpdate()
+    el.scrollHeight = v.getTotalSize()
+  }
+  // One frame: a smooth animation moves half the way, its scroll event
+  // comes in, then animation frame callbacks and ResizeObserver entries.
+  const frame = () => {
+    clock += 16
+    if (smoothTarget !== null) {
+      const step = (smoothTarget - el.scrollTop) / 2
+      el.scrollTop =
+        Math.abs(step) < 1 ? smoothTarget : Math.round(el.scrollTop + step)
+      if (el.scrollTop === smoothTarget) smoothTarget = null
+    }
+    if (el.scrollTop !== reported) {
+      reported = el.scrollTop
+      scrollCallback!(reported, true)
+    }
+    render()
+    rafs.splice(0).forEach((cb) => cb(clock))
+    if (observed.size > 0) {
+      const targets = [...observed]
+      observed.clear()
+      deliver!(
+        targets.map((target) => ({ target }) as unknown as ResizeObserverEntry),
+        {} as ResizeObserver,
+      )
+      render()
+    }
+  }
+  const frames = (n: number) => {
+    for (let i = 0; i < n; i++) frame()
+  }
+  // The mounted rows whose layout size is not the size of their element.
+  const unmeasured = () =>
+    v
+      .getVirtualItems()
+      .filter((item) => item.size !== realSize(item.index))
+      .map((item) => item.index)
+
+  v._willUpdate()
+  render()
+  frames(3)
+  // A user gesture stops a native smooth scroll.
+  const stopAnimation = () => {
+    smoothTarget = null
+  }
+  return { v, el, frame, frames, unmeasured, stopAnimation, observed }
+}
+
+test('a smooth scrollToOffset leaves no mounted row at its estimate', async () => {
+  const { v, frames, unmeasured } = setupSmoothBrowser()
+  const onSettled = vi.fn()
+
+  v.scrollToOffset(30000, { behavior: 'smooth', onSettled })
+  frames(60)
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(unmeasured()).toEqual([])
+})
+
+test('a smooth scrollBy leaves no mounted row at its estimate', async () => {
+  const { v, frames, unmeasured } = setupSmoothBrowser()
+  const onSettled = vi.fn()
+
+  v.scrollBy(400, { behavior: 'smooth', onSettled })
+  frames(60)
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(unmeasured()).toEqual([])
+})
+
+test('a smooth scrollToIndex measures the rows it skipped and still lands on its target', async () => {
+  const { v, el, frames, unmeasured } = setupSmoothBrowser()
+  const onSettled = vi.fn()
+
+  v.scrollToIndex(211, { align: 'start', behavior: 'smooth', onSettled })
+  frames(60)
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(unmeasured()).toEqual([])
+  expect(v.getMeasurements()[211]!.start).toBe(el.scrollTop)
+})
+
+test('rows a smooth scroll passes by are not measured while it travels', () => {
+  const { v, frame, unmeasured } = setupSmoothBrowser()
+
+  v.scrollToIndex(1000, { align: 'start', behavior: 'smooth' })
+  frame()
+
+  expect(v['scrollState']?.phase).toBe('smooth')
+  expect(unmeasured().length).toBeGreaterThan(0)
+})
+
+test('the rows a smooth scroll skipped are measured when it is cancelled', () => {
+  const { v, frame, frames, unmeasured, stopAnimation } = setupSmoothBrowser()
+
+  v.scrollToIndex(1000, { align: 'start', behavior: 'smooth' })
+  frame()
+  expect(unmeasured().length).toBeGreaterThan(0)
+
+  stopAnimation()
+  v.cancelScroll()
+  frames(1)
+
+  expect(unmeasured()).toEqual([])
+})
+
+test('unmounting during a smooth scroll leaves no row observed', () => {
+  const { v, frame, observed } = setupSmoothBrowser()
+  const unmount = v._didMount()
+
+  v.scrollToIndex(1000, { align: 'start', behavior: 'smooth' })
+  frame()
+  unmount()
+
+  expect(observed.size).toBe(0)
+})
