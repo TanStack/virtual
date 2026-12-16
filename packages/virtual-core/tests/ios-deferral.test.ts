@@ -357,6 +357,46 @@ test('iOS deferral: a shrink above the viewport at the end is held, and the size
   })
 })
 
+test('iOS deferral: a scroll element shrink held under a finger notifies, as the rows have moved', () => {
+  // One tall row, so the range is the same before and after: the held
+  // correction shifts the row, and only a notify tells the adapter.
+  withFakeIOSUserAgent(() => {
+    let rectCb: ((rect: { width: number; height: number }) => void) | null =
+      null
+    const onChange = vi.fn()
+    const { v, el, scrollToFn, scroll, touch } = makeIOSTouchVirtualizer(
+      { scrollTop: 800, scrollHeight: 1000 },
+      {
+        count: 1,
+        estimateSize: () => 1000,
+        anchorTo: 'end',
+        onChange,
+        observeElementRect: (_inst: unknown, cb: typeof rectCb) => {
+          rectCb = cb
+          cb!({ width: 400, height: 200 })
+          return () => {}
+        },
+      },
+    )
+    // Finger down, dragging at the end.
+    touch('touchstart')
+    scroll(800, true)
+    expect(v.getVirtualItems()[0]!.start).toBe(0)
+    onChange.mockClear()
+
+    el.clientHeight = 150
+    el.offsetHeight = 150
+    rectCb!({ width: 400, height: 150 })
+
+    // Held, not written: the finger owns the scroll position.
+    expect(scrollToFn).not.toHaveBeenCalled()
+    expect(v['_holdOffset']).toBe(50)
+    expect(v.getVirtualItems()[0]!.start).toBe(-50)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenLastCalledWith(v, true)
+  })
+})
+
 test('iOS deferral: a positive delta at the end clamp still replays (growth above does not clamp)', () => {
   // Complement to manifestation B: content GROWING above the viewport does
   // not clamp (the browser cannot shrink to fit growth), and the consumer's
