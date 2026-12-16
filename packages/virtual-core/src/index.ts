@@ -426,7 +426,12 @@ export interface VirtualizerOptions<
 type ScrollState = {
   // what we want
   index: number | null
+  // The alignment as asked for.
   align: ScrollAlignment
+  // For `auto`: the edge of the viewport the item was past when the command
+  // was written, so the edge it is brought to. Unset while the item is in
+  // view. The alignment is worked out from it and the item's size each frame.
+  autoEdge?: 'start' | 'end'
   // scrollToEnd. With a last item (`index`), track the DOM max scroll offset
   // instead of the item's offset.
   toEnd?: boolean
@@ -1307,6 +1312,8 @@ export class Virtualizer<
               offset,
               command: this.scrollState,
               target: () => this.getScrollStateTarget(this.scrollState!),
+              prevOffset: this.getScrollOffset(),
+              maxOffset: () => this.getMaxScrollOffset(),
             })
           ) {
             this.scrollState = null
@@ -1593,12 +1600,10 @@ export class Virtualizer<
     if (state === null || state.phase !== 'queued') return
     const { behavior } = state
     this.getMeasurements()
-    // An `auto` index target left unresolved because the row covered the
-    // viewport at the call is resolved here, so a smooth scroll passing
-    // through the row does not stop there.
+    // The fling has left the position at the call behind: an `auto` index
+    // target takes its edge from the position the command is written at.
     if (state.index != null && state.align === 'auto') {
-      const offsetInfo = this.getOffsetForIndex(state.index, 'auto')
-      if (offsetInfo) state.align = offsetInfo[1]
+      state.autoEdge = this.getAutoEdge(state.index)
     }
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
@@ -1755,7 +1760,7 @@ export class Virtualizer<
         ? undefined
         : state.toEnd
           ? ([Math.max(this.getMaxScrollOffset(), 0)] as const)
-          : this.getOffsetForIndex(state.index, state.align)
+          : this._getOffsetForIndex(state.index, state.align, state.autoEdge)
     return offsetInfo ? offsetInfo[0] : state.lastTargetOffset
   }
   private reconcileScroll() {
@@ -2879,7 +2884,37 @@ export class Virtualizer<
     return Math.max(Math.min(maxOffset, toOffset), 0)
   }
 
-  getOffsetForIndex = (index: number, align: ScrollAlignment = 'auto') => {
+  // The edge of the viewport an item is past, which is the edge `auto`
+  // brings it to. None for an item in view, or one that fills the viewport.
+  private getAutoEdge(index: number) {
+    const item =
+      this.getMeasurements()[
+        Math.max(0, Math.min(index, this.options.count - 1))
+      ]
+    if (!item) return
+    const size = this.getSize()
+    const scrollOffset = this.getScrollOffset()
+    const viewStart = scrollOffset + this.options.scrollPaddingStart
+    const viewEnd = scrollOffset + size - this.options.scrollPaddingEnd
+    // Like `scrollIntoView({ block: 'nearest' })`, an item larger than the
+    // viewport stays where it is when it fills it.
+    const isLarger = size > 0 && item.size > viewEnd - viewStart
+    if (isLarger && item.start <= viewStart && item.end >= viewEnd) return
+    if (item.end >= viewEnd) return 'end'
+    if (item.start <= viewStart) return 'start'
+    return
+  }
+
+  getOffsetForIndex = (index: number, align: ScrollAlignment = 'auto') =>
+    this._getOffsetForIndex(index, align)
+
+  // `autoEdge`: the edge an in-flight `auto` command brings the item to (see
+  // `ScrollState`), in place of the one the current position gives.
+  private _getOffsetForIndex(
+    index: number,
+    align: ScrollAlignment,
+    autoEdge = align === 'auto' ? this.getAutoEdge(index) : undefined,
+  ) {
     index = Math.max(0, Math.min(index, this.options.count - 1))
 
     const size = this.getSize()
@@ -2891,20 +2926,13 @@ export class Virtualizer<
     if (!item) return
 
     if (align === 'auto') {
-      const viewStart = scrollOffset + this.options.scrollPaddingStart
-      const viewEnd = scrollOffset + size - this.options.scrollPaddingEnd
-      // Like `scrollIntoView({ block: 'nearest' })`, an item larger than the
-      // viewport shows its start, and stays where it is when it fills it.
-      const isLarger = size > 0 && item.size > viewEnd - viewStart
-      if (isLarger && item.start <= viewStart && item.end >= viewEnd) {
-        return [scrollOffset, align] as const
-      } else if (item.end >= viewEnd) {
-        align = isLarger ? 'start' : 'end'
-      } else if (item.start <= viewStart) {
-        align = 'start'
-      } else {
-        return [scrollOffset, align] as const
-      }
+      if (autoEdge === undefined) return [scrollOffset, align] as const
+      // An item larger than the viewport shows its start.
+      const fits =
+        size <= 0 ||
+        item.size <=
+          size - this.options.scrollPaddingStart - this.options.scrollPaddingEnd
+      align = autoEdge === 'end' && fits ? 'end' : 'start'
     }
 
     // For the last item with 'end' alignment, use browser's actual max scroll
@@ -2983,9 +3011,17 @@ export class Virtualizer<
       if (onSettled) queueMicrotask(() => onSettled(false))
       return
     }
-    const [offset, align] = offsetInfo
+    const [offset] = offsetInfo
+    const autoEdge =
+      initialAlign === 'auto' ? this.getAutoEdge(index) : undefined
 
-    this._startScroll({ index, align }, offset, behavior, 'absolute', onSettled)
+    this._startScroll(
+      { index, align: initialAlign, autoEdge },
+      offset,
+      behavior,
+      'absolute',
+      onSettled,
+    )
   }
 
   scrollBy = (
@@ -3052,7 +3088,7 @@ export class Virtualizer<
   // scroll as landed; an offset target never does, so its first scroll
   // event is read as the user's (see the scroll handler in `_willUpdate`).
   private _startScroll(
-    target: Pick<ScrollState, 'index' | 'align' | 'toEnd'>,
+    target: Pick<ScrollState, 'index' | 'align' | 'toEnd' | 'autoEdge'>,
     offset: number,
     behavior: ScrollBehavior,
     kind: 'absolute' | 'relative',
