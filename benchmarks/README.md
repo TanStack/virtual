@@ -75,6 +75,7 @@ it's measuring — it just calls one global function per page.
 | `scroll-to-bottom-10k`    | 10,000  | 30 px  | no      | rAF-driven scroll, 1.5 s                                            |
 | `fast-scroll-dynamic-10k` | 10,000  | varies | yes     | rAF-driven scroll, 1.5 s                                            |
 | `jump-to-end-dynamic-10k` | 10,000  | varies | yes     | `scrollToIndex(9999)` then wait until scrollTop stable for 5 frames |
+| `scroll-up-dynamic-100k`  | 100,000 | varies | yes     | jump to the end, then scroll up 50 px per frame for 1.5 s           |
 
 ## Metrics
 
@@ -87,6 +88,8 @@ it's measuring — it just calls one global function per page.
 | `longFrames`   | Count of frames with inter-frame gap > 32 ms.                                                                                                                                                                                                                  |
 | `jankMs`       | Sum of frame durations > 50 ms during the action.                                                                                                                                                                                                              |
 | `memoryBytes`  | `performance.memory.usedJSHeapSize` after the scenario. Chromium only; ungated by `--enable-precise-memory-info`.                                                                                                                                              |
+| `shiftPx`      | Scroll-up only. Total px the row at the viewport center moved on screen without scroll input: rows measured above the viewport that the library did not correct for. 0 means nothing visibly jumped.                                                           |
+| `blankFrames`  | Scroll-up only. Frames with no row under the viewport center.                                                                                                                                                                                                  |
 
 ## Latest results — third-party libraries (medians of 5 runs each)
 

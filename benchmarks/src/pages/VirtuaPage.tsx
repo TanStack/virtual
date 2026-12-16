@@ -30,7 +30,9 @@ export function VirtuaPage({ scenario }: Props) {
 
   useEffect(() => {
     registerHarness({
-      getScrollContainer: () => hostRef.current,
+      // VList scrolls its own root element, not the host.
+      getScrollContainer: () =>
+        (hostRef.current?.firstElementChild as HTMLElement | null) ?? null,
       scrollToIndex: (i, opts) =>
         ref.current?.scrollToIndex(i, {
           align: opts?.align ?? 'start',
