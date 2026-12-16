@@ -1091,10 +1091,12 @@ export class Virtualizer<
         const anchorItem = newMeasurements[idx]
         // A rebuild that left the row where it was (an inline `getItemKey`
         // on an unchanged render) changes nothing; resolving it anyway
-        // would clamp a rubber-band offset to 0 on every render.
+        // would clamp a rubber-band offset to 0 on every render. Not an exact
+        // compare: a start from pending resizes or shifted offsets can differ
+        // from the rebuilt one by float noise with fractional sizes.
         if (
           anchorItem &&
-          (edgeKeysChanged || anchorItem.start !== anchorStart)
+          (edgeKeysChanged || Math.abs(anchorItem.start - anchorStart) > 0.01)
         ) {
           // Clamp to the reachable range's lower bound — anchorOffset may
           // have been derived from a transiently negative scrollOffset

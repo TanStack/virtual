@@ -255,6 +255,29 @@ test('an unchanged render with an inline getItemKey reads no layout and writes n
   expect(chat.virtualizer.scrollOffset).toBe(433.3)
 })
 
+test('an unchanged render after fractional resizes writes nothing', () => {
+  const chat = createChat({
+    count: 200,
+    offset: 3000.3,
+    options: { estimateSize: () => 33.37 },
+  })
+  // Resizes above the reader, each compensated and read back, leave the
+  // built starts with float noise a full rebuild does not have.
+  chat.virtualizer.resizeItem(2, 47.13)
+  chat.flush()
+  chat.virtualizer.resizeItem(5, 61.7)
+  chat.flush()
+  chat.virtualizer.resizeItem(11, 20.9)
+  chat.flush()
+  chat.writes.length = 0
+  const offset = chat.virtualizer.scrollOffset
+
+  chat.render()
+
+  expect(chat.writes).toEqual([])
+  expect(chat.virtualizer.scrollOffset).toBe(offset)
+})
+
 test('an unchanged render during a rubber-band bounce leaves the offset alone', () => {
   const chat = createChat({ offset: 0 })
   chat.scroll(-10, true)
