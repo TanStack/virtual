@@ -7,6 +7,7 @@ import {
   registerHarness,
 } from '../lib/harness'
 import { makeDataset } from '../lib/dataset'
+import { HeavyRow } from '../lib/heavyRow'
 import type { ScenarioInput } from '../scenarios/types'
 
 interface Props {
@@ -81,7 +82,11 @@ export function VirtuaPage({ scenario }: Props) {
               minHeight: scenario.dynamic ? undefined : scenario.itemSize,
             }}
           >
-            {data.text}
+            {scenario.heavy ? (
+              <HeavyRow item={data} index={index} />
+            ) : (
+              data.text
+            )}
           </div>
         )}
       </VList>

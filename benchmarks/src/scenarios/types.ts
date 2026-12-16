@@ -27,6 +27,8 @@ export interface ScenarioInput {
   itemSize: number
   /** If true, items vary in height by content; forces ResizeObserver storms. */
   dynamic: boolean
+  /** Render each row as a feed-style component (`HeavyRow`) instead of text. */
+  heavy?: boolean
   /** Which scripted action to run after mount. */
   action:
     | 'idle'
@@ -69,6 +71,9 @@ export interface ScenarioMetrics {
    * start to a task after it rendered. Covers scroll handlers, re-renders,
    * layout, ResizeObserver callbacks and paint. */
   frameWorkMs: number | null
+  /** Heavy scroll-up only: `HeavyRow` renders during the scroll. Fewer means
+   * the library re-rendered fewer rows that were already on screen. */
+  rowRenders: number | null
 }
 
 export interface ScenarioResult {
@@ -187,6 +192,16 @@ export const SCENARIOS: Array<ScenarioInput> = [
     count: 100_000,
     itemSize: 30,
     dynamic: true,
+    action: 'scroll-up',
+  },
+  {
+    // Same scroll-up, with rows that cost about what a real app row costs to
+    // render, so re-renders a library triggers show up in frameWorkMs.
+    id: 'scroll-up-heavy-100k',
+    count: 100_000,
+    itemSize: 30,
+    dynamic: true,
+    heavy: true,
     action: 'scroll-up',
   },
 ]
