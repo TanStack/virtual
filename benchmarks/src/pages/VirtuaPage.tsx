@@ -66,13 +66,12 @@ export function VirtuaPage({ scenario }: Props) {
         ref={ref}
         style={{ height: '100%' }}
         data={items}
-        item={({
-          data,
-          index,
-        }: {
-          data: (typeof items)[number]
-          index: number
-        }) => (
+        onScroll={() => {
+          // VList doesn't expose visible range directly; mark progress.
+          measuredSet.current.add(measuredSet.current.size)
+        }}
+      >
+        {(data, index) => (
           <div
             data-index={index}
             className={'item ' + (index % 2 === 0 ? 'even' : '')}
@@ -83,11 +82,7 @@ export function VirtuaPage({ scenario }: Props) {
             {data.text}
           </div>
         )}
-        onScroll={() => {
-          // VList doesn't expose visible range directly; mark progress.
-          measuredSet.current.add(measuredSet.current.size)
-        }}
-      />
+      </VList>
     </div>
   )
 }

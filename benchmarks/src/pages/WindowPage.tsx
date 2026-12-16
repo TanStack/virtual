@@ -49,7 +49,7 @@ export function WindowPage({ scenario }: Props) {
   )
 
   const hostRef = useRef<HTMLDivElement>(null)
-  const listRef = useListRef()
+  const listRef = useListRef(null)
   const dynamic = useDynamicRowHeight({ defaultRowHeight: scenario.itemSize })
 
   useEffect(() => {
