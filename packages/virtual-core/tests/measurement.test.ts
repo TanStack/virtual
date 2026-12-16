@@ -231,6 +231,61 @@ test('measure() should trigger a re-measurement on subsequent getMeasurements', 
   expect(after[0]!.size).toBe(100)
 })
 
+test('measure({ keepMeasured: true }) applies a new estimate and keeps measured sizes', () => {
+  let estimate = 50
+  const virtualizer = new Virtualizer({
+    count: 4,
+    estimateSize: () => estimate,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  virtualizer.resizeItem(1, 200)
+  virtualizer['getMeasurements']()
+  // A later index dirtied without a flush must not keep the old estimate
+  // for the items before it.
+  virtualizer.resizeItem(3, 30)
+
+  estimate = 100
+  virtualizer.measure({ keepMeasured: true })
+
+  const m = virtualizer['getMeasurements']()
+  expect(m.map((item) => [item.start, item.size])).toEqual([
+    [0, 100],
+    [100, 200],
+    [300, 100],
+    [400, 30],
+  ])
+  expect(virtualizer.getTotalSize()).toBe(430)
+})
+
+test('measure({ keepMeasured: true }) keeps lane assignments', () => {
+  let estimate = 50
+  const virtualizer = new Virtualizer({
+    count: 6,
+    lanes: 2,
+    estimateSize: () => estimate,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  virtualizer['getMeasurements']()
+  virtualizer.resizeItem(0, 300)
+  const lanesBefore = virtualizer['getMeasurements']().map((item) => item.lane)
+
+  estimate = 80
+  virtualizer.measure({ keepMeasured: true })
+
+  const m = virtualizer['getMeasurements']()
+  expect(m.map((item) => item.lane)).toEqual(lanesBefore)
+  expect(m[0]!.size).toBe(300)
+  expect(m.slice(1).map((item) => item.size)).toEqual([80, 80, 80, 80, 80])
+})
+
 test('resizeItem on unknown index is a no-op', () => {
   const virtualizer = new Virtualizer({
     count: 3,

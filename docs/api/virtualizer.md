@@ -38,7 +38,7 @@ estimateSize: (index: number) => number
 
 This function is passed the index of each item and should return the actual size (or estimated size if you will be dynamically measuring items with `virtualItem.measureElement`) for each item. This measurement should return either the width or height depending on the orientation of your virtualizer.
 
-Passing a new `estimateSize` function does not recalculate the item sizes the virtualizer already has. If the estimate depends on something that changes, such as the window width, pass a new [`getItemKey`](#getitemkey) function when it changes. The virtualizer then lays the items out again with the new estimate and keeps the sizes it measured with `measureElement`. If you already pass a `getItemKey`, add the value to its dependencies.
+Passing a new `estimateSize` function does not recalculate the item sizes the virtualizer already has. If the estimate depends on something that changes, such as the window width, call [`measure({ keepMeasured: true })`](#measure) when it changes. The virtualizer then lays the items out again with the new estimate and keeps the sizes it measured with `measureElement`.
 
 ```tsx
 const { width } = useWindowSize()
@@ -46,9 +46,14 @@ const { width } = useWindowSize()
 const virtualizer = useVirtualizer({
   // ...
   estimateSize: () => width / 10,
-  getItemKey: useCallback((index) => index, [width]),
 })
+
+useLayoutEffect(() => {
+  virtualizer.measure({ keepMeasured: true })
+}, [virtualizer, width])
 ```
+
+In React, call it in `useLayoutEffect`. In `useEffect`, the old layout can show for one frame.
 
 ## Optional Options
 
@@ -637,10 +642,12 @@ Returns the total size in pixels for the virtualized items. This measurement wil
 ### `measure`
 
 ```tsx
-measure: () => void
+measure: (options?: { keepMeasured?: boolean }) => void
 ```
 
-Resets any prev item measurements. Every item uses `estimateSize` again, including measured ones. A rendered item is measured again only when its size changes, so it can keep the estimated size. To apply a new `estimateSize`, see [`estimateSize`](#estimatesize).
+Resets any prev item measurements. Every item uses `estimateSize` again, including measured ones. A rendered item is measured again only when its size changes, so it can keep the estimated size. Call it when the real item sizes can change, for example after the width or the fonts change.
+
+With `keepMeasured: true`, the virtualizer keeps the sizes it measured and lays out the other items again with the current `estimateSize`. Use it when only the estimate changed. See [`estimateSize`](#estimatesize).
 
 ### `takeSnapshot`
 
