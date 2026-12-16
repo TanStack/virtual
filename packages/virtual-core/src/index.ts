@@ -1903,9 +1903,23 @@ export class Virtualizer<
         // 'smoothFinishing' stays as it is (its animation may still report)
         // until reconcile sees it at the target; 'instant' stays instant.
 
+        // A clamp retry recorded before this write would write its old
+        // target over it.
+        this._clampedAdjustment = null
         this._scrollToOffset(targetOffset, {
           behavior: keepSmooth ? 'smooth' : 'auto',
         })
+      } else if (
+        // A correction moved the element and not the target: a row in
+        // another lane, or deltas that cancel out at the target. Nothing
+        // else would bring the element back.
+        this.scrollState.index != null &&
+        this.scrollState.phase === 'instant' &&
+        this.pendingWrite === null &&
+        this._canWriteScroll()
+      ) {
+        this._clampedAdjustment = null
+        this._scrollToOffset(targetOffset, { behavior: 'auto' })
       }
     }
 
