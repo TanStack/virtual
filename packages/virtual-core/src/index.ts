@@ -545,6 +545,8 @@ export class Virtualizer<
   private _singleLaneMeasurements: {
     flat: Float64Array
     items: Array<TKey | VirtualItem<TKey>>
+    // Indices of `items` holding a VirtualItem instead of a key.
+    built: Array<number>
   } | null = null
   itemSizeCache = new Map<TKey, number>()
   private elementKeys = new WeakMap<TItemElement, TKey>()
@@ -2034,6 +2036,22 @@ export class Virtualizer<
         laneAssignmentMode,
         gap,
       } = measurementOptions
+      // Only resizeItem() ran since the last single-lane build: the built
+      // offsets plus the pending deltas are the new layout, so shift them
+      // instead of rebuilding every item after the first resize. resizeItem()
+      // caches the size under the current key, so a resized row whose key
+      // changed under the same options needs the rebuild.
+      const shiftResizes =
+        lanes === 1 &&
+        this.pendingResizes.length > 0 &&
+        this.canShiftFromPendingResizes() &&
+        this.pendingResizes.every(
+          ({ index }) =>
+            getMeasurementKey(this._singleLaneMeasurements!.items[index]!) ===
+            getItemKey(index),
+        )
+          ? this.pendingResizes
+          : null
       this.builtMeasurementOptions = measurementOptions
       this.builtItemSizeCacheVersion = itemSizeCacheVersion
       this.pendingResizes = []
@@ -2118,6 +2136,46 @@ export class Virtualizer<
       // per-item VirtualItem object allocation. We write start/size pairs
       // into a Float64Array and return a Proxy that builds VirtualItem
       // objects on demand (only the indices a consumer actually reads).
+      if (lanes === 1 && shiftResizes) {
+        const { flat, items, built } = this._singleLaneMeasurements!
+        // Read each resized size the way the rebuild below does, so a size
+        // the cache can't use falls back to the estimate there too.
+        const indices = Array.from(
+          new Set(shiftResizes.map((resize) => resize.index)),
+        ).sort((a, b) => a - b)
+        const deltas = indices.map((index) => {
+          const measured = itemSizeCache.get(getMeasurementKey(items[index]!))
+          const size =
+            typeof measured === 'number'
+              ? measured
+              : this.options.estimateSize(index)
+          const delta = size - flat[index * 2 + 1]!
+          flat[index * 2 + 1] = size
+          return delta
+        })
+        // A start moves by the deltas of the resized items before it.
+        let shift = 0
+        for (let k = 0; k < indices.length; k++) {
+          shift += deltas[k]!
+          if (shift === 0) continue
+          const end = k + 1 < indices.length ? indices[k + 1]! + 1 : count
+          for (let i = indices[k]! + 1; i < end; i++) flat[i * 2]! += shift
+        }
+        // VirtualItems built from the old offsets go back to their keys. Every
+        // view over `items`, the previous ones too, records into `built`.
+        let kept = 0
+        for (const index of built) {
+          if (index < indices[0]!) built[kept++] = index
+          else items[index] = getMeasurementKey(items[index]!)
+        }
+        built.length = kept
+
+        this._singleLaneMeasurements = { flat, items, built }
+        const view = createLazyMeasurementsView(items, flat, built)
+        this.measurementsCache = view
+        return view
+      }
+
       if (lanes === 1) {
         // Reuse flat backing if large enough; else grow (preserving data
         // before `min` to mirror the slice-and-rebuild contract).
@@ -2156,8 +2214,12 @@ export class Virtualizer<
           runningStart += size + gap
         }
 
-        this._singleLaneMeasurements = { flat, items }
-        const view = createLazyMeasurementsView(items, flat)
+        const built =
+          min === 0
+            ? []
+            : this._singleLaneMeasurements!.built.filter((index) => index < min)
+        this._singleLaneMeasurements = { flat, items, built }
+        const view = createLazyMeasurementsView(items, flat, built)
         this.measurementsCache = view
         return view
       }
