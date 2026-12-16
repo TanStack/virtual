@@ -1104,7 +1104,13 @@ test('changing gap invalidates cached measurements (multi-lane)', () => {
 
 // ─── ResizeObserver batching ─────────────────────────────────────────────────
 
-function setupResizeBatch(onChange: (instance: any, sync: boolean) => void) {
+function setupResizeBatch(
+  onChange: (instance: any, sync: boolean) => void,
+  options: {
+    lanes?: number
+    laneAssignmentMode?: 'estimate' | 'measured'
+  } = {},
+) {
   let roCallback: ResizeObserverCallback | null = null
   const observe = vi.fn()
   const unobserve = vi.fn()
@@ -1154,6 +1160,7 @@ function setupResizeBatch(onChange: (instance: any, sync: boolean) => void) {
       return () => {}
     },
     onChange,
+    ...options,
   })
   virtualizer._willUpdate()
   virtualizer.getVirtualItems()
@@ -1271,6 +1278,45 @@ test('ResizeObserver batch: a custom shouldAdjust sees shifted starts without a 
     { index: 4, start: 500, built },
   ])
   expect(virtualizer.scrollOffset).toBe(550)
+})
+
+test('ResizeObserver batch: multi-lane entries see starts shifted only by their own lane', () => {
+  const { virtualizer, sizes, deliver } = setupResizeBatch(() => {}, {
+    lanes: 2,
+  })
+  const seen: Array<{ index: number; start: number; built: number }> = []
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
+    item,
+    _delta,
+    instance,
+  ) => {
+    seen.push({
+      index: item.index,
+      start: item.start,
+      built: (instance as any).builtItemSizeCacheVersion,
+    })
+    return item.end < instance.getScrollOffset()
+  }
+  const built = (virtualizer as any).builtItemSizeCacheVersion
+  const lanes = virtualizer.getMeasurements().map((item) => item.lane)
+  expect(lanes.slice(6, 9)).toEqual([0, 1, 0])
+
+  sizes.set(6, 200)
+  sizes.set(7, 150)
+  sizes.set(8, 150)
+  deliver([6, 7, 8])
+
+  // Item 6 grew by 100 in lane 0, so item 8 below it now starts at 500.
+  // Item 7 is in lane 1 and keeps its start. No entry rebuilds the layout.
+  expect(seen).toEqual([
+    { index: 6, start: 300, built },
+    { index: 7, start: 300, built },
+    { index: 8, start: 500, built },
+  ])
+  expect(virtualizer.scrollOffset).toBe(600)
+  const measurements = virtualizer.getMeasurements()
+  expect(measurements[8]!.start).toBe(500)
+  expect(measurements[9]!.start).toBe(450)
 })
 
 test('ResizeObserver batch: a sync re-render does not drop queued entries (#1036)', () => {
