@@ -1,5 +1,30 @@
 # @tanstack/solid-virtual
 
+## 3.14.2
+
+### Patch Changes
+
+- Updated dependencies [[`3946d03`](https://github.com/TanStack/virtual/commit/3946d0383fee1b18af1ae95d2620ba0138d1ac91), [`09f861e`](https://github.com/TanStack/virtual/commit/09f861e0aaf2e1acc04ab8934d8c4b1d9cacc0e5), [`4e956c2`](https://github.com/TanStack/virtual/commit/4e956c2f4e363fe592e1c7636b242c7cbbb0a084), [`1b342ce`](https://github.com/TanStack/virtual/commit/1b342cec3a2c50e117b90508612d3e377fe3d566), [`3ff5e55`](https://github.com/TanStack/virtual/commit/3ff5e55a4198761f7254b9902a8660093efe78e5), [`0c1cfc9`](https://github.com/TanStack/virtual/commit/0c1cfc988316d9932f530067ec804a1b90f5220b), [`acad66f`](https://github.com/TanStack/virtual/commit/acad66f1dcc433ef4437bbd3cffcc5f2b5ee2708)]:
+  - @tanstack/virtual-core@3.22.0
+
+## 3.14.1
+
+### Patch Changes
+
+- Updated dependencies [[`b5dc193`](https://github.com/TanStack/virtual/commit/b5dc193fbbabf121bb189ee21256d20273088533), [`ba8a6ea`](https://github.com/TanStack/virtual/commit/ba8a6ea8756e16663c43b55a61aac8af31e11de9), [`9e81aac`](https://github.com/TanStack/virtual/commit/9e81aac3c3e6e8795a9be69c277fb57bc57bda2c), [`ac3748f`](https://github.com/TanStack/virtual/commit/ac3748fbecb42f16068403529ffb8de5fdeeb78e), [`5b3bdcf`](https://github.com/TanStack/virtual/commit/5b3bdcfb33616d7e748a1731aebfdae225ca8ce9), [`f0b539e`](https://github.com/TanStack/virtual/commit/f0b539efd00cd6a87e2f65b1b40892e913ee4e3d), [`96a9352`](https://github.com/TanStack/virtual/commit/96a9352b93dc903714ea0b9785ff19d79bb77f75), [`426e054`](https://github.com/TanStack/virtual/commit/426e054a4c5d646bceb44217a8b4c24ae422ee60)]:
+  - @tanstack/virtual-core@3.21.1
+
+## 3.14.0
+
+### Minor Changes
+
+- [#1140](https://github.com/TanStack/virtual/pull/1140) [`c5f49ba`](https://github.com/TanStack/virtual/commit/c5f49ba82a267fd2a510cb4dc47f229648c19b87) - Add an optional `TKey` type parameter to `VirtualItem`, `VirtualizerOptions`, `Virtualizer` and the adapters, to narrow the type of `virtualItem.key`, for Vue's `key` or `@types/react` versions that don't accept `bigint` keys, eg. `useVirtualizer<HTMLDivElement, HTMLDivElement, string>(...)`. It's not inferred from `getItemKey`, so existing code keeps the default `Key` type.
+
+### Patch Changes
+
+- Updated dependencies [[`c5f49ba`](https://github.com/TanStack/virtual/commit/c5f49ba82a267fd2a510cb4dc47f229648c19b87), [`f745afa`](https://github.com/TanStack/virtual/commit/f745afa8a9dd1eb84831f493411d6f7d7d24a8f6)]:
+  - @tanstack/virtual-core@3.21.0
+
 ## 3.13.61
 
 ### Patch Changes

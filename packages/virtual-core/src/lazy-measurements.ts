@@ -3,18 +3,21 @@
 // first indexed read, replacing the stored key. Saves the per-item object
 // allocation at large list counts where most items are never visible.
 
-import type { VirtualItem } from './index'
+import type { Key, VirtualItem } from './index'
 
-export function getMeasurementKey(
-  item: VirtualItem | VirtualItem['key'],
-): VirtualItem['key'] {
+export function getMeasurementKey<TKey extends Key>(
+  item: VirtualItem<TKey> | TKey,
+): TKey {
   return typeof item === 'object' ? item.key : item
 }
 
-export function createLazyMeasurementsView(
-  cache: Array<VirtualItem | VirtualItem['key']>,
+// `built` collects the indices whose VirtualItem this view constructed, so a
+// later shift of the offsets can refresh just those.
+export function createLazyMeasurementsView<TKey extends Key>(
+  cache: Array<VirtualItem<TKey> | TKey>,
   flat: Float64Array,
-): Array<VirtualItem> {
+  built: Array<number>,
+): Array<VirtualItem<TKey>> {
   const count = cache.length
   return new Proxy(cache, {
     get(target, prop, receiver) {
@@ -35,6 +38,7 @@ export function createLazyMeasurementsView(
                 end: s + flat[i * 2 + 1]!,
                 lane: 0,
               }
+              built.push(i)
             }
             return v
           }
@@ -43,5 +47,5 @@ export function createLazyMeasurementsView(
       }
       return Reflect.get(target, prop, receiver)
     },
-  }) as Array<VirtualItem>
+  }) as Array<VirtualItem<TKey>>
 }

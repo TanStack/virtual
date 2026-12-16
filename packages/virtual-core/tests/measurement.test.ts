@@ -231,6 +231,61 @@ test('measure() should trigger a re-measurement on subsequent getMeasurements', 
   expect(after[0]!.size).toBe(100)
 })
 
+test('measure({ keepMeasured: true }) applies a new estimate and keeps measured sizes', () => {
+  let estimate = 50
+  const virtualizer = new Virtualizer({
+    count: 4,
+    estimateSize: () => estimate,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  virtualizer.resizeItem(1, 200)
+  virtualizer['getMeasurements']()
+  // A later index dirtied without a flush must not keep the old estimate
+  // for the items before it.
+  virtualizer.resizeItem(3, 30)
+
+  estimate = 100
+  virtualizer.measure({ keepMeasured: true })
+
+  const m = virtualizer['getMeasurements']()
+  expect(m.map((item) => [item.start, item.size])).toEqual([
+    [0, 100],
+    [100, 200],
+    [300, 100],
+    [400, 30],
+  ])
+  expect(virtualizer.getTotalSize()).toBe(430)
+})
+
+test('measure({ keepMeasured: true }) keeps lane assignments', () => {
+  let estimate = 50
+  const virtualizer = new Virtualizer({
+    count: 6,
+    lanes: 2,
+    estimateSize: () => estimate,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  virtualizer['getMeasurements']()
+  virtualizer.resizeItem(0, 300)
+  const lanesBefore = virtualizer['getMeasurements']().map((item) => item.lane)
+
+  estimate = 80
+  virtualizer.measure({ keepMeasured: true })
+
+  const m = virtualizer['getMeasurements']()
+  expect(m.map((item) => item.lane)).toEqual(lanesBefore)
+  expect(m[0]!.size).toBe(300)
+  expect(m.slice(1).map((item) => item.size)).toEqual([80, 80, 80, 80, 80])
+})
+
 test('resizeItem on unknown index is a no-op', () => {
   const virtualizer = new Virtualizer({
     count: 3,
@@ -453,6 +508,78 @@ test('RO callback should remove disconnected node from elementsCache', () => {
 
   // elementsCache should no longer contain the disconnected node
   expect(virtualizer.elementsCache.has(3)).toBe(false)
+})
+
+test('RO callback finds a disconnected node without scanning elementsCache', () => {
+  let roCallback: ResizeObserverCallback | null = null
+  const MockResizeObserver = vi.fn(function (cb: ResizeObserverCallback) {
+    roCallback = cb
+    return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() }
+  })
+  const mockScrollElement = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollWidth: 1000,
+    scrollHeight: 5000,
+    offsetWidth: 400,
+    offsetHeight: 600,
+    ownerDocument: {
+      defaultView: {
+        requestAnimationFrame: vi.fn(),
+        cancelAnimationFrame: vi.fn(),
+        performance: { now: () => Date.now() },
+        ResizeObserver: MockResizeObserver,
+      },
+    },
+  } as unknown as HTMLDivElement
+
+  const virtualizer = new Virtualizer({
+    count: 10,
+    estimateSize: () => 50,
+    getScrollElement: () => mockScrollElement,
+    scrollToFn: vi.fn(),
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 600 })
+      return () => {}
+    },
+    observeElementOffset: (_inst, cb) => {
+      cb(0, false)
+      return () => {}
+    },
+  })
+  virtualizer._willUpdate()
+
+  const nodes = [0, 1, 2].map(
+    (index) =>
+      ({
+        getAttribute: (name: string) =>
+          name === 'data-index' ? String(index) : null,
+        getBoundingClientRect: () => ({ height: 50, width: 400 }),
+        isConnected: true,
+        setAttribute: vi.fn(),
+      }) as unknown as HTMLElement,
+  )
+  nodes.forEach((node) => virtualizer.measureElement(node))
+  ;(nodes[1] as any).isConnected = false
+
+  // With hundreds of rows detaching in one delivery, a scan per row adds
+  // up to rows². The node's own key is enough to find its entry.
+  const scan = vi.spyOn(virtualizer.elementsCache, Symbol.iterator)
+  roCallback!(
+    [
+      {
+        target: nodes[1]!,
+        contentRect: { height: 50, width: 400 } as DOMRectReadOnly,
+        borderBoxSize: [{ blockSize: 50, inlineSize: 400 }],
+        contentBoxSize: [{ blockSize: 50, inlineSize: 400 }],
+        devicePixelContentBoxSize: [{ blockSize: 50, inlineSize: 400 }],
+      } as ResizeObserverEntry,
+    ],
+    {} as ResizeObserver,
+  )
+
+  expect(scan).not.toHaveBeenCalled()
+  expect([...virtualizer.elementsCache.keys()]).toEqual([0, 2])
 })
 
 test('measureElement should not cache a 0 size for a node that is not connected yet', () => {
@@ -1032,7 +1159,13 @@ test('changing gap invalidates cached measurements (multi-lane)', () => {
 
 // ─── ResizeObserver batching ─────────────────────────────────────────────────
 
-function setupResizeBatch(onChange: (instance: any, sync: boolean) => void) {
+function setupResizeBatch(
+  onChange: (instance: any, sync: boolean) => void,
+  options: {
+    lanes?: number
+    laneAssignmentMode?: 'estimate' | 'measured'
+  } = {},
+) {
   let roCallback: ResizeObserverCallback | null = null
   const observe = vi.fn()
   const unobserve = vi.fn()
@@ -1082,6 +1215,7 @@ function setupResizeBatch(onChange: (instance: any, sync: boolean) => void) {
       return () => {}
     },
     onChange,
+    ...options,
   })
   virtualizer._willUpdate()
   virtualizer.getVirtualItems()
@@ -1146,6 +1280,98 @@ test('ResizeObserver batch: later entries see starts updated by earlier ones (#1
   deliver([3, 4])
 
   expect(virtualizer.scrollOffset).toBe(550)
+})
+
+test('a custom shouldAdjust sees the current size of a row resized twice before a rebuild', () => {
+  const sizes: Array<number> = []
+  const virtualizer = new Virtualizer({
+    count: 20,
+    estimateSize: () => 100,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+  virtualizer['getMeasurements']()
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item) => {
+    sizes.push(item.size)
+    return false
+  }
+
+  virtualizer.resizeItem(10, 200)
+  virtualizer.resizeItem(10, 250)
+
+  expect(sizes).toEqual([100, 200])
+})
+
+test('ResizeObserver batch: a custom shouldAdjust sees shifted starts without a rebuild per entry', () => {
+  const { virtualizer, sizes, deliver } = setupResizeBatch(() => {})
+  const seen: Array<{ index: number; start: number; built: number }> = []
+  // Same rule as the default for a re-measurement at rest.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
+    item,
+    _delta,
+    instance,
+  ) => {
+    seen.push({
+      index: item.index,
+      start: item.start,
+      built: (instance as any).builtItemSizeCacheVersion,
+    })
+    return item.end <= instance.getScrollOffset()
+  }
+  const built = (virtualizer as any).builtItemSizeCacheVersion
+
+  sizes.set(3, 200)
+  sizes.set(4, 150)
+  deliver([3, 4])
+
+  // Item 3 grew by 100 above item 4, so item 4 now starts at 500. The batch
+  // reads that from the pending resizes instead of rebuilding the layout.
+  expect(seen).toEqual([
+    { index: 3, start: 300, built },
+    { index: 4, start: 500, built },
+  ])
+  expect(virtualizer.scrollOffset).toBe(550)
+})
+
+test('ResizeObserver batch: multi-lane entries see starts shifted only by their own lane', () => {
+  const { virtualizer, sizes, deliver } = setupResizeBatch(() => {}, {
+    lanes: 2,
+  })
+  const seen: Array<{ index: number; start: number; built: number }> = []
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (
+    item,
+    _delta,
+    instance,
+  ) => {
+    seen.push({
+      index: item.index,
+      start: item.start,
+      built: (instance as any).builtItemSizeCacheVersion,
+    })
+    return item.end < instance.getScrollOffset()
+  }
+  const built = (virtualizer as any).builtItemSizeCacheVersion
+  const lanes = virtualizer.getMeasurements().map((item) => item.lane)
+  expect(lanes.slice(6, 9)).toEqual([0, 1, 0])
+
+  sizes.set(6, 200)
+  sizes.set(7, 150)
+  sizes.set(8, 150)
+  deliver([6, 7, 8])
+
+  // Item 6 grew by 100 in lane 0, so item 8 below it now starts at 500.
+  // Item 7 is in lane 1 and keeps its start. No entry rebuilds the layout.
+  expect(seen).toEqual([
+    { index: 6, start: 300, built },
+    { index: 7, start: 300, built },
+    { index: 8, start: 500, built },
+  ])
+  expect(virtualizer.scrollOffset).toBe(600)
+  const measurements = virtualizer.getMeasurements()
+  expect(measurements[8]!.start).toBe(500)
+  expect(measurements[9]!.start).toBe(450)
 })
 
 test('ResizeObserver batch: a sync re-render does not drop queued entries (#1036)', () => {
@@ -1412,6 +1638,8 @@ test('a remounted row whose first entry is skipped during a smooth scroll is re-
   virtualizer.scrollToIndex(90, { behavior: 'smooth' })
   deliver(row4, 100)
   virtualizer.cancelScroll()
+  // The cancel observes the row again, and its entry is the remount's first.
+  deliver(row4, 100)
 
   // At rest, row 4 spans the fold and grows at its bottom (#1218).
   scroll(450, false)

@@ -38,6 +38,23 @@ estimateSize: (index: number) => number
 
 This function is passed the index of each item and should return the actual size (or estimated size if you will be dynamically measuring items with `virtualItem.measureElement`) for each item. This measurement should return either the width or height depending on the orientation of your virtualizer.
 
+Passing a new `estimateSize` function does not recalculate the item sizes the virtualizer already has. If the estimate depends on something that changes, such as the window width, call [`measure({ keepMeasured: true })`](#measure) when it changes. The virtualizer then lays the items out again with the new estimate and keeps the sizes it measured with `measureElement`.
+
+```tsx
+const { width } = useWindowSize()
+
+const virtualizer = useVirtualizer({
+  // ...
+  estimateSize: () => width / 10,
+})
+
+useLayoutEffect(() => {
+  virtualizer.measure({ keepMeasured: true })
+}, [virtualizer, width])
+```
+
+In React, call it in `useLayoutEffect`. In `useEffect`, the old layout can show for one frame.
+
 ## Optional Options
 
 ### `enabled`
@@ -137,6 +154,19 @@ getItemKey?: (index: number) => Key
 ```
 
 This function is passed the index of each item and should return a unique key for that item. The default functionality of this function is to return the index of the item, but you should override this when possible to return a unique identifier for each item across the entire set.
+
+`Key` is `number | string | bigint`. To narrow the type of `virtualItem.key`, pass the key type as the third type parameter, for example when Vue's `key` or your version of `@types/react` does not accept `bigint` keys. The key type is not inferred from `getItemKey`, so it stays `Key` unless you pass it:
+
+```tsx
+const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement, string>({
+  count: items.length,
+  getScrollElement: () => parentRef.current,
+  estimateSize: () => 35,
+  getItemKey: (index) => items[index].id,
+})
+```
+
+A virtualizer with a narrowed key type is not assignable to `Virtualizer<TScrollElement, TItemElement>`. If your own helpers accept any virtualizer, type them with `Virtualizer<TScrollElement, TItemElement, any>`.
 
 **Note:** The virtualizer automatically invalidates its measurement cache when measurement-affecting options change, ensuring `getTotalSize()` and other measurements return fresh values. While the virtualizer intelligently tracks which options actually affect measurements, it's still better to memoize `getItemKey` (e.g., using `useCallback` in React) to avoid unnecessary recalculations.
 
@@ -315,6 +345,8 @@ Controls when lane assignments are cached in a masonry layout.
 
 - `'estimate'` (default): lane assignments are cached immediately based on `estimateSize`. This keeps items from jumping between lanes, but assignments may be suboptimal when the estimate is inaccurate.
 - `'measured'`: lane caching is deferred until items are measured via `measureElement`, so assignments reflect actual measured sizes. After the initial measurement, lanes are cached and remain stable.
+
+With `'estimate'`, measured sizes that differ from `estimateSize` make the lanes drift apart as the list grows. Items next to each other on screen then have indexes far apart, and since the rendered range is one block of consecutive indexes, it also includes the off-screen items between them. For example, with 4 lanes, 5,000 items estimated at 250px and measured between 100px and 400px, about 90 items render while about 22 are visible. If your item sizes vary a lot and you measure them with `measureElement`, use `'measured'`, which assigns lanes from the first measured sizes and avoids most of this drift. Lanes stay fixed after that, so items that change size later can still make the lanes uneven.
 
 ### `anchorTo`
 
@@ -568,7 +600,7 @@ A few cases to know about:
 - A command made before the virtualizer has its scroll element, or with `enabled: false`, reports `false`: nothing is scrolled.
 - A target is clamped to what the list can scroll to, so a `scrollToOffset` past the end reports `true` at the end.
 - The scroll that [`followOnAppend`](#followonappend) makes for appended items replaces a command in flight. A `scrollToEnd` carries on as that scroll and reports when it lands; any other command reports `false`. While items keep being appended before each of these scrolls has landed, the `scrollToEnd` does not report: it reports once they stop.
-- On an empty list `scrollToIndex` reports `false`, as there is no item to go to, and `scrollToEnd` reports `true`. If items arrive before that `scrollToEnd` is over, it goes to their end and reports from there.
+- On an empty list `scrollToIndex` reports `false`, as there is no item to go to. It also reports `false` if the list is empty on a frame before the command settles. `scrollToEnd` reports `true` on an empty list. If items arrive before that `scrollToEnd` is over, it goes to their end and reports from there.
 - A user scroll ends an instant `scrollToIndex` or `scrollToEnd` straight away. It does not end a `scrollToOffset`, a `scrollBy`, or a smooth scroll that is still travelling: `onSettled` then reports `false` only when the virtualizer gives up on the target, about five seconds later, or `true` if the position is back at the target before that.
 
 ### `cancelScroll`
@@ -612,10 +644,12 @@ Returns the total size in pixels for the virtualized items. This measurement wil
 ### `measure`
 
 ```tsx
-measure: () => void
+measure: (options?: { keepMeasured?: boolean }) => void
 ```
 
-Resets any prev item measurements.
+Resets any prev item measurements. Every item uses `estimateSize` again, including measured ones. A rendered item is measured again only when its size changes, so it can keep the estimated size. Call it when the real item sizes can change, for example after the width or the fonts change.
+
+With `keepMeasured: true`, the virtualizer keeps the sizes it measured and lays out the other items again with the current `estimateSize`. Use it when only the estimate changed. See [`estimateSize`](#estimatesize).
 
 ### `takeSnapshot`
 
@@ -669,6 +703,8 @@ Call it each time an item's element mounts, not later. The first ResizeObserver 
 ```
 
 By default the `measureElement` virtualizer option is configured to measure elements with `getBoundingClientRect()`.
+
+> ⚠️ Give columns that size to their content a fixed width, or a minimum width that fits every row. This applies to a table with `table-layout: auto` and to grid columns sized `auto`, `min-content` or `max-content`. Only the rendered rows decide how wide such a column is, so scrolling changes the column width, which changes how rows wrap and how tall they are, which changes the rendered range again. That layout can't settle, and the list can jump back and forth near the same offset. `table-layout: fixed` or fixed `grid-template-columns` widths break the loop.
 
 ### `resizeItem`
 

@@ -96,6 +96,30 @@ test('multi-lane virtualizer renders whole rows with overscan (#1036)', () => {
   expect(indexes[indexes.length - 1]! % 5).toBe(4)
 })
 
+test('multi-lane range stops at the viewport when a lane has no more items', () => {
+  // Item 0 fills lane 0 past the viewport, so every later item goes to
+  // lane 1. Lane 1 items 5001..5012 fill the 600px viewport at 250_000.
+  const virtualizer = new Virtualizer({
+    count: 10_000,
+    lanes: 2,
+    overscan: 0,
+    estimateSize: (index) => (index === 0 ? 1_000_000 : 50),
+    initialRect: { width: 400, height: 600 },
+    initialOffset: 250_000,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  const indexes = virtualizer.getVirtualIndexes()
+  // Item 0 is still on screen, and the range is contiguous, so it starts at 0.
+  expect(indexes[0]).toBe(0)
+  expect(indexes[indexes.length - 1]).toBeGreaterThanOrEqual(5012)
+  expect(indexes[indexes.length - 1]).toBeLessThan(5020)
+  expect(virtualizer.getTotalSize()).toBe(1_000_000)
+})
+
 test('defaultRangeExtractor: single item range', () => {
   const result = defaultRangeExtractor({
     startIndex: 5,

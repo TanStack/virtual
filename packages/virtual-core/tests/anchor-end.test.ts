@@ -492,6 +492,80 @@ test('anchorTo:end stays pinned across consecutive resizes when the scrollTop wr
   expect(scrollToFn.mock.calls[0]![1].adjustments).toBe(80)
 })
 
+test('anchorTo:end follows several resizes at the end without rebuilding the layout for each', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 800,
+  })
+  const built = (virtualizer as any).builtItemSizeCacheVersion
+
+  virtualizer.resizeItem(17, 70)
+  virtualizer.resizeItem(18, 60)
+  virtualizer.resizeItem(19, 90)
+
+  // Each growth at the end is followed by its own delta, and the end is read
+  // from the pending resizes instead of a rebuilt layout.
+  expect((virtualizer as any).builtItemSizeCacheVersion).toBe(built)
+  expect(scrollToFn.mock.calls.map(([, o]) => o.adjustments)).toEqual([
+    20, 10, 40,
+  ])
+  expect(virtualizer.getTotalSize()).toBe(1070)
+})
+
+test('anchorTo:end follows a resize at the end when the custom predicate reads the total size', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 800,
+  })
+  // Reading the total size rebuilds the layout with the pending resizes.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (_item, _d, v) => {
+    v.getTotalSize()
+    return false
+  }
+
+  virtualizer.resizeItem(17, 30)
+  virtualizer.resizeItem(18, 60)
+
+  expect(scrollToFn.mock.calls.map(([, o]) => o.adjustments)).toEqual([-20, 10])
+  expect(virtualizer.scrollOffset).toBe(790)
+})
+
+test('anchorTo:end compares a first measurement with the row start after an earlier correction', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer } = createChatVirtualizer({ messages, offset: 300 })
+
+  // Row 5 (250..300) is above the fold: its growth moves the offset to 330.
+  virtualizer.resizeItem(5, 80)
+  expect(virtualizer.scrollOffset).toBe(330)
+  // Row 6 now starts at 330, at the fold, so its shrink is not compensated.
+  virtualizer.resizeItem(6, 40)
+  expect(virtualizer.scrollOffset).toBe(330)
+})
+
+test('anchorTo:end keeps the row at the offset when rows are prepended before a pending resize is built', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 400,
+  })
+  const readingKey = virtualizer.getVirtualItemForOffset(400)!.key
+  virtualizer.getVirtualItems()
+
+  // A row above the viewport grows (the offset follows it to 430), and the
+  // next render prepends two rows. The stable key callback already returns
+  // the new keys.
+  virtualizer.resizeItem(2, 80)
+  expect(virtualizer.scrollOffset).toBe(430)
+  messages.unshift({ id: 'new-1' }, { id: 'new-0' })
+  virtualizer.setOptions({ ...virtualizer.options, count: messages.length })
+  virtualizer._willUpdate()
+
+  expect(scrollToFn.mock.calls.at(-1)?.[0]).toBe(530)
+  expect(virtualizer.getVirtualItemForOffset(530)?.key).toBe(readingKey)
+})
+
 test('anchorTo:end does not follow streaming growth when user is away from end', () => {
   const messages = Array.from({ length: 8 }, (_, i) => ({ id: `m-${i}` }))
   const { virtualizer, scrollToFn } = createChatVirtualizer({
@@ -850,3 +924,206 @@ test('#1258: cleanup drops a pending clamped write', () => {
 
   expect(virtualizer['_clampedAdjustment']).toBeNull()
 })
+
+// ─── A list that fits the viewport, its offset moved where nothing records it ─
+// Rows estimated at 50px measure 100px: each measurement keeps the end pinned
+// and moves `scrollOffset` by 50, while the element, whose content fits its
+// 600px viewport, stays at 0 and reports no scroll event. When the rows are
+// measured before the element is attached (rows drawn with `initialRect`, as
+// on any mount where the refs run before the effect), the attach writes the
+// moved offset and nothing records that the browser clamped it. A follow on
+// append drops the record the same way.
+
+function createShortEndList({
+  scroller = 'element',
+  count,
+  initialRect = false,
+  followOnAppend = false,
+}: {
+  scroller?: 'element' | 'window'
+  count: number
+  initialRect?: boolean
+  followOnAppend?: boolean
+}) {
+  const rafs: Array<FrameRequestCallback> = []
+  // The browser never lets the content be shorter than the viewport.
+  const content = { height: 600 }
+  const position = { offset: 0 }
+  const win = {
+    requestAnimationFrame: (cb: FrameRequestCallback) => rafs.push(cb),
+    cancelAnimationFrame: () => {},
+    performance: { now: () => 0 },
+    ResizeObserver: vi.fn(function () {
+      return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() }
+    }),
+    get scrollY() {
+      return position.offset
+    },
+    scrollX: 0,
+    innerHeight: 600,
+    innerWidth: 400,
+    document: {
+      documentElement: {
+        get scrollHeight() {
+          return content.height
+        },
+        scrollWidth: 400,
+      },
+    },
+    get window() {
+      return win
+    },
+  }
+  const scrollElement =
+    scroller === 'element'
+      ? {
+          get scrollTop() {
+            return position.offset
+          },
+          scrollLeft: 0,
+          get scrollHeight() {
+            return content.height
+          },
+          scrollWidth: 400,
+          clientHeight: 600,
+          clientWidth: 400,
+          ownerDocument: { defaultView: win },
+        }
+      : win
+  let currentCount = count
+  let changed = false
+  const makeOptions = () => ({
+    count: currentCount,
+    estimateSize: () => 50,
+    onChange: () => {
+      changed = true
+    },
+    anchorTo: 'end' as const,
+    followOnAppend,
+    getScrollElement: () => scrollElement as unknown as HTMLDivElement,
+    scrollToFn: (offset: number, { adjustments = 0 }) => {
+      position.offset = Math.max(
+        0,
+        Math.min(offset + adjustments, content.height - 600),
+      )
+    },
+    observeElementRect: (
+      _instance: unknown,
+      cb: (rect: { width: number; height: number }) => void,
+    ) => {
+      cb({ width: 400, height: 600 })
+      return () => {}
+    },
+    // Like the real observers: nothing is reported when subscribing, and an
+    // element that does not move reports nothing.
+    observeElementOffset: () => () => {},
+    ...(initialRect ? { initialRect: { width: 400, height: 600 } } : {}),
+  })
+  const virtualizer = new Virtualizer(makeOptions())
+  // An adapter render: the rows and the sizer are drawn, the row refs
+  // measure each row at 100px, then the layout effect runs.
+  const render = () => {
+    changed = false
+    virtualizer.setOptions(makeOptions())
+    const items = virtualizer.getVirtualItems()
+    content.height = Math.max(virtualizer.getTotalSize(), 600)
+    for (const item of items) {
+      virtualizer.measureElement({
+        isConnected: true,
+        getAttribute: () => String(item.index),
+        offsetHeight: 100,
+      } as unknown as Element)
+    }
+    virtualizer._willUpdate()
+  }
+  // The adapter renders again for as long as a render changes the layout.
+  const renders = () => {
+    for (let i = 0; i < 10; i++) {
+      render()
+      if (!changed) return
+    }
+    throw new Error('the renders do not settle')
+  }
+  return {
+    virtualizer,
+    position,
+    mount: renders,
+    setCount(next: number) {
+      currentCount = next
+      renders()
+    },
+    frames(n: number) {
+      for (let i = 0; i < n; i++) rafs.splice(0).forEach((cb) => cb(0))
+    },
+  }
+}
+
+test.each([
+  { scroller: 'element' as const, initialRect: true },
+  { scroller: 'window' as const, initialRect: true },
+  { scroller: 'element' as const, initialRect: false },
+  { scroller: 'window' as const, initialRect: false },
+])(
+  'anchorTo end: a list that fits the viewport is at 0 after mount ($scroller, initialRect $initialRect)',
+  ({ scroller, initialRect }) => {
+    const { virtualizer, position, mount } = createShortEndList({
+      scroller,
+      count: 5,
+      initialRect,
+    })
+    mount()
+
+    expect(virtualizer.getTotalSize()).toBe(500)
+    expect(position.offset).toBe(0)
+    expect(virtualizer.scrollOffset).toBe(0)
+  },
+)
+
+test('anchorTo end: a list that fits the viewport is at 0 after rows arrive with followOnAppend', () => {
+  const { virtualizer, position, mount, setCount } = createShortEndList({
+    count: 0,
+    followOnAppend: true,
+  })
+  mount()
+  setCount(5)
+
+  expect(virtualizer.getTotalSize()).toBe(500)
+  expect(position.offset).toBe(0)
+  expect(virtualizer.scrollOffset).toBe(0)
+})
+
+test.each([
+  {
+    command: 'scrollToEnd()',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToEnd({ onSettled }),
+  },
+  {
+    command: 'scrollToIndex(0)',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToIndex(0, { align: 'start', onSettled }),
+  },
+  {
+    command: 'scrollToOffset(0)',
+    run: (v: Virtualizer<any, any>, onSettled: (reached: boolean) => void) =>
+      v.scrollToOffset(0, { onSettled }),
+  },
+])(
+  'anchorTo end: $command settles at once on a list that fits the viewport, measured before the attach',
+  async ({ run }) => {
+    const { virtualizer, position, mount, frames } = createShortEndList({
+      count: 5,
+      initialRect: true,
+    })
+    mount()
+    const onSettled = vi.fn()
+
+    run(virtualizer, onSettled)
+    frames(3)
+    await Promise.resolve()
+
+    expect(position.offset).toBe(0)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+  },
+)

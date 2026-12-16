@@ -9,6 +9,7 @@ Same data, same scenarios, same harness — driven by Playwright against a real 
 | id                             | What it measures                                                          |
 | ------------------------------ | ------------------------------------------------------------------------- |
 | `tanstack`                     | Headless `@tanstack/react-virtual` + plain DOM rows                       |
+| `tanstack-direct`              | Same as `tanstack`, with `directDomUpdates: true`                         |
 | `tanstack-rac`                 | TanStack virtual + `role="listbox"` / `role="option"` (no RAC collection) |
 | `rac-listbox`                  | React Aria `ListBox` only — collection overhead, all items in DOM         |
 | `rac`                          | React Aria `Virtualizer` + `ListBox` — full integrated stack              |
@@ -65,16 +66,20 @@ it's measuring — it just calls one global function per page.
 
 ## Scenarios
 
-| id                        | items   | size   | dynamic | action                                                              |
-| ------------------------- | ------- | ------ | ------- | ------------------------------------------------------------------- |
-| `mount-fixed-1k`          | 1,000   | 30 px  | no      | idle (just mount)                                                   |
-| `mount-fixed-10k`         | 10,000  | 30 px  | no      | idle                                                                |
-| `mount-fixed-100k`        | 100,000 | 30 px  | no      | idle                                                                |
-| `mount-dynamic-1k`        | 1,000   | varies | yes     | wait for total size to settle                                       |
-| `mount-dynamic-10k`       | 10,000  | varies | yes     | wait for total size to settle                                       |
-| `scroll-to-bottom-10k`    | 10,000  | 30 px  | no      | rAF-driven scroll, 1.5 s                                            |
-| `fast-scroll-dynamic-10k` | 10,000  | varies | yes     | rAF-driven scroll, 1.5 s                                            |
-| `jump-to-end-dynamic-10k` | 10,000  | varies | yes     | `scrollToIndex(9999)` then wait until scrollTop stable for 5 frames |
+| id                         | items     | size   | dynamic | action                                                                                                  |
+| -------------------------- | --------- | ------ | ------- | ------------------------------------------------------------------------------------------------------- |
+| `mount-fixed-1k`           | 1,000     | 30 px  | no      | idle (just mount)                                                                                       |
+| `mount-fixed-10k`          | 10,000    | 30 px  | no      | idle                                                                                                    |
+| `mount-fixed-100k`         | 100,000   | 30 px  | no      | idle                                                                                                    |
+| `mount-dynamic-1k`         | 1,000     | varies | yes     | wait for total size to settle                                                                           |
+| `mount-dynamic-10k`        | 10,000    | varies | yes     | wait for total size to settle                                                                           |
+| `scroll-to-bottom-10k`     | 10,000    | 30 px  | no      | rAF-driven scroll, 1.5 s                                                                                |
+| `fast-scroll-dynamic-10k`  | 10,000    | varies | yes     | rAF-driven scroll, 1.5 s                                                                                |
+| `jump-to-end-dynamic-10k`  | 10,000    | varies | yes     | `scrollToIndex(9999)` then wait until scrollTop stable for 5 frames                                     |
+| `scroll-up-dynamic-100k`   | 100,000   | varies | yes     | jump to the end, then scroll up 50 px per frame for 1.5 s                                               |
+| `scroll-up-heavy-100k`     | 100,000   | varies | yes     | same as `scroll-up-dynamic-100k`, rows are a feed-style component (`HeavyRow`, ~40 nodes, not memoized) |
+| `scroll-down-dynamic-100k` | 100,000   | varies | yes     | scroll down from the top 50 px per frame for 1.5 s                                                      |
+| `scroll-down-dynamic-1m`   | 1,000,000 | varies | yes     | same, 1M items (mount includes generating the dataset)                                                  |
 
 ## Metrics
 
@@ -87,6 +92,10 @@ it's measuring — it just calls one global function per page.
 | `longFrames`   | Count of frames with inter-frame gap > 32 ms.                                                                                                                                                                                                                  |
 | `jankMs`       | Sum of frame durations > 50 ms during the action.                                                                                                                                                                                                              |
 | `memoryBytes`  | `performance.memory.usedJSHeapSize` after the scenario. Chromium only; ungated by `--enable-precise-memory-info`.                                                                                                                                              |
+| `shiftPx`      | Scroll-up / scroll-down only. Total px the row at the viewport center moved on screen without scroll input: rows measured above the viewport that the library did not correct for. 0 means nothing visibly jumped.                                             |
+| `blankFrames`  | Scroll-up / scroll-down only. Frames with no row under the viewport center.                                                                                                                                                                                    |
+| `frameWorkMs`  | Scroll-up / scroll-down only. Average main-thread time per frame, from the frame's start to a task after it rendered: scroll handlers, re-renders, layout, `ResizeObserver` callbacks and paint.                                                               |
+| `rowRenders`   | Heavy scroll-up only. `HeavyRow` renders during the scroll. Rows already on screen that re-render count too, so fewer is better.                                                                                                                               |
 
 ## Latest results — third-party libraries (medians of 5 runs each)
 

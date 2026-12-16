@@ -1079,9 +1079,10 @@ test('a clamped write reported again at rest does not cancel scrollToIndex', () 
 
 test('a correction that moves the element off an unmoved target ends the scrollToIndex', () => {
   // A predicate that compensates rows below the target too: the element
-  // moves, the target does not, and reconcile writes only a target that
-  // moved. The command ends at the correction's echo rather than holding
-  // until the safety valve.
+  // moves, the target does not. The correction's echo at rest arrives before
+  // any frame (as with `scrollend`), so reconcile cannot write the target
+  // again, and the command ends there rather than holding until the safety
+  // valve.
   const { v, el, scroll, frame } = setupHandDrivenScroll()
   v.shouldAdjustScrollPositionOnItemSizeChange = () => true
 
@@ -1095,6 +1096,83 @@ test('a correction that moves the element off an unmoved target ends the scrollT
   scroll(1050, false)
 
   expect(v.scrollState).toBeNull()
+})
+
+// ─── a write after the command's last one ────────────────────────────────────
+// Reconcile used to write only a target that moved, so a later write that
+// left the element off an unmoved target was never undone, and the command
+// ended there with onSettled(false).
+
+test('scrollToIndex lands on its row when a correction for a row in another lane moves the element', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({ lanes: 2 })
+  let reached: boolean | undefined
+
+  // Row 41 starts lane 1 at 1000.
+  v.scrollToIndex(41, { align: 'start', onSettled: (r) => (reached = r) })
+  scroll(1000, true)
+  frame()
+  // Row 38 (lane 0, 950..1000) is measured 30px taller: the correction moves
+  // the element, and row 41 stays where it was.
+  v.resizeItem(38, 80)
+  expect(el.scrollTop).toBe(1030)
+  scroll(1030, true)
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(1000)
+  expect(reached).toBe(true)
+})
+
+test('scrollToIndex lands on its row when corrections cancel out at the target', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll()
+  let reached: boolean | undefined
+
+  // Row 20 ends at the bottom of the viewport: 1050 - 200.
+  v.scrollToIndex(20, { align: 'end', onSettled: (r) => (reached = r) })
+  scroll(850, true)
+  frame()
+  // Row 10, above the viewport, is 2px shorter and is compensated; row 18,
+  // in view, is 2px taller. The target is 850 again, the element at 848.
+  v.resizeItem(10, 48)
+  v.resizeItem(18, 52)
+  expect(el.scrollTop).toBe(848)
+  scroll(848, true)
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(850)
+  expect(reached).toBe(true)
+})
+
+test('a clamp retry recorded before a scrollToIndex retarget does not write over it', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({ lanes: 2 })
+  // 50 rows per lane: the list is 2500px, the max 2300.
+  el.scrollHeight = 2500
+  let reached: boolean | undefined
+
+  // Row 85 starts lane 1 at 2100.
+  v.scrollToIndex(85, { align: 'start', onSettled: (r) => (reached = r) })
+  scroll(2100, true)
+  frame()
+  // Rows above the viewport are measured taller before the sizer grows:
+  // row 82 (lane 0) by 300, row 83 (lane 1) by 20. The corrections ask for
+  // 2420 and the element clamps at 2300; row 85 moves to 2120.
+  v.resizeItem(82, 350)
+  v.resizeItem(83, 70)
+  expect(el.scrollTop).toBe(2300)
+  scroll(2300, true)
+  frame()
+  expect(el.scrollTop).toBe(2120)
+  // The sizer grows: the retry of the corrections must not move the element
+  // off the row.
+  el.scrollHeight = 2800
+  v._willUpdate()
+  expect(el.scrollTop).toBe(2120)
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(2120)
+  expect(reached).toBe(true)
 })
 
 // ─── a prepend must not strand a travelling smooth scroll ────────────────────
@@ -1322,6 +1400,166 @@ test('#1001: scrollToIndex(last) in a shorter lane uses getMaxScrollOffset() lan
     expect.any(Object),
     expect.any(Object),
   )
+})
+
+test('scrollToIndex keeps the last item in view when another lane is taller', () => {
+  const { v, el, settle } = setupHandDrivenScroll({
+    count: 4,
+    lanes: 2,
+    estimateSize: (i) => (i === 0 ? 600 : 100),
+  })
+  el.scrollHeight = v.getTotalSize()
+
+  // Item 3 spans 200..300. The bottom of the taller lane shows 400..600.
+  v.scrollToIndex(3)
+  settle()
+  expect(el.scrollTop).toBe(100)
+
+  v.scrollToEnd()
+  settle()
+  expect(el.scrollTop).toBe(400)
+})
+
+test('scrollToIndex preserves DOM padding when the last item ends the tallest lane', () => {
+  const { v, el, settle } = setupHandDrivenScroll({
+    count: 4,
+    lanes: 2,
+    estimateSize: (i) => (i === 3 ? 200 : 100),
+  })
+  // The last item fills the viewport, with 20px before the list (#1001).
+  el.scrollHeight = v.getTotalSize() + 20
+
+  v.scrollToIndex(3)
+  settle()
+  expect(el.scrollTop).toBe(120)
+})
+
+// ─── #1459: content after the list is not part of the list end ─────────────
+// The DOM max also counts whatever follows the list in the scroll element.
+// A footer as tall as the viewport would put the last row above it.
+test.each(['end', 'auto'] as const)(
+  '#1459: scrollToIndex(last, %s) keeps the last row in view when a footer follows the list',
+  async (align) => {
+    const onSettled = vi.fn()
+    const { v, el, settle } = setupHandDrivenScroll({ count: 21 })
+    el.scrollHeight = v.getTotalSize() + 500
+
+    v.scrollToIndex(20, { align, onSettled })
+    settle()
+    await microtasks()
+
+    // The row spans 1000..1050 and ends at the viewport end; the DOM max
+    // is 1350.
+    expect(el.scrollTop).toBe(850)
+    expect(v.getVirtualItems().map((item) => item.index)).toContain(20)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+  },
+)
+
+test('#1459: scrollToIndex(last) still reaches the DOM max past content shorter than the viewport', () => {
+  const { v, el, settle } = setupHandDrivenScroll({ count: 21 })
+  // Could as well be padding or a header before the list (#1001).
+  el.scrollHeight = v.getTotalSize() + 100
+
+  v.scrollToIndex(20, { align: 'end' })
+  settle()
+  expect(el.scrollTop).toBe(950)
+})
+
+test('#1459: scrollToIndex(last) keeps the last row in view when a footer follows a shorter lane', () => {
+  const { v, el, settle } = setupHandDrivenScroll({
+    count: 4,
+    lanes: 2,
+    estimateSize: (i) => (i === 0 ? 600 : 100),
+  })
+  el.scrollHeight = v.getTotalSize() + 500
+
+  // Item 3 spans 200..300.
+  v.scrollToIndex(3, { align: 'end' })
+  settle()
+  expect(el.scrollTop).toBe(100)
+})
+
+test.each([
+  ['a one-row list', { count: 1 }, 0, 0],
+  ['scrollMargin', { count: 21, scrollMargin: 300 }, 20, 1150],
+  ['paddingEnd', { count: 21, paddingEnd: 40 }, 20, 850],
+  ['scrollPaddingEnd', { count: 21, scrollPaddingEnd: 30 }, 20, 880],
+  [
+    'a last row taller than the viewport',
+    { count: 21, estimateSize: (i: number) => (i === 20 ? 300 : 50) },
+    20,
+    1100,
+  ],
+] as const)(
+  '#1459: scrollToIndex(last, end) keeps the last row in view past a footer with %s',
+  (_name, options, index, expected) => {
+    const { v, el, settle } = setupHandDrivenScroll(options)
+    el.scrollHeight = v.getTotalSize() + (options.scrollMargin ?? 0) + 500
+
+    v.scrollToIndex(index, { align: 'end' })
+    settle()
+    expect(el.scrollTop).toBe(expected)
+    expect(v.scrollState).toBeNull()
+  },
+)
+
+test('#1459: the footer bound is the row end at the viewport start, less scrollPaddingStart', () => {
+  const at = (footer: number, scrollPaddingStart = 0) => {
+    const { v, el, settle } = setupHandDrivenScroll({
+      count: 21,
+      scrollPaddingStart,
+    })
+    el.scrollHeight = v.getTotalSize() + footer
+    v.scrollToIndex(20, { align: 'end' })
+    settle()
+    return el.scrollTop
+  }
+  // One pixel of the row in view: still the DOM max (#1001).
+  expect(at(199)).toBe(1049)
+  expect(at(200)).toBe(850)
+  // A row under a 60px sticky header counts as out of view.
+  expect(at(139, 60)).toBe(989)
+  expect(at(140, 60)).toBe(850)
+})
+
+test('#1459: a repeated auto scrollToIndex(last) stays on the row, and scrollToEnd still reaches the DOM max', () => {
+  const { v, el, settle } = setupHandDrivenScroll({ count: 21 })
+  el.scrollHeight = v.getTotalSize() + 500
+
+  v.scrollToIndex(20)
+  settle()
+  expect(el.scrollTop).toBe(850)
+  v.scrollToIndex(20)
+  settle()
+  expect(el.scrollTop).toBe(850)
+
+  v.scrollToEnd()
+  settle()
+  expect(el.scrollTop).toBe(1350)
+  expect(v.isAtEnd()).toBe(true)
+
+  // From inside the footer the row is above the viewport: start-aligned.
+  v.scrollToIndex(20)
+  settle()
+  expect(el.scrollTop).toBe(1000)
+})
+
+test('#1459: the last row growing in flight keeps its own end as the target', async () => {
+  const onSettled = vi.fn()
+  const { v, el, settle } = setupHandDrivenScroll({ count: 21 })
+  el.scrollHeight = v.getTotalSize() + 500
+
+  v.scrollToIndex(20, { align: 'end', onSettled })
+  v.resizeItem(20, 120)
+  el.scrollHeight = v.getTotalSize() + 500
+  settle()
+  await microtasks()
+
+  expect(el.scrollTop).toBe(920)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
 })
 
 // ─── #1257: paddingEnd=0 is a no-op ─────────────
@@ -1576,6 +1814,30 @@ test('a resize above the target before the read-back is picked up by reconcile',
   // ...reconcile retargets to the row's new start.
   expect(el.scrollTop).toBe(1050)
   expect(v.scrollState).toBeNull()
+})
+
+test('a lane growing before the sizer commits keeps scrollToIndex(last) on the item', () => {
+  // Item 0 grows from 450 to 600 before the sizer commits, so the DOM max is
+  // still 250 while the taller lane ends at 600. Subtracting that lane gap
+  // from the stale max landed at 0 and retired there, with item 3 (200..300)
+  // below the viewport.
+  const { v, el, settle } = setupHandDrivenScroll({
+    count: 4,
+    lanes: 2,
+    estimateSize: (i) => (i === 0 ? 450 : 100),
+  })
+  el.scrollHeight = 450
+
+  v.resizeItem(0, 600)
+  v.scrollToIndex(3)
+  settle()
+  expect(el.scrollTop).toBe(100)
+  expect(v.scrollState).toBeNull()
+
+  // The sizer commits and nothing moves.
+  el.scrollHeight = 600
+  settle()
+  expect(el.scrollTop).toBe(100)
 })
 
 test('rows at the old position measured during scrollToEnd do not push it off the end', () => {
@@ -2464,6 +2726,195 @@ test("scrollToIndex align 'auto' shows the top of an item taller than the viewpo
   expect(offsetFor(0, 5)).toEqual([800, 'end'])
 })
 
+test.each([
+  { align: 'auto', size: 500, expected: 1000 },
+  { align: 'end', size: 500, expected: 1300 },
+  { align: 'auto', size: 150, expected: 950 },
+] as const)(
+  'scrollToIndex with $align when the target measures $size after the first frame',
+  ({ align, size, expected }) => {
+    const { v, el, scroll, frame, settle } = setupHandDrivenScroll()
+    v.scrollToIndex(20, { align })
+    // The 50px estimate fits the 200px viewport, so both aim at its end.
+    expect(el.scrollTop).toBe(850)
+    scroll(850, true)
+    frame()
+
+    v.resizeItem(20, size)
+    el.scrollHeight = v.getTotalSize()
+    settle()
+
+    expect(el.scrollTop).toBe(expected)
+    expect(v['scrollState']).toBeNull()
+  },
+)
+
+test('scrollToIndex with auto aims at the end once a target estimated larger than the viewport fits', () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({
+    estimateSize: () => 300,
+  })
+  el.scrollHeight = v.getTotalSize()
+  v.scrollToIndex(20)
+  // The 300px estimate does not fit the 200px viewport: its start.
+  expect(el.scrollTop).toBe(6000)
+  scroll(6000, true)
+  frame()
+
+  v.resizeItem(20, 50)
+  el.scrollHeight = v.getTotalSize()
+  settle()
+
+  // As for a row known to be 50px at the call: its end, from below.
+  expect(el.scrollTop).toBe(5850)
+  expect(v['scrollState']).toBeNull()
+})
+
+test.each([500, 150])(
+  'scrollToIndex with auto keeps the start of a target above the viewport when it measures %i',
+  (size) => {
+    const { v, el, scroll, frame, settle } = setupHandDrivenScroll()
+    el.scrollTop = 2000
+    scroll(2000, false)
+    v.scrollToIndex(20)
+    expect(el.scrollTop).toBe(1000)
+    scroll(1000, true)
+    frame()
+
+    v.resizeItem(20, size)
+    el.scrollHeight = v.getTotalSize()
+    settle()
+
+    expect(el.scrollTop).toBe(1000)
+    expect(v['scrollState']).toBeNull()
+  },
+)
+
+test('scrollToIndex with auto keeps the edge it came from when rows before the target shrink', () => {
+  const { v, el, scroll, settle } = setupHandDrivenScroll()
+  v.scrollToIndex(20, { behavior: 'smooth' })
+  expect(el.scrollTop).toBe(850)
+
+  // Rows 5-19 measure 10px on the way: row 20 is at 400..450, and the
+  // animation is past it at 600.
+  for (let i = 5; i < 20; i++) v.resizeItem(i, 10)
+  el.scrollHeight = v.getTotalSize()
+  el.scrollTop = 600
+  scroll(600, true)
+  settle()
+
+  // Still its end at the end of the viewport, not its start.
+  expect(el.scrollTop).toBe(250)
+  expect(v['scrollState']).toBeNull()
+})
+
+test('scrollToIndex with auto follows scrollPaddingEnd when the target stops fitting', () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({
+    scrollPaddingEnd: 40,
+  })
+  v.scrollToIndex(20)
+  expect(el.scrollTop).toBe(890)
+  scroll(890, true)
+  frame()
+
+  // 180px fits the element, but not the 160px the padding leaves.
+  v.resizeItem(20, 180)
+  el.scrollHeight = v.getTotalSize()
+  settle()
+
+  expect(el.scrollTop).toBe(1000)
+  expect(v['scrollState']).toBeNull()
+})
+
+test.each([
+  { index: 98, paddingEnd: 0, expected: 29250 },
+  { index: 99, paddingEnd: 30, expected: 29550 },
+])(
+  'an auto target near the end that measures smaller survives the browser clamp (index $index)',
+  async ({ index, paddingEnd, expected }) => {
+    const { v, el, scroll, frame, settle } = setupHandDrivenScroll({
+      estimateSize: () => 300,
+      paddingEnd,
+    })
+    // Lowers the max like a browser: the element clamps and reports it.
+    const commitSizer = () => {
+      el.scrollHeight = v.getTotalSize()
+      const max = el.scrollHeight - el.clientHeight
+      if (el.scrollTop > max) {
+        el.scrollTop = max
+        scroll(max, true)
+      }
+    }
+    if (index !== 99) v.resizeItem(99, 20)
+    commitSizer()
+    const onSettled = vi.fn()
+    v.scrollToIndex(index, { onSettled })
+    scroll(el.scrollTop, true)
+    frame()
+
+    // The row now fits, so the target moves to its end, below the clamp.
+    v.resizeItem(index, 50)
+    commitSizer()
+    settle()
+    await Promise.resolve()
+
+    expect(el.scrollTop).toBe(expected)
+    expect(onSettled).toHaveBeenCalledWith(true)
+  },
+)
+
+test('an auto target survives the browser clamp after a compensation write', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({
+    estimateSize: () => 300,
+  })
+  const commitSizer = () => {
+    el.scrollHeight = v.getTotalSize()
+    const max = el.scrollHeight - el.clientHeight
+    if (el.scrollTop > max) {
+      el.scrollTop = max
+      scroll(max, true)
+    }
+  }
+  v.resizeItem(99, 20)
+  commitSizer()
+  const onSettled = vi.fn()
+  v.scrollToIndex(98, { onSettled })
+  scroll(el.scrollTop, true)
+  frame()
+
+  // Row 0 grows: a compensation write moves the element to 29700, past the
+  // command's last write (29400).
+  v.resizeItem(0, 600)
+  commitSizer()
+  v._willUpdate()
+  expect(el.scrollTop).toBe(29700)
+  scroll(29700, true)
+
+  // Row 98 now fits: its end target (29550) is below the clamp (29570).
+  v.resizeItem(98, 50)
+  commitSizer()
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(29550)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('a smooth auto scroll keeps aiming at the end of an item that fits', () => {
+  const { v, el, scroll, frame } = setupHandDrivenScroll()
+  v.scrollToIndex(20, { behavior: 'smooth' })
+  expect(el.scrollTop).toBe(850)
+
+  // Row 20 moves to 960..1010. It is visible at the animation's next
+  // report, but that report is not where the command was aiming.
+  v.resizeItem(19, 10)
+  el.scrollHeight = v.getTotalSize()
+  el.scrollTop = 830
+  scroll(830, true)
+  frame()
+
+  expect(el.scrollTop).toBe(810)
+})
+
 // ─── `onSettled`: a scroll command reports when it is over
 
 // `onSettled` runs in a microtask.
@@ -2970,6 +3421,42 @@ test('onSettled: followOnAppend replacing a command that was not heading to the 
   expect(onSettled).toHaveBeenCalledWith(false)
 })
 
+test.each([0, 20])(
+  'onSettled: scrollToIndex(%i) reports false if the list empties before the command settles',
+  async (index) => {
+    const onSettled = vi.fn()
+    const { v, el, frames } = setupHandDrivenScroll()
+    v.scrollToIndex(index, { behavior: 'smooth', onSettled })
+
+    // A filter removes all rows before the first scroll event.
+    v.setOptions({ ...v.options, count: 0 })
+    el.scrollHeight = el.clientHeight
+    el.scrollTop = 0
+    v._willUpdate()
+    frames()
+    await microtasks()
+
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(false)
+  },
+)
+
+test('onSettled: scrollToEnd still reaches the end when the list empties', async () => {
+  const onSettled = vi.fn()
+  const { v, el, frames } = setupHandDrivenScroll()
+  v.scrollToEnd({ behavior: 'smooth', onSettled })
+
+  v.setOptions({ ...v.options, count: 0 })
+  el.scrollHeight = el.clientHeight
+  el.scrollTop = 0
+  v._willUpdate()
+  frames()
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
 test('onSettled: scrollToEnd on an empty list reports true, as the list is at its end', async () => {
   const onSettled = vi.fn()
   const { v, frame } = setupHandDrivenScroll({ count: 0 })
@@ -3051,4 +3538,269 @@ test('onSettled: a scrollToEnd made on an empty list goes to the end of rows tha
   expect(onSettled).toHaveBeenCalledTimes(1)
   expect(onSettled).toHaveBeenCalledWith(true)
   expect(v.isAtEnd()).toBe(true)
+})
+
+// ─── rows a smooth command skipped are measured once it stops travelling ────
+// While a smooth scroll travels, rows far from its target are not measured,
+// at mount or at their ResizeObserver entry. A browser reports an entry
+// only once per size, so the rows still mounted when the scroll stops would
+// keep their estimate.
+
+type SmoothRow = {
+  index: number
+  isConnected: boolean
+  getAttribute: (name: string) => string | null
+}
+
+function setupSmoothBrowser() {
+  const viewport = 600
+  const rafs: Array<FrameRequestCallback> = []
+  let clock = 0
+  // A browser reports a newly observed element once, after the frame's
+  // animation frame callbacks.
+  const observed = new Set<SmoothRow>()
+  let deliver: ResizeObserverCallback | null = null
+  const mockWindow = {
+    requestAnimationFrame: (cb: FrameRequestCallback) => rafs.push(cb),
+    cancelAnimationFrame: () => {},
+    performance: { now: () => clock },
+    ResizeObserver: vi.fn(function (cb: ResizeObserverCallback) {
+      deliver = cb
+      return {
+        observe: (target: SmoothRow) => observed.add(target),
+        unobserve: (target: SmoothRow) => observed.delete(target),
+        disconnect: () => observed.clear(),
+      }
+    }),
+  }
+  const el = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollHeight: 0,
+    clientHeight: viewport,
+    offsetHeight: viewport,
+    ownerDocument: { defaultView: mockWindow },
+  }
+  const max = () => Math.max(0, el.scrollHeight - viewport)
+  // Rows whose element changed size from the model's default.
+  const resized = new Map<number, number>()
+  const realSize = (index: number) =>
+    resized.get(index) ?? 30 + ((index * 37) % 50)
+  let smoothTarget: number | null = null
+  let reported = 0
+  let scrollCallback: ((offset: number, isScrolling: boolean) => void) | null =
+    null
+  const v = new Virtualizer({
+    count: 2000,
+    estimateSize: () => 50,
+    getScrollElement: () => el as any,
+    measureElement: (node) => realSize((node as unknown as SmoothRow).index),
+    scrollToFn: (offset, { adjustments = 0, behavior }) => {
+      const to = Math.round(Math.max(0, Math.min(offset + adjustments, max())))
+      if (behavior === 'smooth') {
+        smoothTarget = to
+      } else {
+        smoothTarget = null
+        el.scrollTop = to
+      }
+    },
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: viewport })
+      return () => {}
+    },
+    observeElementOffset: (_inst, cb) => {
+      scrollCallback = cb
+      cb(0, false)
+      return () => {}
+    },
+  })
+  const rows = new Map<number, SmoothRow>()
+  // What an adapter does on render: mount and measure the rows in the
+  // range, drop the others, and size the container.
+  const render = () => {
+    const items = v.getVirtualItems()
+    const keep = new Set(items.map((item) => item.index))
+    for (const item of items) {
+      let row = rows.get(item.index)
+      if (!row) {
+        const node: SmoothRow = {
+          index: item.index,
+          isConnected: true,
+          getAttribute: (name) =>
+            name === 'data-index' ? String(node.index) : null,
+        }
+        rows.set(item.index, (row = node))
+      }
+      v.measureElement(row as any)
+    }
+    let dropped = false
+    for (const [index, row] of rows) {
+      if (!keep.has(index)) {
+        row.isConnected = false
+        rows.delete(index)
+        dropped = true
+      }
+    }
+    if (dropped) v.measureElement(null)
+    v._willUpdate()
+    el.scrollHeight = v.getTotalSize()
+  }
+  // One frame: a smooth animation moves half the way, its scroll event
+  // comes in, then animation frame callbacks and ResizeObserver entries.
+  const frame = () => {
+    clock += 16
+    if (smoothTarget !== null) {
+      const step = (smoothTarget - el.scrollTop) / 2
+      el.scrollTop =
+        Math.abs(step) < 1 ? smoothTarget : Math.round(el.scrollTop + step)
+      if (el.scrollTop === smoothTarget) smoothTarget = null
+    }
+    if (el.scrollTop !== reported) {
+      reported = el.scrollTop
+      scrollCallback!(reported, true)
+    }
+    render()
+    rafs.splice(0).forEach((cb) => cb(clock))
+    if (observed.size > 0) {
+      const targets = [...observed]
+      observed.clear()
+      deliver!(
+        targets.map((target) => ({ target }) as unknown as ResizeObserverEntry),
+        {} as ResizeObserver,
+      )
+      render()
+    }
+  }
+  const frames = (n: number) => {
+    for (let i = 0; i < n; i++) frame()
+  }
+  // The mounted rows whose layout size is not the size of their element.
+  const unmeasured = () =>
+    v
+      .getVirtualItems()
+      .filter((item) => item.size !== realSize(item.index))
+      .map((item) => item.index)
+
+  v._willUpdate()
+  render()
+  frames(3)
+  // A user gesture stops a native smooth scroll.
+  const stopAnimation = () => {
+    smoothTarget = null
+  }
+  return {
+    v,
+    el,
+    frame,
+    frames,
+    unmeasured,
+    stopAnimation,
+    observed,
+    resized,
+  }
+}
+
+test('a smooth scrollToOffset leaves no mounted row at its estimate', async () => {
+  const { v, frames, unmeasured } = setupSmoothBrowser()
+  const onSettled = vi.fn()
+
+  v.scrollToOffset(30000, { behavior: 'smooth', onSettled })
+  frames(60)
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(unmeasured()).toEqual([])
+})
+
+test('a smooth scrollBy leaves no mounted row at its estimate', async () => {
+  const { v, frames, unmeasured } = setupSmoothBrowser()
+  const onSettled = vi.fn()
+
+  v.scrollBy(400, { behavior: 'smooth', onSettled })
+  frames(60)
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(unmeasured()).toEqual([])
+})
+
+test('a smooth scrollToIndex measures the rows it skipped and still lands on its target', async () => {
+  const { v, el, frames, unmeasured } = setupSmoothBrowser()
+  const onSettled = vi.fn()
+
+  v.scrollToIndex(211, { align: 'start', behavior: 'smooth', onSettled })
+  frames(60)
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(unmeasured()).toEqual([])
+  expect(v.getMeasurements()[211]!.start).toBe(el.scrollTop)
+})
+
+test('rows a smooth scroll passes by are not measured while it travels', () => {
+  const { v, frame, unmeasured } = setupSmoothBrowser()
+
+  v.scrollToIndex(1000, { align: 'start', behavior: 'smooth' })
+  frame()
+
+  expect(v['scrollState']?.phase).toBe('smooth')
+  expect(unmeasured().length).toBeGreaterThan(0)
+})
+
+test('the rows a smooth scroll skipped are measured when it is cancelled', () => {
+  const { v, frame, frames, unmeasured, stopAnimation } = setupSmoothBrowser()
+
+  v.scrollToIndex(1000, { align: 'start', behavior: 'smooth' })
+  frame()
+  expect(unmeasured().length).toBeGreaterThan(0)
+
+  stopAnimation()
+  v.cancelScroll()
+  frames(1)
+
+  expect(unmeasured()).toEqual([])
+})
+
+test('unmounting during a smooth scroll leaves no row observed', () => {
+  const { v, frame, observed } = setupSmoothBrowser()
+  const unmount = v._didMount()
+
+  v.scrollToIndex(1000, { align: 'start', behavior: 'smooth' })
+  frame()
+  unmount()
+
+  expect(observed.size).toBe(0)
+})
+
+test('a row that remounts while a smooth scroll travels backward is corrected as a remount when it is cancelled', () => {
+  const { v, el, frame, frames, stopAnimation, resized } = setupSmoothBrowser()
+  // Where row `index` is drawn in the viewport.
+  const top = (index: number) =>
+    v.getMeasurements()[index]!.start - el.scrollTop
+
+  // Row 499 is measured, then leaves the range and grows by 100px.
+  v.scrollToIndex(500, { align: 'start' })
+  frames(5)
+  const at = v.getMeasurements()[500]!.start + 25
+  v.scrollToOffset(at + 2000)
+  frames(5)
+  resized.set(499, v.getMeasurements()[499]!.size + 100)
+
+  // Backward, toward a target far from row 499: the first step lands with
+  // row 500 25px above the viewport, and row 499 mounts in the overscan.
+  v.scrollToOffset(2 * at - el.scrollTop, { behavior: 'smooth' })
+  frame()
+  expect(v['scrollState']?.phase).toBe('smooth')
+  expect(el.scrollTop).toBe(at)
+  expect(top(500)).toBe(-25)
+  expect(v.getVirtualItems().some((item) => item.index === 499)).toBe(true)
+  // Far from the target, its entry is not measured.
+  expect(v.getMeasurements()[499]!.size).toBe(resized.get(499)! - 100)
+
+  stopAnimation()
+  v.cancelScroll()
+  frames(1)
+
+  expect(v.getMeasurements()[499]!.size).toBe(resized.get(499))
+  expect(top(500)).toBe(-25)
 })

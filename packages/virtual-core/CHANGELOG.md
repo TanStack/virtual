@@ -1,5 +1,57 @@
 # @tanstack/virtual-core
 
+## 3.22.0
+
+### Minor Changes
+
+- [#1461](https://github.com/TanStack/virtual/pull/1461) [`09f861e`](https://github.com/TanStack/virtual/commit/09f861e0aaf2e1acc04ab8934d8c4b1d9cacc0e5) - Add a `keepMeasured` option to `measure()`. `measure({ keepMeasured: true })` keeps the measured item sizes and lays out the other items again with the current `estimateSize`.
+
+### Patch Changes
+
+- [#1462](https://github.com/TanStack/virtual/pull/1462) [`3946d03`](https://github.com/TanStack/virtual/commit/3946d0383fee1b18af1ae95d2620ba0138d1ac91) - With `anchorTo: 'end'`, stop rebuilding the whole layout for every resized row in a single-lane list. A resize now reads the at-end state, the scroll correction and the row's current start from the pending resizes. A prepend that arrives before those resizes are built keeps the row at the scroll offset in place, also when `getItemKey` already returns the new keys.
+
+- [#1463](https://github.com/TanStack/virtual/pull/1463) [`4e956c2`](https://github.com/TanStack/virtual/commit/4e956c2f4e363fe592e1c7636b242c7cbbb0a084) - With `laneAssignmentMode: 'measured'`, cache each item's lane by its key, like its size, so items keep their lanes and the lanes stay level after items are prepended, removed or reordered.
+
+- [#1466](https://github.com/TanStack/virtual/pull/1466) [`1b342ce`](https://github.com/TanStack/virtual/commit/1b342cec3a2c50e117b90508612d3e377fe3d566) - Land `scrollToIndex` on its target when a size correction moves the element and not the target (a row in another lane, or corrections that cancel out at the target), instead of ending off target with `onSettled(false)`. A clamp retry recorded before the command retargets no longer writes over it.
+
+- [#1478](https://github.com/TanStack/virtual/pull/1478) [`3ff5e55`](https://github.com/TanStack/virtual/commit/3ff5e55a4198761f7254b9902a8660093efe78e5) - Stop rebuilding every row after a resized one in a single-lane list. When only row sizes changed since the last layout, the stored offsets are shifted by the size changes, so a resize near the top of a long list no longer walks all rows after it (17 ms to under 1 ms per layout at 1M rows).
+
+- [#1464](https://github.com/TanStack/virtual/pull/1464) [`0c1cfc9`](https://github.com/TanStack/virtual/commit/0c1cfc988316d9932f530067ec804a1b90f5220b) - Fix `scrollOffset` staying above 0 on an end-anchored list that fits its viewport when its rows were measured before the scroll element was attached (rows drawn with `initialRect`) or when `followOnAppend` filled it. Commands to the end, to the first row or to offset 0 now settle at once instead of waiting 5 seconds and reporting `onSettled(false)`.
+
+- [#1465](https://github.com/TanStack/virtual/pull/1465) [`acad66f`](https://github.com/TanStack/virtual/commit/acad66f1dcc433ef4437bbd3cffcc5f2b5ee2708) - Measure the rows a smooth scroll skipped on its way once it stops travelling. Before, rows still mounted when a smooth `scrollToIndex`, `scrollToOffset` or `scrollBy` ended kept their estimated size until they left the range.
+
+## 3.21.1
+
+### Patch Changes
+
+- [#1453](https://github.com/TanStack/virtual/pull/1453) [`b5dc193`](https://github.com/TanStack/virtual/commit/b5dc193fbbabf121bb189ee21256d20273088533) - Keep the fast ResizeObserver batch path when `shouldAdjustScrollPositionOnItemSizeChange` is set, instead of rebuilding the layout for every entry.
+
+- [#1452](https://github.com/TanStack/virtual/pull/1452) [`ba8a6ea`](https://github.com/TanStack/virtual/commit/ba8a6ea8756e16663c43b55a61aac8af31e11de9) - Find a detached row's cache entry by its key instead of scanning every cached element.
+
+- [#1456](https://github.com/TanStack/virtual/pull/1456) [`9e81aac`](https://github.com/TanStack/virtual/commit/9e81aac3c3e6e8795a9be69c277fb57bc57bda2c) - fix(virtual-core): keep the ResizeObserver batch fast path in a multi-lane layout
+
+  In `laneAssignmentMode: 'estimate'` (the default), every lane is cached, so a resize moves only the later items of its own lane. A ResizeObserver batch now reads those shifted starts from the pending resizes, and no longer rebuilds the whole layout for each entry after the scroll moved.
+
+- [#1460](https://github.com/TanStack/virtual/pull/1460) [`ac3748f`](https://github.com/TanStack/virtual/commit/ac3748fbecb42f16068403529ffb8de5fdeeb78e) - Keep the last row in view on `scrollToIndex(last, { align: 'end' })` when content taller than the viewport follows the list in the scroll element.
+
+- [#1447](https://github.com/TanStack/virtual/pull/1447) [`5b3bdcf`](https://github.com/TanStack/virtual/commit/5b3bdcfb33616d7e748a1731aebfdae225ca8ce9) - Report `onSettled(false)` when the list empties during a `scrollToIndex` command.
+
+- [#1451](https://github.com/TanStack/virtual/pull/1451) [`f0b539e`](https://github.com/TanStack/virtual/commit/f0b539efd00cd6a87e2f65b1b40892e913ee4e3d) - Stop the multi-lane range and `getTotalSize` from scanning the whole list when one lane has no items near the viewport.
+
+- [#1455](https://github.com/TanStack/virtual/pull/1455) [`96a9352`](https://github.com/TanStack/virtual/commit/96a9352b93dc903714ea0b9785ff19d79bb77f75) - `scrollToIndex` with `align: 'auto'` lands where it would if the target's size had been known up front, when the target is measured during the scroll and grows past or shrinks into the viewport.
+
+- [#1450](https://github.com/TanStack/virtual/pull/1450) [`426e054`](https://github.com/TanStack/virtual/commit/426e054a4c5d646bceb44217a8b4c24ae422ee60) - Make `takeSnapshot` build items only for measured rows, instead of every row of a large single-lane list.
+
+## 3.21.0
+
+### Minor Changes
+
+- [#1140](https://github.com/TanStack/virtual/pull/1140) [`c5f49ba`](https://github.com/TanStack/virtual/commit/c5f49ba82a267fd2a510cb4dc47f229648c19b87) - Add an optional `TKey` type parameter to `VirtualItem`, `VirtualizerOptions`, `Virtualizer` and the adapters, to narrow the type of `virtualItem.key`, for Vue's `key` or `@types/react` versions that don't accept `bigint` keys, eg. `useVirtualizer<HTMLDivElement, HTMLDivElement, string>(...)`. It's not inferred from `getItemKey`, so existing code keeps the default `Key` type.
+
+### Patch Changes
+
+- [#1445](https://github.com/TanStack/virtual/pull/1445) [`f745afa`](https://github.com/TanStack/virtual/commit/f745afa8a9dd1eb84831f493411d6f7d7d24a8f6) - Keep the last item in view when `scrollToIndex` would scroll past it to the bottom of a taller lane.
+
 ## 3.20.0
 
 ### Minor Changes
