@@ -1459,6 +1459,17 @@ export class Virtualizer<
         }
       }
 
+      // A virtualizer that mounts into an element that is already scrolled
+      // adopts the position it finds. Writing `initialOffset` (0 by default)
+      // would send the element back to the top, which is visible when several
+      // virtualizers share one scroll element (#1479).
+      if (this.scrollOffset === null) {
+        const mountedOffset = this._readElementOffset()
+        if (mountedOffset !== null) {
+          this.scrollOffset = mountedOffset
+        }
+      }
+
       this._scrollToOffset(this.getScrollOffset())
       // The rect observer has notified already; reading what follows the
       // list can change the range again.
