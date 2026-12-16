@@ -1545,22 +1545,36 @@ export class Virtualizer<
   // kept for the next opportunity, the latest being the tail closing.
   private _retryClampedAdjustment = (committed = false) => {
     if (
-      this._clampedAdjustment === null ||
       !this.scrollElement ||
       !this.options.enabled ||
       !this._canWriteScroll()
     ) {
       return
     }
-    const { target, maxAtWrite } = this._clampedAdjustment
-    const max = this.getMaxScrollOffset()
-    if (max > maxAtWrite + 0.5) {
-      // Still short (the sizer grew only partially): stay pending against
-      // the new max so the next opportunity retries.
-      this._clampedAdjustment =
-        target > max + 0.5 ? { target, maxAtWrite: max } : null
-      this._scrollToOffset(target)
-    } else if (committed && this._isUnscrollable()) {
+    const clamped = this._clampedAdjustment
+    if (clamped !== null) {
+      const { target, maxAtWrite } = clamped
+      const max = this.getMaxScrollOffset()
+      if (max > maxAtWrite + 0.5) {
+        // Still short (the sizer grew only partially): stay pending against
+        // the new max so the next opportunity retries.
+        this._clampedAdjustment =
+          target > max + 0.5 ? { target, maxAtWrite: max } : null
+        this._scrollToOffset(target)
+        return
+      }
+    }
+    // A position past the end of a list that fits can also have no record:
+    // the attach write of an offset that rows measured before the attach
+    // moved (there was no element to record against), or a correction whose
+    // record a command dropped (a follow on append).
+    const target = clamped?.target ?? this.scrollOffset
+    if (
+      committed &&
+      target !== null &&
+      (clamped !== null || target > 0) &&
+      this._isUnscrollable()
+    ) {
       // The sizer is committed and did not grow, nor will it: the layout
       // fits the viewport, so the element's one position is 0. The browser
       // clamped the write there and, from an element already at 0, reported
