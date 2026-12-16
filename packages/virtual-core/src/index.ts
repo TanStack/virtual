@@ -3382,13 +3382,17 @@ export class Virtualizer<
     }
   }
 
-  measure = () => {
+  measure = ({ keepMeasured = false }: { keepMeasured?: boolean } = {}) => {
     // Reset pendingMin so the next getMeasurements rebuilds from index 0.
     // Without this, a prior resizeItem() that left pendingMin > 0 would
     // cause the rebuild to preserve stale items before that index.
     this.pendingMin = null
-    this.itemSizeCache.clear()
-    this.laneAssignments.clear() // Clear lane cache for full re-layout
+    // keepMeasured: only the estimate changed, so measured sizes and lanes
+    // stay; unmeasured items read the current estimateSize on the rebuild.
+    if (!keepMeasured) {
+      this.itemSizeCache.clear()
+      this.laneAssignments.clear() // Clear lane cache for full re-layout
+    }
     this.itemSizeCacheVersion++
     this.notify(false)
   }
