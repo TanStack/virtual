@@ -36,6 +36,7 @@ export interface ScenarioInput {
     | 'jump-while-measuring-accuracy'
     | 'jump-wide-variance-accuracy'
     | 'wait-dynamic-measure'
+    | 'scroll-up'
 }
 
 export interface ScenarioMetrics {
@@ -56,6 +57,13 @@ export interface ScenarioMetrics {
   /** Accuracy metric for jump-to-middle: |actual landing position - target| in pixels.
    * Lower is better. Null for scenarios that don't measure accuracy. */
   landingErrorPx: number | null
+  /** scroll-up only: total on-screen movement of the row at the viewport's
+   * center that the scroll input did not cause, in px. Re-renders, late
+   * measurements and scroll corrections all show up here. 0 means no row
+   * visibly jumped. */
+  shiftPx: number | null
+  /** scroll-up only: frames with no row under the viewport's center. */
+  blankFrames: number | null
 }
 
 export interface ScenarioResult {
@@ -164,5 +172,16 @@ export const SCENARIOS: Array<ScenarioInput> = [
     itemSize: 30,
     dynamic: true,
     action: 'jump-wide-variance-accuracy',
+  },
+  {
+    // Jump to the end, then scroll up through rows that were never measured,
+    // the way a wheel does (relative steps). Each row above the viewport is
+    // measured as it comes in, and any difference from the estimate has to be
+    // corrected, or the visible rows jump.
+    id: 'scroll-up-dynamic-100k',
+    count: 100_000,
+    itemSize: 30,
+    dynamic: true,
+    action: 'scroll-up',
   },
 ]

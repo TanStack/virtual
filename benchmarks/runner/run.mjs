@@ -174,12 +174,32 @@ function makeTable(results, libs, scenarios) {
     {
       title: 'Scroll perf — fps (higher is better)',
       key: 'scrollFps',
-      scenarios: ['scroll-to-bottom-10k', 'fast-scroll-dynamic-10k'],
+      scenarios: [
+        'scroll-to-bottom-10k',
+        'fast-scroll-dynamic-10k',
+        'scroll-up-dynamic-100k',
+      ],
     },
     {
       title: 'Scroll jank — long frames count (lower is better)',
       key: 'longFrames',
-      scenarios: ['scroll-to-bottom-10k', 'fast-scroll-dynamic-10k'],
+      scenarios: [
+        'scroll-to-bottom-10k',
+        'fast-scroll-dynamic-10k',
+        'scroll-up-dynamic-100k',
+      ],
+    },
+    {
+      title:
+        'Scroll-up visible shift — px a row moved without scroll input (lower is better)',
+      key: 'shiftPx',
+      scenarios: ['scroll-up-dynamic-100k'],
+    },
+    {
+      title:
+        'Scroll-up blank frames — no row at the viewport center (lower is better)',
+      key: 'blankFrames',
+      scenarios: ['scroll-up-dynamic-100k'],
     },
     {
       title: 'Jump-to-end settle time (lower is better, ms)',
@@ -305,6 +325,8 @@ async function main() {
                 jankMs: null,
                 memoryBytes: null,
                 landingErrorPx: null,
+                shiftPx: null,
+                blankFrames: null,
               },
               ranAt: new Date().toISOString(),
               notes: 'error: ' + e.message,
