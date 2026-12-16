@@ -1638,6 +1638,8 @@ test('a remounted row whose first entry is skipped during a smooth scroll is re-
   virtualizer.scrollToIndex(90, { behavior: 'smooth' })
   deliver(row4, 100)
   virtualizer.cancelScroll()
+  // The cancel observes the row again, and its entry is the remount's first.
+  deliver(row4, 100)
 
   // At rest, row 4 spans the fold and grows at its bottom (#1218).
   scroll(450, false)
