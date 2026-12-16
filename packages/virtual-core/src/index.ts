@@ -938,7 +938,9 @@ export class Virtualizer<
     const prevOptions = this.options as
       | Required<VirtualizerOptions<TScrollElement, TItemElement, TKey>>
       | undefined
-    let anchor: [TKey, number] | null = null
+    let anchor:
+      | [key: TKey, offsetInRow: number, start: number, index: number]
+      | null = null
     let followOnAppend: ScrollBehavior | null = null
     let edgeKeysChanged = false
 
@@ -981,18 +983,50 @@ export class Virtualizer<
       const didPaddingStartChange =
         merged.paddingStart !== prevOptions.paddingStart
 
-      if (didEdgeKeysChange || didPaddingStartChange) {
+      // A new `getItemKey` rebuilds the layout from the first row: sizes are
+      // looked up under the new keys, and every row without a measured size
+      // reads `estimateSize` again, so rows above the reader can come back a
+      // different size with the count and the edge keys unchanged. Only
+      // where nothing else owns the position: a scrollMargin change is the
+      // browser's to anchor (see above), and a scroll command, an anchor or
+      // a follow waiting for its commit, or a clamped compensation waiting
+      // for its retry (#1258) each leave this render as it was.
+      const didGetItemKeyChange =
+        merged.getItemKey !== prevOptions.getItemKey &&
+        merged.scrollMargin === prevOptions.scrollMargin &&
+        this.scrollState === null &&
+        this.pendingScrollAnchor === null &&
+        this._clampedAdjustment === null
+
+      if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
-        const item =
+        let item =
           prevCount > 0
             ? fromPending
               ? this.pendingItemForOffset(this.getScrollOffset())
               : (this.getVirtualItemForOffset(this.getScrollOffset()) ??
                 measurements[0])
             : null
+        // A row with no height is not what the reader sees: when rows folded
+        // to 0 share the offset's start, anchor the row with a height after
+        // them, so they unfold above the reader. `pendingItemForOffset` does
+        // the same.
+        while (
+          item &&
+          !fromPending &&
+          measurements[item.index]!.size === 0 &&
+          measurements[item.index + 1]?.start === item.start
+        ) {
+          item = measurements[item.index + 1]!
+        }
 
         if (item) {
-          anchor = [item.key, this.getScrollOffset() - item.start]
+          anchor = [
+            item.key,
+            this.getScrollOffset() - item.start,
+            item.start,
+            item.index,
+          ]
         }
 
         const behavior =
@@ -1003,8 +1037,11 @@ export class Virtualizer<
         if (
           behavior &&
           nextCount > 0 &&
-          this.isAtEnd(prevOptions.scrollEndThreshold) &&
-          (prevCount === 0 || merged.getItemKey(nextCount - 1) !== prevLastKey)
+          // The key check first: `isAtEnd` reads the element's layout, and
+          // a new `getItemKey` brings every render here.
+          (prevCount === 0 ||
+            merged.getItemKey(nextCount - 1) !== prevLastKey) &&
+          this.isAtEnd(prevOptions.scrollEndThreshold)
         ) {
           if (
             nextCount > prevCount ||
@@ -1051,16 +1088,28 @@ export class Virtualizer<
       this.scrollOffset !== null &&
       !this._awaitingCommandReadBack()
     ) {
-      const [anchorKey, anchorOffset] = anchor
+      const [anchorKey, anchorOffset, anchorStart, anchorIndex] = anchor
       const newMeasurements = this.getMeasurements()
       const { count, getItemKey } = this.options
-      let idx = 0
+      // The row is at its old index unless rows before it came or went.
+      let idx =
+        anchorIndex < count && getItemKey(anchorIndex) === anchorKey
+          ? anchorIndex
+          : 0
       while (idx < count && getItemKey(idx) !== anchorKey) {
         idx++
       }
       if (idx < count) {
         const anchorItem = newMeasurements[idx]
-        if (anchorItem) {
+        // A rebuild that left the row where it was (an inline `getItemKey`
+        // on an unchanged render) changes nothing; resolving it anyway
+        // would clamp a rubber-band offset to 0 on every render. Not an exact
+        // compare: a start from pending resizes or shifted offsets can differ
+        // from the rebuilt one by float noise with fractional sizes.
+        if (
+          anchorItem &&
+          (edgeKeysChanged || Math.abs(anchorItem.start - anchorStart) > 0.01)
+        ) {
           // Clamp to the reachable range's lower bound — anchorOffset may
           // have been derived from a transiently negative scrollOffset
           // (rubber-band), and a negative tracked offset never self-heals
@@ -3389,13 +3438,24 @@ export class Virtualizer<
       }
       return shifted
     }
-    const index = findNearestBinarySearch(
+    let index = findNearestBinarySearch(
       0,
       this.options.count - 1,
       start,
       offset,
     )
-    return { key: getMeasurementKey(items[index]!), start: start(index) }
+    // Past rows with no height at the offset (see the anchor in setOptions).
+    while (
+      index + 1 < this.options.count &&
+      start(index + 1) === start(index)
+    ) {
+      index++
+    }
+    return {
+      key: getMeasurementKey(items[index]!),
+      start: start(index),
+      index,
+    }
   }
 
   // `_getLayoutTotalSize()` of the built single-lane layout once resizes
