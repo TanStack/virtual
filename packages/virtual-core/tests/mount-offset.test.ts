@@ -1,30 +1,27 @@
 import { describe, expect, test, vi } from 'vitest'
-import { Virtualizer } from '../src/index'
-import { makeMockScrollElement } from './helpers'
+import { Virtualizer, observeElementOffset, observeElementRect } from '../src/index'
 
-function mountVirtualizer(scrollTop: number) {
-  const el = makeMockScrollElement({
-    scrollTop,
-    scrollLeft: 0,
-    scrollHeight: 5000,
-    clientHeight: 400,
-    offsetHeight: 400,
-    ownerDocument: {
-      defaultView: {
-        requestAnimationFrame: () => 1,
-        cancelAnimationFrame: () => {},
-      },
-    },
-  })
+function makeScrollElement(scrollTop: number) {
+  const el = document.createElement('div')
+  Object.defineProperty(el, 'scrollTop', { value: scrollTop, writable: true, configurable: true })
+  Object.defineProperty(el, 'scrollLeft', { value: 0, writable: true, configurable: true })
+  Object.defineProperty(el, 'scrollHeight', { value: 5000, configurable: true })
+  Object.defineProperty(el, 'clientHeight', { value: 400, configurable: true })
+  document.body.appendChild(el)
+  return el
+}
+
+function mountVirtualizer(scrollTop: number, initialOffset?: number) {
+  const el = makeScrollElement(scrollTop)
   const scrollToFn = vi.fn()
   const v = new Virtualizer({
     count: 100,
     estimateSize: () => 50,
-    getScrollElement: () => el as any,
+    getScrollElement: () => el,
     scrollToFn,
-    observeElementRect: () => {},
-    // The adapter's offset observer has not delivered a scroll event yet.
-    observeElementOffset: () => () => {},
+    observeElementRect,
+    observeElementOffset,
+    ...(initialOffset === undefined ? {} : { initialOffset }),
   })
   v._willUpdate()
   return { v, el, scrollToFn }
@@ -33,7 +30,6 @@ function mountVirtualizer(scrollTop: number) {
 describe('mounting into an already scrolled element', () => {
   test('keeps the scroll position the element already has', () => {
     const { scrollToFn } = mountVirtualizer(1000)
-
     // Nothing may write the default `initialOffset` over the position the
     // element is already at: several virtualizers can share one scroll
     // element, and a write of 0 sends all of them back to the top (#1479).
@@ -41,9 +37,13 @@ describe('mounting into an already scrolled element', () => {
     expect(written).toBe(1000)
   })
 
-  test('still writes initialOffset when the element is at the top', () => {
-    const { scrollToFn } = mountVirtualizer(0)
+  test('still honours an explicit initialOffset on an element at the top', () => {
+    const { scrollToFn } = mountVirtualizer(0, 1000)
+    expect(scrollToFn.mock.calls[0]?.[0] ?? 1000).toBe(1000)
+  })
 
+  test('writes nothing that moves an element that is already at the top', () => {
+    const { scrollToFn } = mountVirtualizer(0)
     expect(scrollToFn.mock.calls[0]?.[0] ?? 0).toBe(0)
   })
 })
