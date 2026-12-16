@@ -1459,17 +1459,6 @@ export class Virtualizer<
         }
       }
 
-      // A virtualizer that mounts into an element that is already scrolled
-      // adopts the position it finds. Writing `initialOffset` (0 by default)
-      // would send the element back to the top, which is visible when several
-      // virtualizers share one scroll element (#1479).
-      if (this.scrollOffset === null) {
-        const mountedOffset = this._readElementOffset()
-        if (mountedOffset !== null) {
-          this.scrollOffset = mountedOffset
-        }
-      }
-
       this._scrollToOffset(this.getScrollOffset())
       // The rect observer has notified already; reading what follows the
       // list can change the range again.
@@ -1968,11 +1957,20 @@ export class Virtualizer<
       return 0
     }
 
-    this.scrollOffset =
-      this.scrollOffset ??
-      (typeof this.options.initialOffset === 'function'
-        ? this.options.initialOffset(this)
-        : this.options.initialOffset)
+    if (this.scrollOffset === null) {
+      const initialOffset =
+        typeof this.options.initialOffset === 'function'
+          ? this.options.initialOffset(this)
+          : this.options.initialOffset
+      /*
+       * A scroll element that is already scrolled keeps the position it has:
+       * reading `initialOffset` first would write 0 over it on mount, and the
+       * element would jump to the top (#1479). `initialOffset` stays the
+       * starting position for an element that has not been scrolled yet.
+       */
+      const elementOffset = this._readElementOffset()
+      this.scrollOffset = elementOffset !== null && elementOffset !== 0 ? elementOffset : initialOffset
+    }
 
     return this.scrollOffset
   }
