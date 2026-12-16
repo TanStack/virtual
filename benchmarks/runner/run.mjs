@@ -321,8 +321,6 @@ async function main() {
     const context = await browser.newContext({
       viewport: { width: 800, height: 700 },
     })
-    const page = await context.newPage()
-
     const results = []
     for (const lib of opts.libs) {
       const excluded = LIB_SCENARIO_EXCLUSIONS[lib] ?? []
@@ -332,7 +330,9 @@ async function main() {
           process.stderr.write(
             `\n  ${lib.padEnd(9)} ${scenarioId.padEnd(28)} run ${r + 1}/${opts.runs} ... `,
           )
+          let page
           try {
+            page = await context.newPage()
             const { scenario, metrics } = await runScenario(
               page,
               lib,
@@ -369,6 +369,8 @@ async function main() {
               ranAt: new Date().toISOString(),
               notes: 'error: ' + e.message,
             })
+          } finally {
+            await page?.close().catch(() => {})
           }
         }
       }
