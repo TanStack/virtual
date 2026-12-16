@@ -9,6 +9,7 @@ Same data, same scenarios, same harness — driven by Playwright against a real 
 | id                             | What it measures                                                          |
 | ------------------------------ | ------------------------------------------------------------------------- |
 | `tanstack`                     | Headless `@tanstack/react-virtual` + plain DOM rows                       |
+| `tanstack-direct`              | Same as `tanstack`, with `directDomUpdates: true`                         |
 | `tanstack-rac`                 | TanStack virtual + `role="listbox"` / `role="option"` (no RAC collection) |
 | `rac-listbox`                  | React Aria `ListBox` only — collection overhead, all items in DOM         |
 | `rac`                          | React Aria `Virtualizer` + `ListBox` — full integrated stack              |
@@ -90,6 +91,7 @@ it's measuring — it just calls one global function per page.
 | `memoryBytes`  | `performance.memory.usedJSHeapSize` after the scenario. Chromium only; ungated by `--enable-precise-memory-info`.                                                                                                                                              |
 | `shiftPx`      | Scroll-up only. Total px the row at the viewport center moved on screen without scroll input: rows measured above the viewport that the library did not correct for. 0 means nothing visibly jumped.                                                           |
 | `blankFrames`  | Scroll-up only. Frames with no row under the viewport center.                                                                                                                                                                                                  |
+| `frameWorkMs`  | Scroll-up only. Average main-thread time per frame, from the frame's start to a task after it rendered: scroll handlers, re-renders, layout, `ResizeObserver` callbacks and paint.                                                                             |
 
 ## Latest results — third-party libraries (medians of 5 runs each)
 

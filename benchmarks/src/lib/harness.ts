@@ -169,6 +169,7 @@ async function measureScrollUp(
   jankMs: number
   shiftPx: number
   blankFrames: number
+  frameWorkMs: number
 }> {
   // Relative steps, like a wheel: an absolute write each frame would undo the
   // library's own corrections and hide the jumps this measures. Steps are
@@ -183,6 +184,7 @@ async function measureScrollUp(
   const frames: number[] = []
   let shiftPx = 0
   let blankFrames = 0
+  const work: number[] = []
   let anchor: CenterRow | null = null
   let lastT = await afterNextFrame()
   const startT = lastT
@@ -195,6 +197,7 @@ async function measureScrollUp(
     anchor = rowAtCenter(root, el)
     if (!anchor) blankFrames++
     const t = await afterNextFrame()
+    work.push(performance.now() - t)
     frames.push(t - lastT)
     lastT = t
   }
@@ -209,7 +212,10 @@ async function measureScrollUp(
     ? frames.reduce((s, f) => s + f, 0) / frames.length
     : 0
   const fps = avgFrame > 0 ? 1000 / avgFrame : 0
-  return { fps, longFrames, jankMs, shiftPx, blankFrames }
+  const frameWorkMs = work.length
+    ? work.reduce((s, w) => s + w, 0) / work.length
+    : 0
+  return { fps, longFrames, jankMs, shiftPx, blankFrames, frameWorkMs }
 }
 
 export function registerHarness(handle: HarnessHandle): void {
@@ -259,6 +265,7 @@ export function installBenchAPI(): void {
       let jankMs: number | null = null
       let shiftPx: number | null = null
       let blankFrames: number | null = null
+      let frameWorkMs: number | null = null
 
       const container = h.getScrollContainer()
       if (!container) {
@@ -416,6 +423,7 @@ export function installBenchAPI(): void {
         jankMs = r.jankMs
         shiftPx = r.shiftPx
         blankFrames = r.blankFrames
+        frameWorkMs = r.frameWorkMs
       } else if (scenario.action === 'wait-dynamic-measure') {
         // Uniform metric across libraries: time until the total scroll height
         // stops changing for 8 consecutive frames. Libraries finish measuring
@@ -457,6 +465,7 @@ export function installBenchAPI(): void {
         landingErrorPx,
         shiftPx,
         blankFrames,
+        frameWorkMs,
       }
     },
   }
