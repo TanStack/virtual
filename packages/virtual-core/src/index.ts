@@ -1261,6 +1261,12 @@ export class Virtualizer<
       }
 
       this.scrollElement = scrollElement
+      /*
+       * The cached offset belonged to the element just detached. Drop it so the
+       * read below adopts the new element's own position instead of writing the
+       * old element's position into it (#1479).
+       */
+      this.scrollOffset = null
 
       if (this.scrollElement && 'ownerDocument' in this.scrollElement) {
         this.targetWindow = this.scrollElement.ownerDocument.defaultView
