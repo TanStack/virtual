@@ -113,4 +113,28 @@ describe('shifting built offsets after resizes', () => {
       compare(60)
     }
   })
+
+  it('rebuilds when a resized row has a new key under the same options', () => {
+    const keys = ['A', 'B', 'C']
+    const v = new Virtualizer<HTMLDivElement, HTMLDivElement, string>({
+      count: 3,
+      estimateSize: () => 20,
+      getItemKey: (i) => keys[i]!,
+      getScrollElement: () => null,
+      scrollToFn: () => {},
+      observeElementRect: () => () => {},
+      observeElementOffset: () => () => {},
+    })
+    v._willUpdate()
+    expect(v.getTotalSize()).toBe(60)
+
+    keys[1] = 'D'
+    v.setOptions({ ...v.options })
+    v.resizeItem(1, 40)
+
+    expect(v.getTotalSize()).toBe(80)
+    const { key, size, end } = v.measurementsCache[1]!
+    expect({ key, size, end }).toEqual({ key: 'D', size: 40, end: 60 })
+    expect(v.measurementsCache[2]!.start).toBe(60)
+  })
 })

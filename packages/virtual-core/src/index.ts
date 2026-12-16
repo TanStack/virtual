@@ -2038,11 +2038,18 @@ export class Virtualizer<
       } = measurementOptions
       // Only resizeItem() ran since the last single-lane build: the built
       // offsets plus the pending deltas are the new layout, so shift them
-      // instead of rebuilding every item after the first resize.
+      // instead of rebuilding every item after the first resize. resizeItem()
+      // caches the size under the current key, so a resized row whose key
+      // changed under the same options needs the rebuild.
       const shiftResizes =
         lanes === 1 &&
         this.pendingResizes.length > 0 &&
-        this.canShiftFromPendingResizes()
+        this.canShiftFromPendingResizes() &&
+        this.pendingResizes.every(
+          ({ index }) =>
+            getMeasurementKey(this._singleLaneMeasurements!.items[index]!) ===
+            getItemKey(index),
+        )
           ? this.pendingResizes
           : null
       this.builtMeasurementOptions = measurementOptions
