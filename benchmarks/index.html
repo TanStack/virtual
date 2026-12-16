@@ -24,6 +24,48 @@
         padding: 6px 10px;
         box-sizing: border-box;
       }
+      .heavy {
+        display: flex;
+        gap: 10px;
+      }
+      .heavy-avatar {
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-weight: 600;
+      }
+      .heavy-body {
+        flex: 1;
+        min-width: 0;
+      }
+      .heavy-head {
+        display: flex;
+        justify-content: space-between;
+        color: #555;
+      }
+      .heavy-body p {
+        margin: 4px 0;
+      }
+      .heavy-tags,
+      .heavy-actions,
+      .heavy-stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 4px 0;
+        padding: 0;
+        list-style: none;
+      }
+      .heavy-stats div {
+        display: flex;
+        gap: 3px;
+      }
+      .heavy-stats dd {
+        margin: 0;
+      }
       .item.even {
         background: #fafafa;
       }

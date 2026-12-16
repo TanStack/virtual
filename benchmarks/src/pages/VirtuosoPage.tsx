@@ -7,6 +7,7 @@ import {
   registerHarness,
 } from '../lib/harness'
 import { makeDataset } from '../lib/dataset'
+import { HeavyRow } from '../lib/heavyRow'
 import type { ScenarioInput } from '../scenarios/types'
 
 interface Props {
@@ -84,7 +85,7 @@ export function VirtuosoPage({ scenario }: Props) {
                 minHeight: scenario.dynamic ? undefined : scenario.itemSize,
               }}
             >
-              {item.text}
+              {scenario.heavy ? <HeavyRow item={item} index={i} /> : item.text}
             </div>
           )
         }}

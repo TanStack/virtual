@@ -30,6 +30,8 @@ declare global {
       mountEnd?: number
       firstPaintEnd?: number
       ready?: boolean
+      /** Renders of `HeavyRow` so far (heavy scenarios only). */
+      rowRenders?: number
     }
     bench?: {
       run: (scenario: ScenarioInput) => Promise<ScenarioMetrics>
@@ -266,6 +268,7 @@ export function installBenchAPI(): void {
       let shiftPx: number | null = null
       let blankFrames: number | null = null
       let frameWorkMs: number | null = null
+      let rowRenders: number | null = null
 
       const container = h.getScrollContainer()
       if (!container) {
@@ -416,8 +419,12 @@ export function installBenchAPI(): void {
 
         const searchRoot = h.getSearchRoot?.() ?? container
         const t1 = performance.now()
+        const rendersBefore = window.__bench?.rowRenders ?? 0
         const r = await measureScrollUp(container, searchRoot, 50, 1500)
         actionMs = performance.now() - t1
+        if (scenario.heavy) {
+          rowRenders = (window.__bench?.rowRenders ?? 0) - rendersBefore
+        }
         scrollFps = r.fps
         longFrames = r.longFrames
         jankMs = r.jankMs
@@ -466,6 +473,7 @@ export function installBenchAPI(): void {
         shiftPx,
         blankFrames,
         frameWorkMs,
+        rowRenders,
       }
     },
   }

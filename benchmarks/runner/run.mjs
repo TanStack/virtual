@@ -41,6 +41,7 @@ const ALL_SCENARIOS = [
   'jump-while-measuring-accuracy-dynamic-10k',
   'jump-wide-variance-accuracy-10k',
   'scroll-up-dynamic-100k',
+  'scroll-up-heavy-100k',
 ]
 
 function parseArgs() {
@@ -180,6 +181,7 @@ function makeTable(results, libs, scenarios) {
         'scroll-to-bottom-10k',
         'fast-scroll-dynamic-10k',
         'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
       ],
     },
     {
@@ -189,24 +191,30 @@ function makeTable(results, libs, scenarios) {
         'scroll-to-bottom-10k',
         'fast-scroll-dynamic-10k',
         'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
       ],
     },
     {
       title:
         'Scroll-up visible shift — px a row moved without scroll input (lower is better)',
       key: 'shiftPx',
-      scenarios: ['scroll-up-dynamic-100k'],
+      scenarios: ['scroll-up-dynamic-100k', 'scroll-up-heavy-100k'],
     },
     {
       title:
         'Scroll-up blank frames — no row at the viewport center (lower is better)',
       key: 'blankFrames',
-      scenarios: ['scroll-up-dynamic-100k'],
+      scenarios: ['scroll-up-dynamic-100k', 'scroll-up-heavy-100k'],
     },
     {
       title: 'Scroll-up main-thread time per frame (lower is better, ms)',
       key: 'frameWorkMs',
-      scenarios: ['scroll-up-dynamic-100k'],
+      scenarios: ['scroll-up-dynamic-100k', 'scroll-up-heavy-100k'],
+    },
+    {
+      title: 'Scroll-up row renders — heavy rows (lower is better)',
+      key: 'rowRenders',
+      scenarios: ['scroll-up-heavy-100k'],
     },
     {
       title: 'Jump-to-end settle time (lower is better, ms)',
@@ -335,6 +343,7 @@ async function main() {
                 shiftPx: null,
                 blankFrames: null,
                 frameWorkMs: null,
+                rowRenders: null,
               },
               ranAt: new Date().toISOString(),
               notes: 'error: ' + e.message,
