@@ -949,7 +949,14 @@ export class Virtualizer<
     ) {
       const prevCount = prevOptions.count
       const nextCount = merged.count
-      const measurements = this.getMeasurements()
+      // getItemKey may already return the new keys. With only resizes since
+      // the last build, read the previous layout from that build and the
+      // pending resizes: a rebuild now would give the old count the new keys.
+      const fromPending =
+        prevOptions.lanes === 1 && this.canShiftFromPendingResizes()
+      const measurements = fromPending
+        ? this.measurementsCache
+        : this.getMeasurements()
       const previousItems = this._singleLaneMeasurements?.items ?? measurements
       const getPreviousKey = (index: number) =>
         getMeasurementKey(previousItems[index]!)
@@ -976,8 +983,10 @@ export class Virtualizer<
         edgeKeysChanged = didEdgeKeysChange
         const item =
           prevCount > 0
-            ? (this.getVirtualItemForOffset(this.getScrollOffset()) ??
-              measurements[0])
+            ? fromPending
+              ? this.pendingItemForOffset(this.getScrollOffset())
+              : (this.getVirtualItemForOffset(this.getScrollOffset()) ??
+                measurements[0])
             : null
 
         if (item) {
@@ -2550,12 +2559,23 @@ export class Virtualizer<
     let startShift = 0
     const lane =
       this.options.lanes === 1 ? 0 : (this.measurementsCache[index]?.lane ?? 0)
-    if (this._resizeBatch?.sync) {
+    // With anchorTo 'end', the at-end check below reads the total size, which
+    // used to rebuild the layout for every resized row. A single lane's total
+    // moves by exactly the pending deltas, so read it, and this row's current
+    // start, from them instead.
+    const endFromPending =
+      this.options.anchorTo === 'end' &&
+      this.options.lanes === 1 &&
+      !isSmoothScroll(this.scrollState) &&
+      this.canShiftFromPendingResizes()
+    let pendingDelta = 0
+    if (this._resizeBatch?.sync || endFromPending) {
       if (this.canShiftFromPendingResizes()) {
         for (const resize of this.pendingResizes) {
           if (resize.index < index && resize.lane === lane) {
             startShift += resize.delta
           }
+          pendingDelta += resize.delta
         }
       } else {
         this.getMeasurements()
@@ -2585,11 +2605,23 @@ export class Virtualizer<
     const delta = size - itemSize
 
     if (delta !== 0) {
+      const pendingTotalSize = endFromPending
+        ? this.singleLaneTotalSize(pendingDelta)
+        : undefined
       const wasAtEnd =
         this.options.anchorTo === 'end' &&
         !isSmoothScroll(this.scrollState) &&
-        this.getVirtualDistanceFromEnd() <= this.options.scrollEndThreshold
-      const prevTotalSize = wasAtEnd ? this._getLayoutTotalSize() : 0
+        this.getVirtualDistanceFromEnd(pendingTotalSize) <=
+          this.options.scrollEndThreshold
+      const prevTotalSize = wasAtEnd
+        ? (pendingTotalSize ?? this._getLayoutTotalSize())
+        : 0
+      // Read now: a custom predicate below may rebuild the layout and clear
+      // the pending resizes that `pendingDelta` sums.
+      const nextTotalSize =
+        wasAtEnd && endFromPending
+          ? this.singleLaneTotalSize(pendingDelta + delta)
+          : undefined
       // Default anchoring predicate (used unless the consumer supplies a
       // custom shouldAdjustScrollPositionOnItemSizeChange).
       const scrollOffset = this.getScrollOffset()
@@ -2639,7 +2671,7 @@ export class Virtualizer<
       if (!this._awaitingCommandReadBack()) {
         if (wasAtEnd) {
           adjustedSync = this.applyScrollAdjustment(
-            this._getLayoutTotalSize() - prevTotalSize,
+            (nextTotalSize ?? this._getLayoutTotalSize()) - prevTotalSize,
           )
         } else if (shouldAdjustScroll) {
           adjustedSync = this.applyScrollAdjustment(delta)
@@ -2896,14 +2928,16 @@ export class Virtualizer<
     return target > maxAtWrite + 0.5 ? { target, maxAtWrite } : null
   }
 
-  private getVirtualDistanceFromEnd = () => {
+  private getVirtualDistanceFromEnd = (
+    totalSize = this._getLayoutTotalSize(),
+  ) => {
     // `_getLayoutTotalSize()` measures the sizer, which starts `scrollMargin`
     // into the scroll content, while `getScrollOffset()` is measured from the
     // top of that content. Lift the total into the element's space before
     // subtracting, or the viewport reads `scrollMargin` px closer to the end
     // than it is and `getDistanceFromEnd()` disagrees by that much.
     return Math.max(
-      this._getLayoutTotalSize() +
+      totalSize +
         this.options.scrollMargin -
         this.getSize() -
         this.getScrollOffset(),
@@ -3280,6 +3314,41 @@ export class Virtualizer<
     const total = Math.max(this._getLayoutTotalSize() - this._holdOffset, 0)
     this._drawnListEnd = total + this.options.scrollMargin
     return total
+  }
+
+  // The built single-lane item at `offset` once the pending resizes apply,
+  // with its built key, read without rebuilding the layout.
+  private pendingItemForOffset = (offset: number) => {
+    const { flat, items } = this._singleLaneMeasurements!
+    const start = (index: number) => {
+      let shifted = flat[index * 2]!
+      for (const resize of this.pendingResizes) {
+        if (resize.index < index) shifted += resize.delta
+      }
+      return shifted
+    }
+    const index = findNearestBinarySearch(
+      0,
+      this.options.count - 1,
+      start,
+      offset,
+    )
+    return { key: getMeasurementKey(items[index]!), start: start(index) }
+  }
+
+  // `_getLayoutTotalSize()` of the built single-lane layout once resizes
+  // adding up to `pendingDelta` apply, without rebuilding it.
+  private singleLaneTotalSize = (pendingDelta: number) => {
+    const flat = this._singleLaneMeasurements!.flat
+    const last = this.options.count - 1
+    return Math.max(
+      flat[last * 2]! +
+        flat[last * 2 + 1]! +
+        pendingDelta -
+        this.options.scrollMargin +
+        this.options.paddingEnd,
+      0,
+    )
   }
 
   private _getLayoutTotalSize = () => {
