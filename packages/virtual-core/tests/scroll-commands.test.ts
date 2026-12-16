@@ -1079,9 +1079,10 @@ test('a clamped write reported again at rest does not cancel scrollToIndex', () 
 
 test('a correction that moves the element off an unmoved target ends the scrollToIndex', () => {
   // A predicate that compensates rows below the target too: the element
-  // moves, the target does not, and reconcile writes only a target that
-  // moved. The command ends at the correction's echo rather than holding
-  // until the safety valve.
+  // moves, the target does not. The correction's echo at rest arrives before
+  // any frame (as with `scrollend`), so reconcile cannot write the target
+  // again, and the command ends there rather than holding until the safety
+  // valve.
   const { v, el, scroll, frame } = setupHandDrivenScroll()
   v.shouldAdjustScrollPositionOnItemSizeChange = () => true
 
@@ -1095,6 +1096,83 @@ test('a correction that moves the element off an unmoved target ends the scrollT
   scroll(1050, false)
 
   expect(v.scrollState).toBeNull()
+})
+
+// ─── a write after the command's last one ────────────────────────────────────
+// Reconcile used to write only a target that moved, so a later write that
+// left the element off an unmoved target was never undone, and the command
+// ended there with onSettled(false).
+
+test('scrollToIndex lands on its row when a correction for a row in another lane moves the element', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({ lanes: 2 })
+  let reached: boolean | undefined
+
+  // Row 41 starts lane 1 at 1000.
+  v.scrollToIndex(41, { align: 'start', onSettled: (r) => (reached = r) })
+  scroll(1000, true)
+  frame()
+  // Row 38 (lane 0, 950..1000) is measured 30px taller: the correction moves
+  // the element, and row 41 stays where it was.
+  v.resizeItem(38, 80)
+  expect(el.scrollTop).toBe(1030)
+  scroll(1030, true)
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(1000)
+  expect(reached).toBe(true)
+})
+
+test('scrollToIndex lands on its row when corrections cancel out at the target', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll()
+  let reached: boolean | undefined
+
+  // Row 20 ends at the bottom of the viewport: 1050 - 200.
+  v.scrollToIndex(20, { align: 'end', onSettled: (r) => (reached = r) })
+  scroll(850, true)
+  frame()
+  // Row 10, above the viewport, is 2px shorter and is compensated; row 18,
+  // in view, is 2px taller. The target is 850 again, the element at 848.
+  v.resizeItem(10, 48)
+  v.resizeItem(18, 52)
+  expect(el.scrollTop).toBe(848)
+  scroll(848, true)
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(850)
+  expect(reached).toBe(true)
+})
+
+test('a clamp retry recorded before a scrollToIndex retarget does not write over it', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({ lanes: 2 })
+  // 50 rows per lane: the list is 2500px, the max 2300.
+  el.scrollHeight = 2500
+  let reached: boolean | undefined
+
+  // Row 85 starts lane 1 at 2100.
+  v.scrollToIndex(85, { align: 'start', onSettled: (r) => (reached = r) })
+  scroll(2100, true)
+  frame()
+  // Rows above the viewport are measured taller before the sizer grows:
+  // row 82 (lane 0) by 300, row 83 (lane 1) by 20. The corrections ask for
+  // 2420 and the element clamps at 2300; row 85 moves to 2120.
+  v.resizeItem(82, 350)
+  v.resizeItem(83, 70)
+  expect(el.scrollTop).toBe(2300)
+  scroll(2300, true)
+  frame()
+  expect(el.scrollTop).toBe(2120)
+  // The sizer grows: the retry of the corrections must not move the element
+  // off the row.
+  el.scrollHeight = 2800
+  v._willUpdate()
+  expect(el.scrollTop).toBe(2120)
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(2120)
+  expect(reached).toBe(true)
 })
 
 // ─── a prepend must not strand a travelling smooth scroll ────────────────────

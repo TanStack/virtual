@@ -208,11 +208,12 @@ export function externalRetiresCommand({
       approxEqual(offset, maxOffset())
     ) &&
     // Our own write reported again at rest (`restEcho`): nothing else has
-    // moved the element, but reconcile writes only a target that moved. Once
-    // the target has moved since the command wrote it, reconcile lands the
-    // command there (with `scrollend`, a correction's echo arrives before
-    // reconcile has run on the measurements behind it); while it has not,
-    // nothing will bring the element back, and the command ends here.
+    // moved the element. Once the target has moved since the command wrote
+    // it, reconcile lands the command there (with `scrollend`, a correction's
+    // echo arrives before reconcile has run on the measurements behind it).
+    // While it has not, reconcile brings the element back only on a frame
+    // before this echo; with `scrollend` there is none, and the command ends
+    // here.
     (kind !== 'restEcho' || freshTarget() === command.lastTargetOffset) &&
     // A compensation write's clamped echo (#1258) keeps the command. The
     // order is deliberate, not tidiness: this clause stays after `target()`
