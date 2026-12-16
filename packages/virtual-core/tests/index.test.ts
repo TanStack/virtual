@@ -354,6 +354,129 @@ test("should cache lanes incrementally as items are measured when laneAssignment
   expect(m2[1].lane).toBe(lane1)
 })
 
+describe("measured lanes follow their items when indexes shift with laneAssignmentMode 'measured'", () => {
+  const sizeOf = (id: number) => 30 + (((id * 2654435761) >>> 0) % 200)
+
+  const setup = () => {
+    const ids = Array.from({ length: 200 }, (_, i) => i)
+    const options = () => ({
+      count: ids.length,
+      lanes: 4,
+      estimateSize: () => 50,
+      laneAssignmentMode: 'measured' as const,
+      getItemKey: (i: number) => ids[i]!,
+      getScrollElement: () => null,
+      scrollToFn: vi.fn(),
+      observeElementRect: vi.fn(),
+      observeElementOffset: vi.fn(),
+    })
+    const virtualizer = new Virtualizer(options())
+    virtualizer['getMeasurements']()
+    for (let i = 0; i < ids.length; i++) {
+      virtualizer.resizeItem(i, sizeOf(ids[i]!))
+    }
+    const layout = () => {
+      const measurements = virtualizer['getMeasurements']()
+      const ends = [0, 0, 0, 0]
+      const laneOf = new Map<number, number>()
+      for (const item of measurements) {
+        ends[item.lane] = Math.max(ends[item.lane]!, item.end)
+        laneOf.set(item.key as number, item.lane)
+      }
+      return { laneOf, spread: Math.max(...ends) - Math.min(...ends) }
+    }
+    const update = () => virtualizer.setOptions(options())
+    return { ids, virtualizer, layout, update }
+  }
+
+  test('after a prepend', () => {
+    const { ids, virtualizer, layout, update } = setup()
+    const before = layout()
+
+    ids.unshift(-1)
+    update()
+    virtualizer.resizeItem(0, sizeOf(-1))
+    const after = layout()
+
+    for (const [key, lane] of before.laneOf) {
+      expect(after.laneOf.get(key)).toBe(lane)
+    }
+    expect(after.spread).toBeLessThanOrEqual(before.spread + sizeOf(-1))
+  })
+
+  test('after a removal', () => {
+    const { ids, layout, update } = setup()
+    const before = layout()
+
+    const [removed] = ids.splice(10, 1)
+    update()
+    const after = layout()
+
+    for (const [key, lane] of after.laneOf) {
+      expect(lane).toBe(before.laneOf.get(key))
+    }
+    expect(after.spread).toBeLessThanOrEqual(before.spread + sizeOf(removed!))
+  })
+
+  const makeMeasured = (
+    keys: Array<string>,
+    initialMeasurementsCache: Array<VirtualItem<string>> = [],
+  ) => {
+    const options = () => ({
+      count: keys.length,
+      lanes: 2,
+      estimateSize: () => 50,
+      laneAssignmentMode: 'measured' as const,
+      getItemKey: (i: number) => keys[i]!,
+      initialMeasurementsCache,
+      getScrollElement: () => null,
+      scrollToFn: vi.fn(),
+      observeElementRect: vi.fn(),
+      observeElementOffset: vi.fn(),
+    })
+    const virtualizer = new Virtualizer<HTMLDivElement, Element, string>(
+      options(),
+    )
+    virtualizer['getMeasurements']()
+    return { virtualizer, update: () => virtualizer.setOptions(options()) }
+  }
+
+  test('an unmeasured row fills the lane a kept row left empty', () => {
+    const keys = ['a', 'b', 'c', 'd']
+    const { virtualizer, update } = makeMeasured(keys)
+    virtualizer.resizeItem(0, 50)
+    virtualizer.resizeItem(1, 50)
+
+    keys.shift()
+    update()
+
+    expect(
+      virtualizer['getMeasurements']().map((m) => [m.key, m.lane, m.start]),
+    ).toEqual([
+      ['b', 1, 0],
+      ['c', 0, 0],
+      ['d', 1, 50],
+    ])
+  })
+
+  test('takeSnapshot restores lanes that moved to the first row', () => {
+    const keys = ['a', 'b', 'c', 'd']
+    const { virtualizer, update } = makeMeasured(keys)
+    for (let i = 0; i < 4; i++) virtualizer.resizeItem(i, 50)
+    virtualizer.resizeItem(1, 100)
+    virtualizer['getMeasurements']()
+
+    keys.shift()
+    update()
+    const before = virtualizer['getMeasurements']()
+    expect(virtualizer.getTotalSize()).toBe(150)
+
+    const restored = makeMeasured(keys, virtualizer.takeSnapshot()).virtualizer
+    expect(restored['getMeasurements']()).toEqual(before)
+    expect(restored.getTotalSize()).toBe(150)
+  })
+})
+
 test("should cache lanes immediately when laneAssignmentMode is 'estimate' (default)", () => {
   const virtualizer = new Virtualizer({
     count: 4,

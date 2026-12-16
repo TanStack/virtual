@@ -552,7 +552,7 @@ export class Virtualizer<
     delta: number
     lane: number
   }> = []
-  private laneAssignments = new Map<number, number>() // index → lane cache
+  private laneAssignments = new Map<TKey | number, number>() // see laneKey
   // Index of each lane's last item in the lanes > 1 build, so a lane with no
   // more items doesn't send the range or total size through the whole list.
   private laneLastIndex: Array<number | undefined> = []
@@ -1967,6 +1967,12 @@ export class Virtualizer<
     },
   )
 
+  // A 'measured' lane is cached once its item is measured, so it follows the
+  // item's key like its size does and stays with it when indexes shift. An
+  // 'estimate' lane is picked from estimateSize(index) and stays with the index.
+  private laneKey = (index: number, key: TKey): TKey | number =>
+    this.options.laneAssignmentMode === 'measured' ? key : index
+
   private isIndexInRange = (index: number): boolean =>
     index >= 0 && index < this.options.count
 
@@ -1996,10 +2002,14 @@ export class Virtualizer<
         return []
       }
 
-      // Clean up stale lane cache entries when count decreases
-      if (this.laneAssignments.size > count) {
+      // Clean up stale lane cache entries when count decreases. 'measured'
+      // lanes are kept by key, like the sizes in itemSizeCache.
+      if (
+        laneAssignmentMode === 'estimate' &&
+        this.laneAssignments.size > count
+      ) {
         for (const index of this.laneAssignments.keys()) {
-          if (index >= count) {
+          if (typeof index === 'number' && index >= count) {
             this.laneAssignments.delete(index)
           }
         }
@@ -2029,18 +2039,22 @@ export class Virtualizer<
         this.measurementsCache.forEach((item) => {
           this.itemSizeCache.set(item.key, item.size)
           // Keep the item's lane too: in 'estimate' mode it was picked before
-          // this size was known. Skip the first row, which always fills lanes
-          // in order, and lanes that don't fit this list or lane count.
+          // this size was known. Skip the 'estimate' first row, which always
+          // fills lanes in order, and lanes that don't fit this list or lane
+          // count.
           if (
             lanes > 1 &&
-            item.index >= lanes &&
+            (laneAssignmentMode === 'measured' || item.index >= lanes) &&
             item.index < count &&
             Number.isInteger(item.lane) &&
             item.lane >= 0 &&
             item.lane < lanes &&
             getItemKey(item.index) === item.key
           ) {
-            this.laneAssignments.set(item.index, item.lane)
+            this.laneAssignments.set(
+              this.laneKey(item.index, item.key),
+              item.lane,
+            )
           }
         })
       }
@@ -2131,7 +2145,8 @@ export class Virtualizer<
         const key = getItemKey(i)
 
         // Check for cached lane assignment
-        const cachedLane = this.laneAssignments.get(i)
+        const laneKey = this.laneKey(i, key)
+        const cachedLane = this.laneAssignments.get(laneKey)
         let lane: number
         let start: number
 
@@ -2167,16 +2182,16 @@ export class Virtualizer<
           start = bestEnd + gap
 
           if (shouldCacheLane) {
-            this.laneAssignments.set(i, lane)
+            this.laneAssignments.set(laneKey, lane)
           }
         } else {
-          // No cache and not every lane seeded yet — seed lanes in order,
-          // matching the previous `i % lanes` fallback for the first row.
-          lane = i % this.options.lanes
+          // No cache and not every lane seeded yet — seed the first empty
+          // lane. A 'measured' lane cached by key may have taken another one.
+          lane = laneLastIndex.indexOf(undefined)
           start = paddingStart + scrollMargin
 
           if (shouldCacheLane) {
-            this.laneAssignments.set(i, lane)
+            this.laneAssignments.set(laneKey, lane)
           }
         }
 
@@ -2619,9 +2634,10 @@ export class Virtualizer<
       // No rebuild will cache its lane either. A single lane has none to
       // cache, and a lane already cached (as always in 'estimate' mode) must
       // not change.
-      if (this.options.lanes > 1 && !this.laneAssignments.has(index)) {
+      const laneKey = this.laneKey(index, key)
+      if (this.options.lanes > 1 && !this.laneAssignments.has(laneKey)) {
         const item = this.getMeasurements()[index]
-        if (item) this.laneAssignments.set(index, item.lane)
+        if (item) this.laneAssignments.set(laneKey, item.lane)
       }
     }
   }
