@@ -11,9 +11,12 @@ export function getMeasurementKey<TKey extends Key>(
   return typeof item === 'object' ? item.key : item
 }
 
+// `built` collects the indices whose VirtualItem this view constructed, so a
+// later shift of the offsets can refresh just those.
 export function createLazyMeasurementsView<TKey extends Key>(
   cache: Array<VirtualItem<TKey> | TKey>,
   flat: Float64Array,
+  built: Array<number>,
 ): Array<VirtualItem<TKey>> {
   const count = cache.length
   return new Proxy(cache, {
@@ -35,6 +38,7 @@ export function createLazyMeasurementsView<TKey extends Key>(
                 end: s + flat[i * 2 + 1]!,
                 lane: 0,
               }
+              built.push(i)
             }
             return v
           }
