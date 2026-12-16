@@ -1000,13 +1000,25 @@ export class Virtualizer<
 
       if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
-        const item =
+        let item =
           prevCount > 0
             ? fromPending
               ? this.pendingItemForOffset(this.getScrollOffset())
               : (this.getVirtualItemForOffset(this.getScrollOffset()) ??
                 measurements[0])
             : null
+        // A row with no height is not what the reader sees: when rows folded
+        // to 0 share the offset's start, anchor the row with a height after
+        // them, so they unfold above the reader. `pendingItemForOffset` does
+        // the same.
+        while (
+          item &&
+          !fromPending &&
+          measurements[item.index]!.size === 0 &&
+          measurements[item.index + 1]?.start === item.start
+        ) {
+          item = measurements[item.index + 1]!
+        }
 
         if (item) {
           anchor = [
@@ -3426,12 +3438,19 @@ export class Virtualizer<
       }
       return shifted
     }
-    const index = findNearestBinarySearch(
+    let index = findNearestBinarySearch(
       0,
       this.options.count - 1,
       start,
       offset,
     )
+    // Past rows with no height at the offset (see the anchor in setOptions).
+    while (
+      index + 1 < this.options.count &&
+      start(index + 1) === start(index)
+    ) {
+      index++
+    }
     return {
       key: getMeasurementKey(items[index]!),
       start: start(index),

@@ -278,6 +278,32 @@ test('an unchanged render after fractional resizes writes nothing', () => {
   expect(chat.virtualizer.scrollOffset).toBe(offset)
 })
 
+test('rows with no height at the top of the viewport unfold above the reader', () => {
+  // m-9 and m-10 are folded to 0 and share their start with m-11, the first
+  // row the reader sees. The offset sits exactly on that start.
+  const chat = createChat({ offset: 450 })
+  chat.render({ estimates: { 9: 0, 10: 0 } })
+  chat.scroll(450)
+  expect(chat.rowTop('m-11')).toBe(0)
+
+  chat.render({ estimates: {} })
+
+  expect(chat.rowTop('m-11')).toBe(0)
+})
+
+test('rows with no height at the top of the viewport unfold above the reader with two lanes', () => {
+  // m-18 to m-21 are folded to 0 at the start of m-22 and m-23, the first
+  // row of each lane the reader sees.
+  const chat = createChat({ count: 60, offset: 450, options: { lanes: 2 } })
+  chat.render({ estimates: { 18: 0, 19: 0, 20: 0, 21: 0 } })
+  chat.scroll(450)
+  expect(chat.rowTop('m-22')).toBe(0)
+
+  chat.render({ estimates: {} })
+
+  expect(chat.rowTop('m-22')).toBe(0)
+})
+
 test('an unchanged render during a rubber-band bounce leaves the offset alone', () => {
   const chat = createChat({ offset: 0 })
   chat.scroll(-10, true)
