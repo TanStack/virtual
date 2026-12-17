@@ -250,7 +250,7 @@ To dynamically measure value for `scrollMargin` you can use `getBoundingClientRe
 
 With several lists in one scroller, put an empty `<div>` right before each list and use its top as that list's `scrollMargin`. Read `offsetTop` (give the scroller `position: relative`) from a `ResizeObserver` on the scroller's content.
 
-Each list moves the scroll position for its own rows that change size above the visible area. By default it writes the position it last saw plus its change, so when two lists in one scroller correct in the same frame, the second write undoes the first. Set [`scrollAdjustmentMode`](#scrolladjustmentmode) to `'relative'` on each list so the corrections add up, and give the scroller `overflow-anchor: none` (on `html` for window virtualizers).
+When several lists in one scroller correct the scroll position in the same frame, see [`scrollAdjustmentMode`](#scrolladjustmentmode).
 
 The virtualizer does not move the scroll position when `scrollMargin` changes. When content above the visible area changes height, Chromium and Firefox keep the rows in place with their scroll anchoring. Safari does not support it, and `overflow-anchor: none` turns it off. There, move the scroll position yourself, once, from the element that changed:
 
@@ -420,7 +420,7 @@ The implementation of this option is driven by the need for a reliable mechanism
 scrollAdjustmentMode?: 'absolute' | 'relative'
 ```
 
-How the built-in `elementScroll` and `windowScroll` write a correction for items that change size above the visible area. The default, `'absolute'`, writes the scroll position the virtualizer last saw plus the change. `'relative'` adds the change to the element's current scroll position with `scrollBy`, so the corrections of several virtualizers in one scroll element add up. A custom `scrollToFn` still gets the change in `adjustments`, and in `'relative'` mode it also gets corrections held during wheel or touch input that way.
+How the built-in `elementScroll` and `windowScroll` write a correction for items that change size above the visible area. The default, `'absolute'`, writes the scroll position the virtualizer last saw plus the change. The virtualizer only sees the scroll position on scroll events, so when several virtualizers share one scroll element and two of them correct in the same frame, the second write undoes the first. `'relative'` adds the change to the element's current scroll position with `scrollBy`, so their corrections add up. Set it on every virtualizer in the shared scroll element. A custom `scrollToFn` still gets the change in `adjustments`, and in `'relative'` mode it also gets corrections held during wheel or touch input that way.
 
 Use `'relative'` only together with `overflow-anchor: none` on the scroll element (on `html` for window virtualizers). Where the browser has scroll anchoring (Chromium, Firefox, and WebKit since iOS 27), it can move the scroll position for the same change before the correction runs, and a relative correction then moves the rows a second time. A scroll command that is still running when another list's correction lands can also stop early, as the virtualizer reads that scroll position as a scroll by the user.
 
