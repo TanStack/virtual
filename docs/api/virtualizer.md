@@ -424,6 +424,27 @@ How the built-in `elementScroll` and `windowScroll` write a correction for items
 
 Use `'relative'` only together with `overflow-anchor: none` on the scroll element (on `html` for window virtualizers). Where the browser has scroll anchoring (Chromium, Firefox, and WebKit since iOS 27), it can move the scroll position for the same change before the correction runs, and a relative correction then moves the rows a second time. A scroll command that is still running when another list's correction lands can also stop early, as the virtualizer reads that scroll position as a scroll by the user.
 
+Use `'relative'` when several virtualizers share one scroll element, for example grouped sections that each have their own list, or window virtualizers stacked on one page. Keep the default `'absolute'` for a single list in its own scroller.
+
+```tsx
+// Each section is its own list in the same scroller. `sectionTop` is where
+// the section starts in the scroller, see `scrollMargin`.
+const virtualizer = useVirtualizer({
+  count: section.items.length,
+  getScrollElement: () => scrollerRef.current,
+  estimateSize: () => 50,
+  scrollMargin: sectionTop,
+  scrollAdjustmentMode: 'relative',
+})
+```
+
+```css
+.scroller {
+  overflow: auto;
+  overflow-anchor: none;
+}
+```
+
 ### `isRtl`
 
 ```tsx
