@@ -231,4 +231,56 @@ describe('a single virtualizer', () => {
 
     expect(writes).toEqual([1840])
   })
+
+  function moveByOthers() {
+    const shared = makeSharedElement(1800)
+    const writes: Array<number> = []
+    const v = makeList(shared.el, {
+      scrollToFn: (offset, { adjustments = 0 }) => {
+        shared.el.scrollTop = offset + adjustments
+        writes.push(shared.el.scrollTop)
+      },
+    })
+    writes.length = 0
+    // Another virtualizer moves the element; its scroll event has not come.
+    shared.el.scrollTop = 1900
+    return { shared, v, writes }
+  }
+
+  test('a drifted correction is not taken for a command still in flight', () => {
+    const shared = makeSharedElement(1700)
+    let emit: (offset: number, isScrolling: boolean) => void = () => {}
+    const writes: Array<number> = []
+    const v = makeList(shared.el, {
+      observeElementOffset: (_instance, cb) => {
+        emit = cb
+        cb(shared.el.scrollTop, false)
+        return () => {}
+      },
+      scrollToFn: (offset, { adjustments = 0 }) => {
+        shared.el.scrollTop = offset + adjustments
+        writes.push(shared.el.scrollTop)
+      },
+    })
+    // An instant command, reported back, settles until the next frame.
+    v.scrollToOffset(1800)
+    emit(1800, false)
+    // Another virtualizer moves the element; its scroll event has not come.
+    shared.el.scrollTop = 1900
+    writes.length = 0
+
+    v.resizeItem(5, 80)
+    v.resizeItem(6, 80)
+
+    expect(writes).toEqual([1940, 1980])
+  })
+
+  test('an explicit write ends the drift', () => {
+    const { v, writes } = moveByOthers()
+    v.resizeItem(5, 80)
+    v.scrollToOffset(1840)
+    v.resizeItem(6, 80)
+
+    expect(writes).toEqual([1940, 1840, 1880])
+  })
 })

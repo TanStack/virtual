@@ -1852,7 +1852,7 @@ export class Virtualizer<
     // A consumer that sizes the container after this write gets the retry
     // (#1258).
     this._clampedAdjustment = this._clampedBy(target)
-    this._scrollToOffset(target)
+    this._scrollToOffset(target, {}, true)
   }
 
   private rafId: number | null = null
@@ -3614,6 +3614,9 @@ export class Virtualizer<
       adjustments,
       behavior,
     }: { adjustments?: number; behavior?: ScrollBehavior } = {},
+    // A write of held corrections: like a correction's own write, it goes on
+    // top of the drift from others rather than replacing it.
+    flushesHold = false,
   ) => {
     const write = {
       target: offset + (adjustments ?? 0),
@@ -3639,6 +3642,9 @@ export class Virtualizer<
       Math.abs(after - before) >= 0.5 ||
       Math.abs(write.target - this._holdOffset - before) < 0.5
     this._knownElementOffset = moved ? after : null
+    // A command's write puts the element where it says: no drift from
+    // others is left to write on top of.
+    if (adjustments === undefined && !flushesHold) this._externalDrift = 0
     return write
   }
 
@@ -3660,7 +3666,8 @@ export class Virtualizer<
   // viewport" means nothing against either offset: a correction decided now
   // would be written over the command. Compensation writes and the prepend
   // anchor sync update `scrollOffset` eagerly, and the hold's flush writes
-  // exactly `scrollOffset`, so none of them count. Under a dragging finger
+  // exactly `scrollOffset`, both on top of the drift from others, so none
+  // of them count. Under a dragging finger
   // iOS ignores the write, so no read-back will come and the hold takes the
   // correction instead.
   private _awaitingCommandReadBack = () => {
@@ -3668,7 +3675,7 @@ export class Virtualizer<
     return (
       !(isIOSWebKit() && this._iosGesture.dragging()) &&
       writtenOffset !== null &&
-      !approxEqual(writtenOffset, this.getScrollOffset())
+      !approxEqual(writtenOffset, this.getScrollOffset() + this._externalDrift)
     )
   }
 
