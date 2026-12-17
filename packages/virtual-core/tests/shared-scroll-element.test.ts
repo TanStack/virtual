@@ -56,7 +56,11 @@ function makeSharedElement(scrollTop: number) {
     // What the browser does after a frame with scroll writes: one scroll
     // event at the element's final position, seen by every listener.
     flushScrollEvent: () => listeners.forEach((cb) => cb(top, false)),
-    makeList: (scrollMargin: number, relative: boolean) => {
+    makeList: (
+      scrollMargin: number,
+      relative: boolean,
+      extra: Partial<ConstructorParameters<typeof Virtualizer>[0]> = {},
+    ) => {
       const v = new Virtualizer({
         count: 30,
         estimateSize: () => 40,
@@ -70,7 +74,8 @@ function makeSharedElement(scrollTop: number) {
           return () => {}
         },
         scrollToFn: elementScroll,
-      })
+        ...extra,
+      } as ConstructorParameters<typeof Virtualizer>[0])
       v._willUpdate()
       v.getVirtualItems()
       return v
@@ -152,5 +157,52 @@ describe('one virtualizer', () => {
     v.scrollToOffset(600)
 
     expect(shared.writes).toEqual([600])
+  })
+})
+
+describe('the hold flush in relative mode', () => {
+  function underWheel() {
+    Object.defineProperty(navigator, 'userAgent', {
+      value: SAFARI,
+      configurable: true,
+    })
+    _resetIOSDetectionForTests()
+    vi.useFakeTimers()
+  }
+
+  test('a correction made while the flush notifies is not added twice', () => {
+    underWheel()
+    const shared = makeSharedElement(1800)
+    let resizeOnChange = false
+    const v = shared.makeList(0, true, {
+      onChange: (instance: Virtualizer<HTMLDivElement, Element>) => {
+        if (!resizeOnChange) return
+        resizeOnChange = false
+        instance.resizeItem(6, 80)
+      },
+    })
+    shared.writes.length = 0
+
+    shared.el.dispatchEvent(new Event('wheel'))
+    v.resizeItem(5, 80)
+    resizeOnChange = true
+    vi.advanceTimersByTime(200)
+
+    expect(shared.el.scrollTop).toBe(1880)
+  })
+
+  test('a held shrink goes on top of where another list moved the element', () => {
+    underWheel()
+    const shared = makeSharedElement(20)
+    const v = shared.makeList(0, true)
+    shared.writes.length = 0
+
+    shared.el.dispatchEvent(new Event('wheel'))
+    v.resizeItem(0, 0)
+    // Another list's correction, its scroll event not reported yet.
+    shared.el.scrollTop = 60
+    vi.advanceTimersByTime(200)
+
+    expect(shared.el.scrollTop).toBe(20)
   })
 })
