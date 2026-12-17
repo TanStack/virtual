@@ -53,3 +53,7 @@ npm install @tanstack/marko-virtual
 ```bash
 npm install @tanstack/virtual-core
 ```
+
+## Supported Environments
+
+TanStack Virtual ships ES2020 code. Your browsers and build tools must support ES2020 syntax, or your bundler must transpile `@tanstack/virtual-core` and your adapter package.
