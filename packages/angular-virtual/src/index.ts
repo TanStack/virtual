@@ -145,6 +145,7 @@ function injectVirtualizerBase<
         'measureElement',
         'resizeItem',
         'scrollBy',
+        'scrollToEnd',
         'scrollToIndex',
         'scrollToOffset',
         'setOptions',
@@ -162,10 +163,12 @@ function injectVirtualizerBase<
       ],
       // Methods that will be tracked to the virtualizer signal
       [
+        'getDistanceFromEnd',
         'getOffsetForAlignment',
         'getOffsetForIndex',
         'getVirtualItemForOffset',
         'indexFromElement',
+        'isAtEnd',
       ],
       // Zero-arg methods exposed as computed signals
       ['getTotalSize', 'getVirtualItems'],

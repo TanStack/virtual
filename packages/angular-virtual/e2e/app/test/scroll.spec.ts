@@ -131,3 +131,30 @@ test('scrolls to index 0', async ({ page }) => {
   })
   expect(scrollTop).toBeLessThan(1.01)
 })
+
+test('updates computed end state as the list scrolls', async ({ page }) => {
+  await page.goto('/scroll/')
+  const jumpToLatest = page.locator('#jump-to-latest')
+  const distance = page.locator('[data-testid="distance-from-end"]')
+  const nearEnd = page.locator('[data-testid="near-end"]')
+
+  await expect(jumpToLatest).toBeVisible()
+  await expect(nearEnd).toHaveText('false')
+
+  await jumpToLatest.click()
+
+  await expect(jumpToLatest).toBeHidden()
+  await expect(distance).toHaveText('0')
+  await expect(nearEnd).toHaveText('true')
+
+  // Scroll up past the default threshold but within 1000px of the end
+  await page.evaluate(() => {
+    const container = document.querySelector('#scroll-container')
+    if (!container) throw new Error('Container not found')
+    container.scrollTop -= 500
+  })
+
+  await expect(jumpToLatest).toBeVisible()
+  await expect(distance).not.toHaveText('0')
+  await expect(nearEnd).toHaveText('true')
+})
