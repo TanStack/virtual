@@ -684,6 +684,19 @@ export class Virtualizer<
   // coordinates. The tail compares it with the element (`tailStillMoving`
   // above).
   private _lastElementOffset: number | null = null
+  // Where this virtualizer last knew the element to be, in the element's
+  // own coordinates: its last scroll event, or the element read right after
+  // our own write (so a write the browser clamped counts as it landed).
+  // Anything else that moves the element in between, another virtualizer
+  // on the same element or browser scroll anchoring, shows up as drift from
+  // it (#1479).
+  private _knownElementOffset: number | null = null
+  // How far others moved the element since our last scroll event: what a
+  // correction is written on top of. Not folded into `scrollOffset`, which
+  // the rows are laid out against: a move from content growing above this
+  // list comes with a `scrollMargin` that only updates on the next render,
+  // and both catch up together with the scroll event (#1479).
+  private _externalDrift = 0
   // Our last write to the element, from `_scrollToOffset` until the next
   // scroll event reports it (the only place it is cleared). Until then
   // `scrollOffset` may still hold the old position.
@@ -1172,7 +1185,10 @@ export class Virtualizer<
       if (this.scrollOffset !== null) this.scrollOffset += delta
       return true
     } else {
-      const offset = this.getScrollOffset()
+      // Relative to where the element is now: a correction written over a
+      // move we have not seen the scroll event for would undo it (#1479).
+      this._externalDrift += this._elementDrift()
+      const offset = this.getScrollOffset() + this._externalDrift
       this._clampedAdjustment = this._clampedBy(offset + delta)
       const write = this._scrollToOffset(offset, {
         adjustments: delta,
@@ -1241,6 +1257,8 @@ export class Virtualizer<
   private cleanup = () => {
     this.unsubs.filter(Boolean).forEach((d) => d!())
     this.unsubs = []
+    this._knownElementOffset = null
+    this._externalDrift = 0
     // Ended before the disconnect: ending a smooth command observes the rows.
     this.scrollState = null
     this.observer.disconnect()
@@ -1347,6 +1365,8 @@ export class Virtualizer<
             offset < 0 || (elementMax !== null && offset > elementMax + 1)
           const elementOffset = offset
           this._lastElementOffset = elementOffset
+          this._knownElementOffset = elementOffset
+          this._externalDrift = 0
           // Everything below works in layout coordinates.
           offset = this._toLayoutOffset(offset)
 
@@ -3030,6 +3050,25 @@ export class Virtualizer<
     return elementMax !== null && elementMax <= 0.5
   }
 
+  // How far something else moved the element since this virtualizer last
+  // knew where it was. Not during our smooth write: the element is on its
+  // way to the target, not moved by anyone else. Not a move back to the
+  // scroll max either: the content shrank under the element and the browser
+  // clamped it, which `scrollOffset` stays ahead of on purpose (#1258).
+  private _elementDrift = () => {
+    if (this._knownElementOffset === null || this.pendingWrite?.smooth) {
+      return 0
+    }
+    const live = this._readElementOffset()
+    if (live === null) return 0
+    const drift = live - this._knownElementOffset
+    if (drift < 0) {
+      const elementMax = this._elementMaxScrollOffset()
+      if (elementMax !== null && live >= elementMax - 1) return 0
+    }
+    return drift
+  }
+
   // A compensation write past the element's current max (the sizer has not
   // grown yet) is clamped by the browser; record it for the retry (#1258).
   private _clampedBy = (target: number) => {
@@ -3564,6 +3603,7 @@ export class Virtualizer<
       { behavior, adjustments },
       this,
     )
+    this._knownElementOffset = this._readElementOffset()
     return write
   }
 

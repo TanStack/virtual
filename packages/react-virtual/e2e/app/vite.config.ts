@@ -18,6 +18,14 @@ export default defineConfig({
           __dirname,
           'scroll-margin-lists/index.html',
         ),
+        'shared-scroll-element': path.resolve(
+          __dirname,
+          'shared-scroll-element/index.html',
+        ),
+        'shared-window-scroll': path.resolve(
+          __dirname,
+          'shared-window-scroll/index.html',
+        ),
         chat: path.resolve(__dirname, 'chat/index.html'),
         'chat-resize': path.resolve(__dirname, 'chat-resize/index.html'),
         'measure-element': path.resolve(
