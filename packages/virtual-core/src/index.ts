@@ -1818,9 +1818,9 @@ export class Virtualizer<
     if (!this._canWriteScroll()) return
     // Let a travelling smooth scroll land first (see `_willUpdate`).
     if (this.scrollState?.phase === 'smooth') return
-    // Where the element is, behind the layout by the hold.
-    const elementOffset =
-      this.scrollOffset === null ? null : this.scrollOffset - this._holdOffset
+    // Read before the notify: a correction the consumer makes in it is
+    // written on its own.
+    const held = this._holdOffset
     this._holdOffset = 0
     // A held shrink can leave the layout position above the top; the
     // element clamps that to 0 without an event to say so (#1229).
@@ -1839,15 +1839,12 @@ export class Virtualizer<
     this._clampedAdjustment = this._clampedBy(target)
     // In 'relative' mode the held corrections go as `adjustments`, as a
     // correction's own write does, so they are added to where the element
-    // is (#1479).
+    // is (#1479), and the element clamps them at its own edges.
     if (
       this.options.scrollAdjustmentMode === 'relative' &&
-      commandTarget === null &&
-      elementOffset !== null
+      commandTarget === null
     ) {
-      this._scrollToOffset(elementOffset, {
-        adjustments: target - elementOffset,
-      })
+      this._scrollToOffset(target - held, { adjustments: held })
     } else {
       this._scrollToOffset(target)
     }
