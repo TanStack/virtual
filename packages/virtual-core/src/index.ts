@@ -1636,7 +1636,7 @@ export class Virtualizer<
         // the new max so the next opportunity retries.
         this._clampedAdjustment =
           target > max + 0.5 ? { target, maxAtWrite: max } : null
-        this._scrollToOffset(target)
+        this._scrollToOffset(target, {}, true)
         return
       }
     }
@@ -3586,11 +3586,14 @@ export class Virtualizer<
       adjustments,
       behavior,
     }: { adjustments?: number; behavior?: ScrollBehavior } = {},
-    flushesHold = false,
+    // A write of corrections (held, or retried after a clamp): its target
+    // already has the corrections of others that this virtualizer had not
+    // seen, so they stay unseen.
+    writesCorrections = false,
   ) => {
     // Any other write puts the element where this virtualizer says, with
     // every correction written so far behind it.
-    if (adjustments === undefined && !flushesHold) {
+    if (adjustments === undefined && !writesCorrections) {
       this._seenCorrections = this._corrections().total
     }
     const write = {

@@ -287,3 +287,57 @@ describe('commands next to the corrections of other virtualizers', () => {
     expect(shared.writes).toEqual([1880])
   })
 })
+
+test('a retry after a clamp keeps the corrections of others', () => {
+  const el = document.createElement('div')
+  let top = 1800
+  let height = 2320
+  Object.defineProperty(el, 'scrollTop', {
+    get: () => top,
+    set: (v: number) => {
+      top = Math.max(0, Math.min(v, height - 400))
+    },
+    configurable: true,
+  })
+  Object.defineProperty(el, 'scrollLeft', { value: 0, configurable: true })
+  Object.defineProperty(el, 'scrollHeight', {
+    get: () => height,
+    configurable: true,
+  })
+  Object.defineProperty(el, 'clientHeight', { value: 400, configurable: true })
+  document.body.appendChild(el)
+  const writes: Array<number> = []
+  const makeList = (count: number, scrollMargin: number) => {
+    const v = new Virtualizer({
+      count,
+      estimateSize: () => 40,
+      scrollMargin,
+      getScrollElement: () => el,
+      observeElementRect,
+      observeElementOffset: (_instance, cb) => {
+        cb(top, false)
+        return () => {}
+      },
+      scrollToFn: (offset, { adjustments = 0 }) => {
+        el.scrollTop = offset + adjustments
+        writes.push(el.scrollTop)
+      },
+    })
+    v._willUpdate()
+    v.getVirtualItems()
+    return v
+  }
+  const b = makeList(10, 0)
+  const a = makeList(48, 10 * 40)
+  writes.length = 0
+
+  b.resizeItem(2, 80)
+  // A's correction goes past the element's max (1920) and is clamped there,
+  // then retried once the consumer has grown the sizer (#1258).
+  a.resizeItem(5, 140)
+  height = 2460
+  a._willUpdate()
+  a.resizeItem(6, 80)
+
+  expect(writes).toEqual([1840, 1920, 1940, 1980])
+})
