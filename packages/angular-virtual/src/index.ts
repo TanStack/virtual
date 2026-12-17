@@ -145,6 +145,7 @@ function injectVirtualizerBase<
         'measureElement',
         'resizeItem',
         'scrollBy',
+        'scrollToEnd',
         'scrollToIndex',
         'scrollToOffset',
         'setOptions',
