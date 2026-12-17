@@ -67,6 +67,9 @@ export interface VirtualizerInput {
   // Masonry/multi-lane: how items are assigned to lanes — by 'estimate' (default)
   // or by 'measured' sizes.
   laneAssignmentMode?: 'estimate' | 'measured'
+  // Several virtualizers in one scroll element: 'relative' adds each size
+  // correction to the current scroll position so they add up.
+  scrollAdjustmentMode?: 'absolute' | 'relative'
   // Make the default measurer return the cached (or estimated) size instead of
   // reading the DOM — freezes sizes when they are already known and DOM
   // re-measures are unwanted.
@@ -128,6 +131,7 @@ export function buildOptions(
     useAnimationFrameWithResizeObserver:
       input.useAnimationFrameWithResizeObserver,
     laneAssignmentMode: input.laneAssignmentMode,
+    scrollAdjustmentMode: input.scrollAdjustmentMode,
     useCachedMeasurements: input.useCachedMeasurements,
     debug: input.debug,
     measureElement: input.measureElement,
