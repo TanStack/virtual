@@ -517,6 +517,7 @@ export class Virtualizer<
 > {
   private unsubs: Array<void | (() => void)> = []
   options!: Required<VirtualizerOptions<TScrollElement, TItemElement, TKey>>
+  private _ownInitialOffset = false
   scrollElement: TScrollElement | null = null
   targetWindow: (Window & typeof globalThis) | null = null
   isScrolling = false
@@ -934,6 +935,7 @@ export class Virtualizer<
       const v = (opts as any)[key]
       if (v !== undefined) (merged as any)[key] = v
     }
+    this._ownInitialOffset = opts.initialOffset !== undefined
 
     const prevOptions = this.options as
       | Required<VirtualizerOptions<TScrollElement, TItemElement, TKey>>
@@ -1315,6 +1317,14 @@ export class Virtualizer<
         this.targetWindow = this.scrollElement.ownerDocument.defaultView
       } else {
         this.targetWindow = this.scrollElement?.window ?? null
+      }
+
+      // Start where the element already is (#1479). A render can read the
+      // default `initialOffset` before the element attaches, and the mount
+      // write below would send the element back to it.
+      if (!this._ownInitialOffset) {
+        const offset = this._readElementOffset()
+        if (offset !== null) this.scrollOffset = offset
       }
 
       this.elementsCache.forEach((cached) => {

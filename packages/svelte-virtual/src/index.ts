@@ -38,6 +38,9 @@ function createVirtualizerBase<
   const virtualizer = new Virtualizer(initialOptions)
   const originalSetOptions = virtualizer.setOptions
   let onChange = initialOptions.onChange
+  // The caller's options, without the defaults core merges in: passing those
+  // back would make an omitted `initialOffset` look explicit to core.
+  let currentOptions = initialOptions
 
   // eslint-disable-next-line prefer-const
   let virtualizerWritable: Writable<
@@ -48,10 +51,11 @@ function createVirtualizerBase<
     options: Partial<VirtualizerOptions<TScrollElement, TItemElement, TKey>>,
   ) => {
     const resolvedOptions = {
-      ...virtualizer.options,
+      ...currentOptions,
       onChange,
       ...options,
     }
+    currentOptions = resolvedOptions
     onChange = resolvedOptions.onChange
     originalSetOptions({
       ...resolvedOptions,
