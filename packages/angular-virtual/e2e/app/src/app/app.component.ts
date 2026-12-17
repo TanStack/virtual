@@ -17,6 +17,10 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router'
       >
       |
       <a routerLink="/stale-index" routerLinkActive="active">Stale index</a>
+      |
+      <a routerLink="/resize-callback" routerLinkActive="active"
+        >Resize callback</a
+      >
     </nav>
 
     <router-outlet />

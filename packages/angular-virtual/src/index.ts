@@ -106,12 +106,22 @@ function injectVirtualizerBase<
       }
     })
 
+    // Assigned through the proxy, possibly before the instance exists.
+    let shouldAdjust: Virtualizer<
+      TScrollElement,
+      TItemElement,
+      TKey
+    >['shouldAdjustScrollPositionOnItemSizeChange']
+    let instance: Virtualizer<TScrollElement, TItemElement, TKey> | undefined
+
     // Computed here is used to lazily initialize the Virtualizer instance,
     // allowing it to be created after input/model signals are initialized.
     // Options are untracked to maintain a single instance of the Virtualizer.
-    const lazyVirtualizer = computed(
-      () => new Virtualizer(untracked(resolvedOptions)),
-    )
+    const lazyVirtualizer = computed(() => {
+      instance = new Virtualizer(untracked(resolvedOptions))
+      instance.shouldAdjustScrollPositionOnItemSizeChange = shouldAdjust
+      return instance
+    })
 
     // The reference in onChange is safe since computed signals are not evaluated eagerly.
     const reactiveVirtualizer = linkedSignal(
@@ -173,6 +183,17 @@ function injectVirtualizerBase<
       // Zero-arg methods exposed as computed signals
       ['getTotalSize', 'getVirtualItems'],
       // The rest is passed as is, and can be accessed or called before initialization
+      // Assignments: only this documented instance property is writable. It is
+      // held above, so it can be assigned before the instance is created.
+      (property, value) => {
+        if (property !== 'shouldAdjustScrollPositionOnItemSizeChange') {
+          return false
+        }
+        shouldAdjust = value as typeof shouldAdjust
+        if (instance)
+          instance.shouldAdjustScrollPositionOnItemSizeChange = shouldAdjust
+        return true
+      },
     ) as unknown as AngularVirtualizer<TScrollElement, TItemElement, TKey>
   })
 }
