@@ -27,7 +27,7 @@ class VirtualizerControllerBase<
 
   private options: VirtualizerOptions<TScrollElement, TItemElement, TKey>
 
-  private cleanup: () => void = () => {}
+  private cleanup?: () => void
 
   constructor(
     host: ReactiveControllerHost,
@@ -59,7 +59,7 @@ class VirtualizerControllerBase<
     if (!this.applyOptions(options)) return
 
     this.virtualizer.setOptions(this.resolveOptions(this.options))
-    this.virtualizer._willUpdate()
+    if (this.cleanup) this.virtualizer._willUpdate()
     this.host.requestUpdate()
   }
 
@@ -81,11 +81,12 @@ class VirtualizerControllerBase<
   }
 
   hostUpdated() {
-    this.virtualizer._willUpdate()
+    if (this.cleanup) this.virtualizer._willUpdate()
   }
 
   hostDisconnected() {
-    this.cleanup()
+    this.cleanup?.()
+    this.cleanup = undefined
   }
 
   private applyOptions(
