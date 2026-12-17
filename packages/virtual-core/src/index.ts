@@ -697,6 +697,9 @@ export class Virtualizer<
   // list comes with a `scrollMargin` that only updates on the next render,
   // and both catch up together with the scroll event (#1479).
   private _externalDrift = 0
+  // A row shrank or rows went away since `_followClampToMax` last looked:
+  // the element's max can have dropped under it.
+  private _mayClamp = false
   // Our last write to the element, from `_scrollToOffset` until the next
   // scroll event reports it (the only place it is cleared). Until then
   // `scrollOffset` may still hold the old position.
@@ -956,6 +959,9 @@ export class Virtualizer<
       | null = null
     let followOnAppend: ScrollBehavior | null = null
     let edgeKeysChanged = false
+    if (prevOptions !== undefined && merged.count < prevOptions.count) {
+      this._mayClamp = true
+    }
 
     if (
       prevOptions !== undefined &&
@@ -1365,7 +1371,9 @@ export class Virtualizer<
             offset < 0 || (elementMax !== null && offset > elementMax + 1)
           const elementOffset = offset
           this._lastElementOffset = elementOffset
-          this._knownElementOffset = elementOffset
+          // The element as `_elementDrift` reads it: an adapter's offset can
+          // be in other coordinates than the element's.
+          this._knownElementOffset = this._readElementOffset() ?? elementOffset
           this._externalDrift = 0
           // Everything below works in layout coordinates.
           offset = this._toLayoutOffset(offset)
@@ -1835,7 +1843,12 @@ export class Virtualizer<
     // `scrollOffset` is still the pre-command position until its read-back,
     // and a command that closes the touch tail makes a write possible with
     // no scroll event in between, so this flush can run first.
-    const target = this.getCommandWrittenOffset() ?? this.getScrollOffset()
+    const commandTarget = this.getCommandWrittenOffset()
+    // The held corrections go on top of where the element is, as a
+    // correction's own write does: with several virtualizers on one element,
+    // their flushes add up (#1479).
+    if (commandTarget === null) this._externalDrift += this._elementDrift()
+    const target = commandTarget ?? this.getScrollOffset() + this._externalDrift
     // A consumer that sizes the container after this write gets the retry
     // (#1258).
     this._clampedAdjustment = this._clampedBy(target)
@@ -2794,6 +2807,7 @@ export class Virtualizer<
       this.itemSizeCache.set(key, size)
       this.itemSizeCacheVersion++
       this.pendingResizes.push({ index, delta, lane })
+      if (delta < 0) this._mayClamp = true
 
       // Before a command's read-back, an index or end target is retargeted
       // from fresh measurements by reconcileScroll next frame; an offset
@@ -2909,6 +2923,7 @@ export class Virtualizer<
   // `_willUpdate`. The element cannot clamp below its own 0, which is the
   // hold in layout coordinates.
   private _noteClampMax = () => {
+    this._followClampToMax()
     if (!this._awaitingCommandReadBack()) return
     const elementMax = this._elementMaxScrollOffset()
     if (elementMax === null) return
@@ -2917,6 +2932,18 @@ export class Virtualizer<
     if (max >= write.target) return
     const lowMaxes = (write.lowMaxes ??= [])
     if (lowMaxes[lowMaxes.length - 1] !== max) lowMaxes.push(max)
+  }
+
+  // Content that shrank under the element lowers its max below where we
+  // knew it, and the browser clamps it there with no scroll event. That is
+  // not a move by anyone else, so it must not count as drift (#1258).
+  private _followClampToMax = () => {
+    if (!this._mayClamp || this._knownElementOffset === null) return
+    this._mayClamp = false
+    const elementMax = this._elementMaxScrollOffset()
+    if (elementMax !== null && this._knownElementOffset > elementMax) {
+      this._knownElementOffset = Math.max(elementMax, 0)
+    }
   }
 
   // The element's scroll range in layout coordinates: while a correction is
@@ -3051,14 +3078,11 @@ export class Virtualizer<
   }
 
   // How far something else moved the element since this virtualizer last
-  // knew where it was. Not during our smooth write: the element is on its
-  // way to the target, not moved by anyone else. Not a move back to the
-  // scroll max either: the content shrank under the element and the browser
-  // clamped it, which `scrollOffset` stays ahead of on purpose (#1258).
+  // knew where it was. Not a move back to the scroll max: the content shrank
+  // under the element and the browser clamped it, which `scrollOffset` stays
+  // ahead of on purpose (#1258).
   private _elementDrift = () => {
-    if (this._knownElementOffset === null || this.pendingWrite?.smooth) {
-      return 0
-    }
+    if (this._knownElementOffset === null) return 0
     const live = this._readElementOffset()
     if (live === null) return 0
     const drift = live - this._knownElementOffset
@@ -3596,6 +3620,7 @@ export class Virtualizer<
       smooth: behavior === 'smooth',
     }
     this.pendingWrite = write
+    const before = this._readElementOffset()
     // The element sits `_holdOffset` behind the layout while a correction
     // is held; `target` and the read-back stay in layout coordinates.
     this.options.scrollToFn(
@@ -3603,7 +3628,17 @@ export class Virtualizer<
       { behavior, adjustments },
       this,
     )
-    this._knownElementOffset = this._readElementOffset()
+    const after = this._readElementOffset()
+    // A write that should move the element but has not (a `scrollToFn`
+    // that writes later, a smooth one, or a clamp) leaves where it lands
+    // unknown until the next scroll event: counted as drift, our own write
+    // would be added again.
+    const moved =
+      before === null ||
+      after === null ||
+      Math.abs(after - before) >= 0.5 ||
+      Math.abs(write.target - this._holdOffset - before) < 0.5
+    this._knownElementOffset = moved ? after : null
     return write
   }
 
