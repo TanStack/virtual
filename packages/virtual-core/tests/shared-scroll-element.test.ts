@@ -74,17 +74,17 @@ describe('virtualizers sharing one scroll element', () => {
     expect(shared.el.scrollTop).toBe(1880)
   })
 
-  test('a correction after the browser moved the element keeps that move', () => {
+  test('a move by browser scroll anchoring is not written again', () => {
     const shared = makeSharedElement(1800)
     const b = shared.makeList(30 * 40)
     shared.writes.length = 0
 
-    // Browser scroll anchoring (or user code) moves the element, and the
-    // scroll event for it has not arrived yet.
-    shared.el.scrollTop = 1900
+    // The browser's scroll anchoring already moved the element for the same
+    // growth, and its scroll event has not arrived yet.
+    shared.el.scrollTop = 1840
     b.resizeItem(2, 80)
 
-    expect(shared.el.scrollTop).toBe(1940)
+    expect(shared.el.scrollTop).toBe(1840)
   })
 
   test('the writer of the last correction reads its own write back', () => {
@@ -113,8 +113,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('drift from the corrections of other virtualizers', () => {
-  test('two corrections by one list after another list moved the element', () => {
+describe('corrections of other virtualizers', () => {
+  test('two corrections by one list after a correction by another', () => {
     const shared = makeSharedElement(1800)
     const a = shared.makeList(0)
     const b = shared.makeList(30 * 40)
@@ -127,7 +127,7 @@ describe('drift from the corrections of other virtualizers', () => {
     expect(shared.writes).toEqual([1840, 1880, 1920])
   })
 
-  test('a scroll event ends the drift', () => {
+  test('a scroll event reports the other corrections', () => {
     const shared = makeSharedElement(1800)
     const a = shared.makeList(0)
     const b = shared.makeList(30 * 40)
@@ -185,7 +185,7 @@ describe('a single virtualizer', () => {
     return v
   }
 
-  test('a scrollToFn that writes later does not count its own write as drift', () => {
+  test('a scrollToFn that writes later', () => {
     const shared = makeSharedElement(1800)
     const queued: Array<number> = []
     const writes: Array<number> = []
@@ -231,56 +231,59 @@ describe('a single virtualizer', () => {
 
     expect(writes).toEqual([1840])
   })
+})
 
-  function moveByOthers() {
-    const shared = makeSharedElement(1800)
-    const writes: Array<number> = []
-    const v = makeList(shared.el, {
-      scrollToFn: (offset, { adjustments = 0 }) => {
-        shared.el.scrollTop = offset + adjustments
-        writes.push(shared.el.scrollTop)
-      },
-    })
-    writes.length = 0
-    // Another virtualizer moves the element; its scroll event has not come.
-    shared.el.scrollTop = 1900
-    return { shared, v, writes }
-  }
-
-  test('a drifted correction is not taken for a command still in flight', () => {
+describe('commands next to the corrections of other virtualizers', () => {
+  test('a correction is not taken for a command still in flight', () => {
     const shared = makeSharedElement(1700)
-    let emit: (offset: number, isScrolling: boolean) => void = () => {}
-    const writes: Array<number> = []
-    const v = makeList(shared.el, {
-      observeElementOffset: (_instance, cb) => {
-        emit = cb
-        cb(shared.el.scrollTop, false)
-        return () => {}
-      },
-      scrollToFn: (offset, { adjustments = 0 }) => {
-        shared.el.scrollTop = offset + adjustments
-        writes.push(shared.el.scrollTop)
-      },
-    })
+    const a = shared.makeList(0)
+    const b = shared.makeList(30 * 40)
     // An instant command, reported back, settles until the next frame.
-    v.scrollToOffset(1800)
-    emit(1800, false)
-    // Another virtualizer moves the element; its scroll event has not come.
-    shared.el.scrollTop = 1900
-    writes.length = 0
+    a.scrollToOffset(1800)
+    shared.flushScrollEvent()
+    shared.writes.length = 0
 
-    v.resizeItem(5, 80)
-    v.resizeItem(6, 80)
+    b.resizeItem(2, 80)
+    a.resizeItem(5, 80)
+    a.resizeItem(6, 80)
 
-    expect(writes).toEqual([1940, 1980])
+    expect(shared.writes).toEqual([1840, 1880, 1920])
   })
 
-  test('an explicit write ends the drift', () => {
-    const { v, writes } = moveByOthers()
-    v.resizeItem(5, 80)
-    v.scrollToOffset(1840)
-    v.resizeItem(6, 80)
+  test('after a prepend anchor write, a correction goes on top of it', () => {
+    const shared = makeSharedElement(1800)
+    const b = shared.makeList(0)
+    const a = shared.makeList(30 * 40)
+    a.setOptions({
+      ...a.options,
+      count: 100,
+      anchorTo: 'end',
+      getItemKey: (i) => i,
+    })
+    a._willUpdate()
+    a.getVirtualItems()
+    shared.writes.length = 0
 
-    expect(writes).toEqual([1940, 1840, 1880])
+    b.resizeItem(2, 80)
+    // Two rows prepended above A's visible rows: A writes its own position
+    // plus the anchor delta.
+    a.setOptions({ ...a.options, count: 102, getItemKey: (i) => i - 2 })
+    a._willUpdate()
+    const anchored = shared.el.scrollTop
+    a.resizeItem(5, 80)
+
+    expect(shared.el.scrollTop).toBe(anchored + 40)
+  })
+
+  test('a list that mounts later starts after the corrections before it', () => {
+    const shared = makeSharedElement(1800)
+    const a = shared.makeList(0)
+    a.resizeItem(5, 80)
+    const b = shared.makeList(30 * 40)
+    shared.writes.length = 0
+
+    b.resizeItem(2, 80)
+
+    expect(shared.writes).toEqual([1880])
   })
 })

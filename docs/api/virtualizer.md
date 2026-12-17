@@ -250,7 +250,7 @@ To dynamically measure value for `scrollMargin` you can use `getBoundingClientRe
 
 With several lists in one scroller, put an empty `<div>` right before each list and use its top as that list's `scrollMargin`. Read `offsetTop` (give the scroller `position: relative`) from a `ResizeObserver` on the scroller's content.
 
-Each list moves the scroll position for its own rows that change size above the visible area, and the moves from several lists add up. Give a shared scroller `overflow-anchor: none` (on `html` or `body` for window virtualizers): where the browser has scroll anchoring (Chromium, Firefox, and WebKit since iOS 27), it also moves the scroll position when a list above the visible rows grows, so the rows below would move by that height twice.
+Each list moves the scroll position for its own rows that change size above the visible area, and the moves from several lists in one scroller add up.
 
 The virtualizer does not move the scroll position when `scrollMargin` changes. When content above the visible area changes height, Chromium and Firefox keep the rows in place with their scroll anchoring. Safari does not support it, and `overflow-anchor: none` turns it off. There, move the scroll position yourself, once, from the element that changed:
 

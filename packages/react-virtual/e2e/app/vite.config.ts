@@ -26,6 +26,10 @@ export default defineConfig({
           __dirname,
           'shared-window-scroll/index.html',
         ),
+        'in-flow-anchoring': path.resolve(
+          __dirname,
+          'in-flow-anchoring/index.html',
+        ),
         chat: path.resolve(__dirname, 'chat/index.html'),
         'chat-resize': path.resolve(__dirname, 'chat-resize/index.html'),
         'measure-element': path.resolve(
