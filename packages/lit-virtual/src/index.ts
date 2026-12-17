@@ -85,8 +85,11 @@ class VirtualizerControllerBase<
   }
 
   hostDisconnected() {
-    this.cleanup?.()
+    // Clear the handle first: an observer cleanup can reconnect the host, and
+    // the handle that nested `hostConnected` stores must survive.
+    const cleanup = this.cleanup
     this.cleanup = undefined
+    cleanup?.()
   }
 
   private applyOptions(
