@@ -1,5 +1,11 @@
 # @tanstack/virtual-core
 
+## 3.22.1
+
+### Patch Changes
+
+- [#1438](https://github.com/TanStack/virtual/pull/1438) [`c36f274`](https://github.com/TanStack/virtual/commit/c36f2748ea4286ae3d1baa639cbac99ec28a9351) - Keep the reading position with `anchorTo: 'end'` when a new `getItemKey` rebuilds the layout and rows above the viewport change size.
+
 ## 3.22.0
 
 ### Minor Changes
