@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test'
 
-// #1479: two virtualizers in one scroller, rows 80px but estimated at 40px.
-// After a jump to row B 15, rows above it are measured for the first time and
-// both lists correct the scroll position in the same frame. The corrections
-// must add up, so B 15 ends at the top, with or without the browser's scroll
-// anchoring.
+// #1479: two virtualizers in one scroller, rows 80px but estimated at 40px,
+// both with `scrollAdjustmentMode: 'relative'` and `overflow-anchor: none`
+// on the scroller, as the `scrollMargin` docs ask for a shared one. After a
+// jump to row B 15, rows above it are measured for the first time and both
+// lists correct the scroll position in the same frame. The corrections must
+// add up, so B 15 ends at the top.
 for (const [scroller, path] of [
   ['element', '/shared-scroll-element/?anchor=none'],
-  ['element with scroll anchoring', '/shared-scroll-element/?anchor=auto'],
   ['window', '/shared-window-scroll/'],
 ] as const) {
   test(`corrections from two lists add up, ${scroller} scroller`, async ({

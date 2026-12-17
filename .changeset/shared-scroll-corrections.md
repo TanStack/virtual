@@ -1,5 +1,5 @@
 ---
-'@tanstack/virtual-core': patch
+'@tanstack/virtual-core': minor
 ---
 
-Make scroll corrections from virtualizers that share one scroll element add up, including corrections held during wheel or touch input. A second virtualizer no longer undoes a correction the first one made before its scroll event arrived. A single virtualizer writes the same as before.
+Add `scrollAdjustmentMode`. With `'relative'`, the built-in `elementScroll` and `windowScroll` add a scroll correction to the element's current position, so the corrections of several virtualizers in one scroll element add up, including corrections held during wheel or touch input. The default `'absolute'` keeps the current behavior. Use `'relative'` with `overflow-anchor: none` on the scroll element.

@@ -333,6 +333,16 @@ const scrollWithAdjustments = <
   const adjustedOffset = offset + adjustments
   const isRtl = options.horizontal && options.isRtl
 
+  // On top of where the element is now, so the corrections of several
+  // virtualizers in one scroll element add up (#1479).
+  if (options.scrollAdjustmentMode === 'relative' && adjustments) {
+    scrollElement?.scrollBy?.({
+      [options.horizontal ? 'left' : 'top']: isRtl ? -adjustments : adjustments,
+      behavior,
+    })
+    return
+  }
+
   scrollElement?.scrollTo?.({
     [options.horizontal ? 'left' : 'top']: isRtl
       ? -adjustedOffset
@@ -354,6 +364,8 @@ export const elementScroll: <T extends Element>(
 ) => void = scrollWithAdjustments
 
 type LaneAssignmentMode = 'estimate' | 'measured'
+
+type ScrollAdjustmentMode = 'absolute' | 'relative'
 
 export interface VirtualizerOptions<
   TScrollElement extends Element | Window,
@@ -416,6 +428,7 @@ export interface VirtualizerOptions<
   scrollEndThreshold?: number
   isScrollingResetDelay?: number
   useScrollendEvent?: boolean
+  scrollAdjustmentMode?: ScrollAdjustmentMode
   enabled?: boolean
   isRtl?: boolean
   useAnimationFrameWithResizeObserver?: boolean
@@ -509,20 +522,6 @@ function isAppendWithTrim(
   }
   return true
 }
-
-// The corrections written to each scroll element, by every virtualizer in
-// it, per axis (#1479). Each correction is an absolute write from that
-// virtualizer's own `scrollOffset`, which only a scroll event updates: a
-// virtualizer adds the ones it has not seen yet, or it would undo them.
-// Any other write puts the element where its writer says, so every
-// correction before it is gone or in it: it records the total as `settled`
-// and starts a new `generation`, and a virtualizer that last looked in an
-// older generation has seen up to `settled`.
-type ElementCorrections = { total: number; settled: number; generation: number }
-const elementCorrections = new WeakMap<
-  object,
-  { x: ElementCorrections; y: ElementCorrections }
->()
 
 export class Virtualizer<
   TScrollElement extends Element | Window,
@@ -698,10 +697,6 @@ export class Virtualizer<
   // coordinates. The tail compares it with the element (`tailStillMoving`
   // above).
   private _lastElementOffset: number | null = null
-  // The part of the element's correction total that `scrollOffset` already
-  // has: up to the last scroll event, our own write, plus our corrections.
-  private _seenCorrections = 0
-  private _seenGeneration = 0
   // Our last write to the element, from `_scrollToOffset` until the next
   // scroll event reports it (the only place it is cleared). Until then
   // `scrollOffset` may still hold the old position.
@@ -726,8 +721,6 @@ export class Virtualizer<
     target: number
     smooth: boolean
     lowMaxes?: Array<number>
-    // The corrections of others in `target` that `scrollOffset` lacks.
-    unseen: number
   } | null = null
   // Where the last scroll event reported our own write, until a report
   // anywhere else. The browser reports the write again when the element
@@ -943,6 +936,7 @@ export class Virtualizer<
       enabled: true,
       isRtl: false,
       useScrollendEvent: false,
+      scrollAdjustmentMode: 'absolute',
       useAnimationFrameWithResizeObserver: false,
       laneAssignmentMode: 'estimate',
       useCachedMeasurements: false,
@@ -1192,11 +1186,8 @@ export class Virtualizer<
       if (this.scrollOffset !== null) this.scrollOffset += delta
       return true
     } else {
-      const offset = this.getScrollOffset() + this._unseenCorrections()
+      const offset = this.getScrollOffset()
       this._clampedAdjustment = this._clampedBy(offset + delta)
-      // Counted first: a `scrollToFn` can report the write to every
-      // virtualizer in the element before it returns.
-      this._countCorrection(delta)
       const write = this._scrollToOffset(offset, {
         adjustments: delta,
         behavior,
@@ -1333,9 +1324,6 @@ export class Virtualizer<
       }
 
       this.scrollElement = scrollElement
-      // A notify before the mount write must not use the count of the
-      // element this virtualizer was in before.
-      this._seeAllCorrections()
 
       if (this.scrollElement && 'ownerDocument' in this.scrollElement) {
         this.targetWindow = this.scrollElement.ownerDocument.defaultView
@@ -1373,7 +1361,6 @@ export class Virtualizer<
             offset < 0 || (elementMax !== null && offset > elementMax + 1)
           const elementOffset = offset
           this._lastElementOffset = elementOffset
-          this._seeAllCorrections()
           // Everything below works in layout coordinates.
           offset = this._toLayoutOffset(offset)
 
@@ -1652,7 +1639,7 @@ export class Virtualizer<
         // the new max so the next opportunity retries.
         this._clampedAdjustment =
           target > max + 0.5 ? { target, maxAtWrite: max } : null
-        this._scrollToOffset(target, {}, true)
+        this._scrollToOffset(target)
         return
       }
     }
@@ -1831,7 +1818,9 @@ export class Virtualizer<
     if (!this._canWriteScroll()) return
     // Let a travelling smooth scroll land first (see `_willUpdate`).
     if (this.scrollState?.phase === 'smooth') return
-    const held = this._holdOffset
+    // Where the element is, behind the layout by the hold.
+    const elementOffset =
+      this.scrollOffset === null ? null : this.scrollOffset - this._holdOffset
     this._holdOffset = 0
     // A held shrink can leave the layout position above the top; the
     // element clamps that to 0 without an event to say so (#1229).
@@ -1844,14 +1833,24 @@ export class Virtualizer<
     // and a command that closes the touch tail makes a write possible with
     // no scroll event in between, so this flush can run first.
     const commandTarget = this.getCommandWrittenOffset()
-    // The held corrections are corrections too (#1479).
-    const target =
-      commandTarget ?? this.getScrollOffset() + this._unseenCorrections()
+    const target = commandTarget ?? this.getScrollOffset()
     // A consumer that sizes the container after this write gets the retry
     // (#1258).
     this._clampedAdjustment = this._clampedBy(target)
-    if (commandTarget === null) this._countCorrection(held)
-    this._scrollToOffset(target, {}, commandTarget === null)
+    // In 'relative' mode the held corrections go as `adjustments`, as a
+    // correction's own write does, so they are added to where the element
+    // is (#1479).
+    if (
+      this.options.scrollAdjustmentMode === 'relative' &&
+      commandTarget === null &&
+      elementOffset !== null
+    ) {
+      this._scrollToOffset(elementOffset, {
+        adjustments: target - elementOffset,
+      })
+    } else {
+      this._scrollToOffset(target)
+    }
   }
 
   private rafId: number | null = null
@@ -3577,73 +3576,16 @@ export class Virtualizer<
     return snapshot
   }
 
-  private _corrections = (): ElementCorrections => {
-    const element = this.scrollElement
-    if (element === null) {
-      return {
-        total: this._seenCorrections,
-        settled: this._seenCorrections,
-        generation: this._seenGeneration,
-      }
-    }
-    let corrections = elementCorrections.get(element)
-    if (!corrections) {
-      corrections = {
-        x: { total: 0, settled: 0, generation: 0 },
-        y: { total: 0, settled: 0, generation: 0 },
-      }
-      elementCorrections.set(element, corrections)
-    }
-    return this.options.horizontal ? corrections.x : corrections.y
-  }
-
-  private _seenOf = (corrections: ElementCorrections) =>
-    this._seenGeneration === corrections.generation
-      ? this._seenCorrections
-      : corrections.settled
-
-  private _unseenCorrections = () => {
-    const corrections = this._corrections()
-    return corrections.total - this._seenOf(corrections)
-  }
-
-  private _countCorrection = (delta: number) => {
-    const corrections = this._corrections()
-    this._seenCorrections = this._seenOf(corrections) + delta
-    this._seenGeneration = corrections.generation
-    corrections.total += delta
-  }
-
-  private _seeAllCorrections = () => {
-    const corrections = this._corrections()
-    this._seenCorrections = corrections.total
-    this._seenGeneration = corrections.generation
-  }
-
   private _scrollToOffset = (
     offset: number,
     {
       adjustments,
       behavior,
     }: { adjustments?: number; behavior?: ScrollBehavior } = {},
-    // A write of corrections (held, or retried after a clamp): its target
-    // already has the corrections of others that this virtualizer had not
-    // seen, so they stay unseen.
-    writesCorrections = false,
   ) => {
-    // Any other write puts the element where this virtualizer says, with
-    // every correction written so far behind it.
-    const settles = adjustments === undefined && !writesCorrections
-    if (settles) {
-      const corrections = this._corrections()
-      corrections.settled = corrections.total
-      corrections.generation++
-      this._seeAllCorrections()
-    }
     const write = {
       target: offset + (adjustments ?? 0),
       smooth: behavior === 'smooth',
-      unseen: settles ? 0 : this._unseenCorrections(),
     }
     this.pendingWrite = write
     // The element sits `_holdOffset` behind the layout while a correction
@@ -3682,10 +3624,7 @@ export class Virtualizer<
     return (
       !(isIOSWebKit() && this._iosGesture.dragging()) &&
       writtenOffset !== null &&
-      !approxEqual(
-        writtenOffset,
-        this.getScrollOffset() + this.pendingWrite!.unseen,
-      )
+      !approxEqual(writtenOffset, this.getScrollOffset())
     )
   }
 

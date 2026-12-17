@@ -35,6 +35,7 @@ const List = ({ name }: { name: string }) => {
     count: 30,
     estimateSize: () => ESTIMATE,
     scrollMargin,
+    scrollAdjustmentMode: 'relative',
     overscan: 3,
   })
   lists[name] = virtualizer

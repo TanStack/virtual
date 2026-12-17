@@ -7,7 +7,8 @@ import type { Virtualizer } from '@tanstack/react-virtual'
 // Rows are 80px and estimated at 40px, so rows measured above the visible
 // area make both virtualizers correct the scroll position, often in the same
 // frame. Each list's `scrollMargin` is the `offsetTop` of a marker right
-// before it, as the `scrollMargin` docs suggest.
+// before it, and both lists use `scrollAdjustmentMode: 'relative'`, as the
+// `scrollMargin` docs suggest.
 const ROW = 80
 const ESTIMATE = 40
 const overflowAnchor =
@@ -40,6 +41,7 @@ const List = ({
     getScrollElement: () => scrollElement,
     estimateSize: () => ESTIMATE,
     scrollMargin,
+    scrollAdjustmentMode: 'relative',
     overscan: 3,
   })
   lists[name] = virtualizer
