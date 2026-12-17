@@ -8,7 +8,7 @@ import {
 // Several virtualizers in one scroll element (#1479), each list placed by
 // `scrollMargin`. A correction from one must not undo another's.
 
-function makeSharedElement(scrollTop: number) {
+function makeSharedElement(scrollTop: number, reportWrites = false) {
   const el = document.createElement('div')
   let top = scrollTop
   Object.defineProperty(el, 'scrollTop', {
@@ -49,6 +49,8 @@ function makeSharedElement(scrollTop: number) {
         scrollToFn: (offset, { adjustments = 0 }) => {
           el.scrollTop = offset + adjustments
           writes.push(el.scrollTop)
+          // An adapter that reports a write at once, to every listener.
+          if (reportWrites) listeners.forEach((cb) => cb(top, false))
         },
       })
       v._willUpdate()
@@ -340,4 +342,110 @@ test('a retry after a clamp keeps the corrections of others', () => {
   a.resizeItem(6, 80)
 
   expect(writes).toEqual([1840, 1920, 1940, 1980])
+})
+
+describe('review cases', () => {
+  test('a scrollToFn that reports its write at once', () => {
+    const shared = makeSharedElement(1800, true)
+    const a = shared.makeList(0)
+    const b = shared.makeList(30 * 40)
+    shared.writes.length = 0
+
+    a.resizeItem(5, 80)
+    b.resizeItem(2, 80)
+
+    expect(shared.writes).toEqual([1840, 1880])
+  })
+
+  test('a correction by another list does not read back a command', () => {
+    const shared = makeSharedElement(1800)
+    const a = shared.makeList(0)
+    const b = shared.makeList(30 * 40)
+    shared.writes.length = 0
+
+    a.scrollToOffset(1840)
+    b.resizeItem(2, 80)
+    // A's command has not been reported yet: its correction waits.
+    a.resizeItem(5, 80)
+
+    expect(shared.writes).toEqual([1840, 1840])
+  })
+
+  test('a command replaces the corrections before it, for every list', () => {
+    const shared = makeSharedElement(1800)
+    const a = shared.makeList(0)
+    const b = shared.makeList(30 * 40)
+    shared.writes.length = 0
+
+    a.resizeItem(5, 80)
+    a.scrollToOffset(1800)
+    b.resizeItem(2, 60)
+
+    expect(shared.writes).toEqual([1840, 1800, 1820])
+  })
+
+  test('vertical and horizontal lists on one element count apart', () => {
+    const el = document.createElement('div')
+    const at = { top: 300, left: 300 }
+    for (const [prop, key] of [
+      ['scrollTop', 'top'],
+      ['scrollLeft', 'left'],
+    ] as const) {
+      Object.defineProperty(el, prop, {
+        get: () => at[key],
+        set: (v: number) => {
+          at[key] = v
+        },
+        configurable: true,
+      })
+    }
+    for (const prop of ['scrollHeight', 'scrollWidth']) {
+      Object.defineProperty(el, prop, { value: 10000, configurable: true })
+    }
+    for (const prop of ['clientHeight', 'clientWidth']) {
+      Object.defineProperty(el, prop, { value: 400, configurable: true })
+    }
+    document.body.appendChild(el)
+    const makeList = (horizontal: boolean) => {
+      const key = horizontal ? 'left' : 'top'
+      const v = new Virtualizer({
+        count: 100,
+        estimateSize: () => 40,
+        horizontal,
+        getScrollElement: () => el,
+        observeElementRect,
+        observeElementOffset: (_instance, cb) => {
+          cb(at[key], false)
+          return () => {}
+        },
+        scrollToFn: (offset, { adjustments = 0 }) => {
+          at[key] = offset + adjustments
+        },
+      })
+      v._willUpdate()
+      v.getVirtualItems()
+      return v
+    }
+    const rows = makeList(false)
+    const columns = makeList(true)
+
+    rows.resizeItem(2, 80)
+    columns.resizeItem(2, 80)
+
+    expect(at).toEqual({ top: 340, left: 340 })
+  })
+
+  test('rows that shrink after a command add up too', () => {
+    const shared = makeSharedElement(1700)
+    const a = shared.makeList(0)
+    const b = shared.makeList(30 * 40)
+    a.scrollToOffset(1800)
+    shared.flushScrollEvent()
+    shared.writes.length = 0
+
+    a.resizeItem(5, 20)
+    b.resizeItem(2, 20)
+
+    expect(shared.writes).toEqual([1780, 1760])
+  })
 })
