@@ -334,7 +334,10 @@ const scrollWithAdjustments = <
   const isRtl = options.horizontal && options.isRtl
 
   // On top of where the element is now, so the corrections of several
-  // virtualizers in one scroll element add up (#1479).
+  // virtualizers in one scroll element add up (#1479). Not the default, and
+  // the element's `overflow-anchor` is left alone: with the browser's scroll
+  // anchoring on, it may already have moved the element for the same change,
+  // and a relative write would move the rows a second time.
   if (options.scrollAdjustmentMode === 'relative' && adjustments) {
     scrollElement?.scrollBy?.({
       [options.horizontal ? 'left' : 'top']: isRtl ? -adjustments : adjustments,
