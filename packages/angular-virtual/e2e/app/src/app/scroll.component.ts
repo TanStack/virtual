@@ -64,6 +64,7 @@ const randomHeightForKey = (() => {
       }
       <span data-testid="distance-from-end">{{ distanceFromEnd() }}</span>
       <span data-testid="near-end">{{ nearEnd() }}</span>
+      <span data-testid="virtual-indexes">{{ virtualIndexes() }}</span>
 
       <div
         #scrollElement
@@ -122,6 +123,9 @@ export class ScrollComponent {
   atEnd = computed(() => this.virtualizer.isAtEnd())
   nearEnd = computed(() => this.virtualizer.isAtEnd(1000))
   distanceFromEnd = computed(() => this.virtualizer.getDistanceFromEnd())
+  virtualIndexes = computed(() =>
+    this.virtualizer.getVirtualIndexes().join(','),
+  )
 
   randomHeight(key: string | number | bigint): number {
     return randomHeightForKey(String(key))

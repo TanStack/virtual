@@ -158,3 +158,16 @@ test('updates computed end state as the list scrolls', async ({ page }) => {
   await expect(distance).not.toHaveText('0')
   await expect(nearEnd).toHaveText('true')
 })
+
+test('updates computed virtual indexes as the list scrolls', async ({
+  page,
+}) => {
+  await page.goto('/scroll/')
+  const indexes = page.locator('[data-testid="virtual-indexes"]')
+
+  await expect(indexes).not.toContainText('1000')
+
+  await page.click('#scroll-to-1000')
+  await expect(page.locator('[data-testid="item-1000"]')).toBeVisible()
+  await expect(indexes).toContainText('1000')
+})
