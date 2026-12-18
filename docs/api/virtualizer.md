@@ -115,7 +115,7 @@ The total number of items to virtualize.
 ### `getScrollElement`
 
 ```tsx
-getScrollElement: () => TScrollElement
+getScrollElement: () => TScrollElement | null
 ```
 
 A function that returns the scrollable element for the virtualizer. It may return null if the element is not available yet.
@@ -128,7 +128,7 @@ estimateSize: (index: number) => number
 
 > 🧠 If you are dynamically measuring your elements, it's recommended to estimate the largest possible size (width/height, within comfort) of your items. This will help the virtualizer calculate more accurate initial positions.
 
-This function is passed the index of each item and should return the actual size (or estimated size if you will be dynamically measuring items with `virtualItem.measureElement`) for each item. This measurement should return either the width or height depending on the orientation of your virtualizer.
+This function is passed the index of each item and should return the actual size (or estimated size if you will be dynamically measuring items with `Virtualizer.measureElement`) for each item. This measurement should return either the width or height depending on the orientation of your virtualizer.
 
 Passing a new `estimateSize` function does not recalculate the item sizes the virtualizer already has. If the estimate depends on something that changes, such as the window width, call [`measure({ keepMeasured: true })`](#measure) when it changes. The virtualizer then lays the items out again with the new estimate and keeps the sizes it measured with `measureElement`.
 
@@ -275,7 +275,7 @@ This function receives visible range indexes and should return array of indexes 
 ### `scrollToFn`
 
 ```tsx
-scrollToFn?: (
+scrollToFn: (
   offset: number,
   options: { adjustments?: number; behavior?: 'auto' | 'smooth' },
   instance: Virtualizer<TScrollElement, TItemElement>,
@@ -308,7 +308,7 @@ The built-in `observeElementRect` measures the visible client area (`clientWidth
 ```tsx
 observeElementOffset: (
     instance: Virtualizer<TScrollElement, TItemElement>,
-    cb: (offset: number) => void,
+    cb: (offset: number, isScrolling: boolean) => void,
   ) => void | (() => void)
 ```
 
@@ -422,7 +422,7 @@ If the attribute is missing on a measured element, the virtualizer logs a warnin
 ### `lanes`
 
 ```tsx
-lanes: number
+lanes?: number
 ```
 
 The number of lanes the list is divided into (aka columns for vertical lists and rows for horizontal lists). Items are assigned to the lane with the shortest total size. By default, lane assignments are cached immediately based on `estimateSize` to prevent items from jumping between lanes (see `laneAssignmentMode` below to change this behavior).
@@ -489,7 +489,7 @@ The pixel threshold used by `isAtEnd()` and `followOnAppend` to decide whether t
 ### `isScrollingResetDelay`
 
 ```tsx
-isScrollingResetDelay: number
+isScrollingResetDelay?: number
 ```
 
 This option allows you to specify the duration to wait after the last scroll event before resetting the isScrolling instance property. The default value is 150 milliseconds. 
@@ -499,7 +499,7 @@ The implementation of this option is driven by the need for a reliable mechanism
 ### `useScrollendEvent`
 
 ```tsx
-useScrollendEvent: boolean
+useScrollendEvent?: boolean
 ```
 
 Determines whether to use the native scrollend event to detect when scrolling has stopped. If set to false, a debounced fallback is used to reset the isScrolling instance property after isScrollingResetDelay milliseconds. The default value is `false`. 
@@ -509,7 +509,7 @@ The implementation of this option is driven by the need for a reliable mechanism
 ### `isRtl`
 
 ```tsx
-isRtl: boolean
+isRtl?: boolean
 ```
 
 Whether to invert horizontal scrolling to support right-to-left language locales.
@@ -529,7 +529,7 @@ Items not present in the cache fall back to `estimateSize`; items present have t
 ### `useAnimationFrameWithResizeObserver`
 
 ```tsx
-useAnimationFrameWithResizeObserver: boolean
+useAnimationFrameWithResizeObserver?: boolean
 ```
 
 **Default:** `false`
@@ -793,7 +793,7 @@ useVirtualizer({
 ### `measureElement`
 
 ```tsx
-measureElement: (el: TItemElement | null) => void
+measureElement: (el: TItemElement | null | undefined) => void
 ```
 
 Measures the element using your configured `measureElement` virtualizer option. You are responsible for calling this in your virtualizer markup when the component is rendered (eg. using something like React's ref callback prop) also adding `data-index`
@@ -828,7 +828,7 @@ You can also use this method with a throttled ResizeObserver instead of `Virtual
 ### `scrollRect`
 
 ```tsx
-scrollRect: Rect
+scrollRect: Rect | null
 ```
 
 Current `Rect` of the scroll element.
@@ -878,7 +878,7 @@ This option indicates the direction of scrolling, with possible values being 'fo
 ### `scrollOffset`
 
 ```tsx
-scrollOffset: number
+scrollOffset: number | null
 ```
 
 This option represents the current scroll position along the scrolling axis. It is measured in pixels from the starting point of the scrollable area.
