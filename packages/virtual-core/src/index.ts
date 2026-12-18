@@ -520,6 +520,9 @@ export class Virtualizer<
   private _ownInitialOffset = false
   // The element `cleanup` let go of, to tell a reattach to it from a new one.
   private _detachedFrom: TScrollElement | null = null
+  // Where the element was right after the mount write: where it took or
+  // clamped the offset.
+  private _mountLandedAt: number | null = null
   scrollElement: TScrollElement | null = null
   targetWindow: (Window & typeof globalThis) | null = null
   isScrolling = false
@@ -1335,13 +1338,13 @@ export class Virtualizer<
       ) {
         // Back on the element it let go of, as React StrictMode does right
         // after the mount. Something can scroll it in between (Next.js resets
-        // the window on navigation, #646): start there, unless the element
-        // only sits where it clamped the offset written before.
+        // the window on navigation, #646): start there. An element still
+        // where the last mount write left it, clamped included, did not move.
         const offset = this._readElementOffset()
-        const max = this._elementMaxScrollOffset() ?? Infinity
         if (
           offset !== null &&
-          Math.abs(offset - Math.min(this.scrollOffset, max)) > 1
+          this._mountLandedAt !== null &&
+          Math.abs(offset - this._mountLandedAt) > 1
         ) {
           this.scrollOffset = offset
         }
@@ -1544,6 +1547,7 @@ export class Virtualizer<
       }
 
       this._scrollToOffset(this.getScrollOffset())
+      this._mountLandedAt = this._readElementOffset()
       // The rect observer has notified already; reading what follows the
       // list can change the range again.
       this._readTrailing(this._elementMaxScrollOffset())

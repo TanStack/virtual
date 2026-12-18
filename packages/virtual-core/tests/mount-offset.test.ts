@@ -176,6 +176,24 @@ describe('reattaching the same element with an explicit initialOffset', () => {
     expect(writes()).toEqual([1000, 1000])
   })
 
+  test('writes the offset again when the content grew while detached', () => {
+    const el = makeScrollElement(0, 400)
+    let attached: HTMLElement | null = el
+    const { v, writes } = makeVirtualizer(() => attached, 1000)
+    v.getVirtualItems()
+    v._willUpdate()
+    attached = null
+    v._willUpdate()
+    Object.defineProperty(el, 'scrollHeight', {
+      value: 5000,
+      configurable: true,
+    })
+    attached = el
+    v._willUpdate()
+
+    expect(writes()).toEqual([1000, 1000])
+  })
+
   test('keeps the offset when the element did not move', () => {
     const el = makeScrollElement(1000)
     let attached: HTMLElement | null = el
