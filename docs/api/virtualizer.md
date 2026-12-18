@@ -65,12 +65,35 @@ render()
 // cleanup()
 ```
 
-`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers. For rows with dynamic sizes, don't set a fixed `height` on the row. Set `data-index` on each row (`row.dataset.index = String(item.index)`), and after the rows are in the DOM, pass each one to `virtualizer.measureElement(row)`. A measurement that changes a size can call `onChange`, and so `render()`, before the loop ends, so measure only the rows that are still in the DOM:
+`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers. For rows with dynamic sizes, don't set a fixed `height` on the row. Set `data-index` on each row, and after the rows are in the DOM, pass each one to `virtualizer.measureElement(row)`. A measurement that changes a size calls `onChange` before the loop ends, so don't render from it while you measure. Render once after the loop instead. The second render measures rows with sizes the virtualizer already has, so it doesn't render again:
 
 ```ts
-rows.forEach((row) => {
-  if (row.isConnected) virtualizer.measureElement(row)
-})
+let measuring = false
+let sizeChanged = false
+
+// In the options:
+// onChange: () => (measuring ? (sizeChanged = true) : render()),
+
+function render() {
+  sizer.style.height = `${virtualizer.getTotalSize()}px`
+  const rows = virtualizer.getVirtualItems().map((item) => {
+    const row = document.createElement('div')
+    row.dataset.index = String(item.index)
+    row.textContent = `Row ${item.index}`
+    row.style.position = 'absolute'
+    row.style.top = '0'
+    row.style.width = '100%'
+    row.style.transform = `translateY(${item.start}px)`
+    return row
+  })
+  sizer.replaceChildren(...rows)
+
+  measuring = true
+  sizeChanged = false
+  rows.forEach((row) => virtualizer.measureElement(row))
+  measuring = false
+  if (sizeChanged) render()
+}
 ```
 
 For a window scroller, use `observeWindowRect`, `observeWindowOffset`, and `windowScroll`, with `getScrollElement: () => window`.
