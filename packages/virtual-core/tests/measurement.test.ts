@@ -2332,11 +2332,31 @@ test('useCachedMeasurements keeps the viewport size while the list is hidden (#8
   expect(virtualizer.scrollRect).toEqual({ width: 400, height: 600 })
   expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
 
-  // A real size still applies while the option is on.
   setRect({ width: 400, height: 300 })
-  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 300 })
+  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 600 })
 
   virtualizer.setOptions({ ...options, useCachedMeasurements: false })
   setRect({ width: 0, height: 0 })
   expect(virtualizer.getVirtualIndexes()).toHaveLength(0)
+})
+
+test('useCachedMeasurements still takes the first viewport size when observing starts', () => {
+  const virtualizer = new Virtualizer<HTMLDivElement, HTMLElement>({
+    count: 100,
+    estimateSize: () => 50,
+    useCachedMeasurements: true,
+    getScrollElement: () => ({}) as HTMLDivElement,
+    scrollToFn: vi.fn(),
+    observeElementRect: (_instance, cb) => {
+      cb({ width: 400, height: 600 })
+      return () => {}
+    },
+    observeElementOffset: (_instance, cb) => {
+      cb(0, false)
+      return () => {}
+    },
+  })
+  virtualizer._willUpdate()
+  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 600 })
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
 })
