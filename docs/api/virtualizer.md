@@ -10,6 +10,59 @@ export class Virtualizer<TScrollElement = unknown, TItemElement = unknown> {
 }
 ```
 
+### Using the core without a framework
+
+With `@tanstack/virtual-core` alone, you do what an adapter does for you: pass the DOM functions, attach the virtualizer to its scroll element, and render again on `onChange`.
+
+```ts
+import {
+  Virtualizer,
+  elementScroll,
+  observeElementOffset,
+  observeElementRect,
+} from '@tanstack/virtual-core'
+
+const scrollElement = document.querySelector<HTMLDivElement>('#scroller')!
+const sizer = document.querySelector<HTMLDivElement>('#sizer')!
+
+const virtualizer = new Virtualizer<HTMLDivElement, HTMLDivElement>({
+  count: 10000,
+  getScrollElement: () => scrollElement,
+  estimateSize: () => 35,
+  observeElementRect,
+  observeElementOffset,
+  scrollToFn: elementScroll,
+  onChange: () => render(),
+})
+
+function render() {
+  sizer.style.height = `${virtualizer.getTotalSize()}px`
+  sizer.replaceChildren(
+    ...virtualizer.getVirtualItems().map((item) => {
+      const row = document.createElement('div')
+      row.textContent = `Row ${item.index}`
+      row.style.position = 'absolute'
+      row.style.top = '0'
+      row.style.width = '100%'
+      row.style.height = `${item.size}px`
+      row.style.transform = `translateY(${item.start}px)`
+      return row
+    }),
+  )
+}
+
+const cleanup = virtualizer._didMount()
+virtualizer._willUpdate()
+render()
+
+// When the list is removed:
+// cleanup()
+```
+
+`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers. For rows with dynamic sizes, set `data-index` on each row and pass it to the instance's `measureElement` method.
+
+For a window scroller, use `observeWindowRect`, `observeWindowOffset`, and `windowScroll`, with `getScrollElement: () => window`.
+
 ## Required Options
 
 ### `count`

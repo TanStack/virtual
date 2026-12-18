@@ -32,3 +32,21 @@ function createWindowVirtualizer<TItemElement = unknown>(
 ```
 
 This function returns a window-based `Virtualizer` instance configured to work with the window as the scrollElement.
+
+## Reactive options
+
+The virtualizer reads its options inside a Solid computation, so it updates when a signal that an option reads changes. Pass reactive values as getters:
+
+```tsx
+const [count, setCount] = createSignal(100)
+
+const virtualizer = createVirtualizer({
+  get count() {
+    return count()
+  },
+  getScrollElement: () => parentRef,
+  estimateSize: () => 35,
+})
+```
+
+`count: count()` reads the signal only once, when the virtualizer is created, so later changes to `count` don't update the list.
