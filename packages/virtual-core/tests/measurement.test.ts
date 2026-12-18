@@ -2335,19 +2335,7 @@ test('useCachedMeasurements keeps the viewport size while the list is hidden (#8
   setRect({ width: 400, height: 300 })
   expect(virtualizer.scrollRect).toEqual({ width: 400, height: 600 })
 
-  // The observer reports a size once: the last skipped one applies when the
-  // option turns off.
   virtualizer.setOptions({ ...options, useCachedMeasurements: false })
-  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 300 })
-  expect(virtualizer.getVirtualIndexes()).toHaveLength(6 + 1)
-
-  // A hidden 0x0 is not applied: the option often turns off in the render
-  // that shows the list, before it has a size, and showing reports it.
-  virtualizer.setOptions({ ...options, useCachedMeasurements: true })
-  setRect({ width: 0, height: 0 })
-  virtualizer.setOptions({ ...options, useCachedMeasurements: false })
-  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 300 })
-
   setRect({ width: 0, height: 0 })
   expect(virtualizer.getVirtualIndexes()).toHaveLength(0)
 })

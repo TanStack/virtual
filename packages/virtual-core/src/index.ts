@@ -575,10 +575,6 @@ export class Virtualizer<
   private initialMeasurementsCacheApplied = false
   private pendingScrollAnchor: PendingScrollAnchor | null = null
   scrollRect: Rect | null = null
-  // The last viewport size skipped under useCachedMeasurements. A
-  // ResizeObserver reports a size only once, so it applies when the option
-  // turns off. Not a hidden 0x0: showing the list reports its size again.
-  private _skippedRect: Rect | null = null
   /**
    * The scroll position in the list's layout, consistent with
    * `getOffsetForIndex`, `scrollToOffset` and `initialOffset`. While a
@@ -1066,11 +1062,6 @@ export class Virtualizer<
 
     this.options = merged
 
-    if (!merged.useCachedMeasurements && this._skippedRect) {
-      this.scrollRect = this._skippedRect
-      this._skippedRect = null
-    }
-
     // When edge keys changed (prepend, trim, reorder, etc.) the key→index
     // mapping has shifted. Force a full measurement rebuild so the anchor
     // resolution below reads positions from the new layout, not the stale
@@ -1252,7 +1243,6 @@ export class Virtualizer<
   private cleanup = () => {
     this.unsubs.filter(Boolean).forEach((d) => d!())
     this.unsubs = []
-    this._skippedRect = null
     // Ended before the disconnect: ending a smooth command observes the rows.
     this.scrollState = null
     this.observer.disconnect()
@@ -1347,10 +1337,7 @@ export class Virtualizer<
           // A list hidden with `display: none` reports 0x0. Under
           // useCachedMeasurements keep the last size, so its rows stay (#823).
           // The first call is the initial read, and the list needs a size.
-          if (observing && this.options.useCachedMeasurements) {
-            this._skippedRect = rect.width || rect.height ? rect : null
-            return
-          }
+          if (observing && this.options.useCachedMeasurements) return
           this.scrollRect = rect
           this.maybeNotify()
           // A render inside a delivery can detach rows without a ref-null
