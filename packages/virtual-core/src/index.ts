@@ -1181,7 +1181,7 @@ export class Virtualizer<
       return true
     } else {
       const offset = this.getScrollOffset()
-      this._clampedAdjustment = this._clampedBy(offset + delta)
+      this._recordClamp(this._clampedBy(offset + delta))
       const write = this._scrollToOffset(offset, {
         adjustments: delta,
         behavior,
@@ -1569,7 +1569,7 @@ export class Virtualizer<
         // against the old layout: retarget it at the anchored offset (or
         // retire it when that offset needs no retry), so it cannot undo
         // the correction below.
-        this._clampedAdjustment = this._clampedBy(this.getScrollOffset())
+        this._recordClamp(this._clampedBy(this.getScrollOffset()))
         // scrollOffset was eagerly adjusted in setOptions so the
         // virtualizer already computed the correct range during render.
         // Now sync the browser's actual scroll position to match.
@@ -1665,8 +1665,9 @@ export class Virtualizer<
       if (max > maxAtWrite + 0.5) {
         // Still short (the sizer grew only partially): stay pending against
         // the new max so the next opportunity retries.
-        this._clampedAdjustment =
-          target > max + 0.5 ? { target, maxAtWrite: max } : null
+        this._recordClamp(
+          target > max + 0.5 ? { target, maxAtWrite: max } : null,
+        )
         this._scrollToOffset(target)
         return
       }
@@ -1860,7 +1861,7 @@ export class Virtualizer<
     const target = this.getCommandWrittenOffset() ?? this.getScrollOffset()
     // A consumer that sizes the container after this write gets the retry
     // (#1258).
-    this._clampedAdjustment = this._clampedBy(target)
+    this._recordClamp(this._clampedBy(target))
     this._scrollToOffset(target)
   }
 
@@ -3074,6 +3075,19 @@ export class Virtualizer<
 
   // A compensation write past the element's current max (the sizer has not
   // grown yet) is clamped by the browser; record it for the retry (#1258).
+  // Record a write about to be made, and where the element will land when it
+  // clamps it: its max. Until the write's scroll event arrives, that is
+  // where the element is seen, so a reattach before then keeps the target
+  // instead of taking the landing for an outside move.
+  private _recordClamp = (
+    clamped: { target: number; maxAtWrite: number } | null,
+  ) => {
+    this._clampedAdjustment = clamped
+    if (clamped !== null) {
+      this._lastSeenOffset = clamped.maxAtWrite - this._holdOffset
+    }
+  }
+
   private _clampedBy = (target: number) => {
     const elementMax = this._elementMaxScrollOffset()
     if (elementMax === null) return null

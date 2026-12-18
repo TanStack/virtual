@@ -212,6 +212,28 @@ describe('reattaching the same element with an explicit initialOffset', () => {
     expect(writes()).toEqual([0, 0])
   })
 
+  test('keeps a correction the element clamped before its scroll event', () => {
+    // 1400px of content in a 400px element: the max is 1000.
+    const el = makeScrollElement(1000, 1400)
+    let attached: HTMLElement | null = el
+    const { v, writes } = makeVirtualizer(() => attached, 1000)
+    v.getVirtualItems()
+    v._willUpdate()
+    el.scrollTop = 900
+    el.dispatchEvent(new Event('scroll'))
+    // A row above the viewport grows by 200: the correction targets 1100,
+    // and the element clamps the write at its max, 1000, with no event yet.
+    v.resizeItem(0, 250)
+    el.scrollTop = 1000
+    expect(v.scrollOffset).toBe(1100)
+    attached = null
+    v._willUpdate()
+    attached = el
+    v._willUpdate()
+
+    expect(writes().at(-1)).toBe(1100)
+  })
+
   test('keeps the offset when the element did not move', () => {
     const el = makeScrollElement(1000)
     let attached: HTMLElement | null = el
