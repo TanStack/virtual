@@ -51,4 +51,4 @@ const virtualizer = createVirtualizer({
 
 `count: count()` reads the signal only once, when the virtualizer is created, so later changes to `count` don't update the list.
 
-A getter applies the new value of the option, but it doesn't recalculate item sizes the virtualizer already has. If only `estimateSize` changes, call `virtualizer.measure({ keepMeasured: true })` as well, as described for `estimateSize` in the Virtualizer API. If the real item sizes can change too, for example with the width, call `virtualizer.measure()` to drop the sizes it measured. A row that stays mounted is measured again only when its size changes, so a row whose size didn't change keeps the estimate until it's rendered again. See [`measure`](../../api/virtualizer#measure).
+A getter applies the new option value, but it doesn't recalculate item sizes the virtualizer already has. When `estimateSize` changes, call `virtualizer.measure({ keepMeasured: true })`. When the real sizes change, call `virtualizer.measure()`. A mounted row whose size didn't change then keeps the estimate until it renders again. See [`measure`](../../api/virtualizer#measure).

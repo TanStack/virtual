@@ -65,7 +65,13 @@ render()
 // cleanup()
 ```
 
-`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers. For rows with dynamic sizes, don't set a fixed `height` on the row. Set `data-index` on each row, and after the rows are in the DOM, pass each one to `virtualizer.measureElement(row)`. A measurement that changes a size calls `onChange` before the loop ends, so don't render from it while you measure. Render once after the loop instead. The second render measures rows with sizes the virtualizer already has, so it doesn't render again:
+`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers.
+
+For a window scroller, use `observeWindowRect`, `observeWindowOffset`, and `windowScroll`, with `getScrollElement: () => window`.
+
+#### Dynamic row sizes
+
+Don't set a fixed `height` on the row. Set `data-index` on each row, and after the rows are in the DOM, pass each one to `virtualizer.measureElement(row)`. A measurement that changes a size calls `onChange` before the loop ends, so don't render from it while you measure. Render again after the loop instead, until a pass changes no size. A row the virtualizer already measured doesn't change, so this stops when no new row comes into the range. Declare the flags before `_willUpdate()` runs, because it calls `onChange` right away:
 
 ```ts
 let measuring = false
@@ -95,8 +101,6 @@ function render() {
   if (sizeChanged) render()
 }
 ```
-
-For a window scroller, use `observeWindowRect`, `observeWindowOffset`, and `windowScroll`, with `getScrollElement: () => window`.
 
 ## Required Options
 
