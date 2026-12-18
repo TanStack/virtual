@@ -65,7 +65,13 @@ render()
 // cleanup()
 ```
 
-`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers. For rows with dynamic sizes, don't set a fixed `height` on the row. Set `data-index` on each row (`row.dataset.index = String(item.index)`), and after the rows are in the DOM, pass each one to `virtualizer.measureElement(row)`.
+`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers. For rows with dynamic sizes, don't set a fixed `height` on the row. Set `data-index` on each row (`row.dataset.index = String(item.index)`), and after the rows are in the DOM, pass each one to `virtualizer.measureElement(row)`. A measurement that changes a size can call `onChange`, and so `render()`, before the loop ends, so measure only the rows that are still in the DOM:
+
+```ts
+rows.forEach((row) => {
+  if (row.isConnected) virtualizer.measureElement(row)
+})
+```
 
 For a window scroller, use `observeWindowRect`, `observeWindowOffset`, and `windowScroll`, with `getScrollElement: () => window`.
 
