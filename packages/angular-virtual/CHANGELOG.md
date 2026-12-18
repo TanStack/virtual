@@ -1,5 +1,16 @@
 # @tanstack/angular-virtual
 
+## 6.2.4
+
+### Patch Changes
+
+- [#1486](https://github.com/TanStack/virtual/pull/1486) [`de7d70c`](https://github.com/TanStack/virtual/commit/de7d70c1d9ae4866174de5234e5a37a4be002f5d) - Track `isAtEnd()` and `getDistanceFromEnd()` in Angular `computed()` and `effect()`, so they update as the list scrolls instead of keeping their first value.
+
+- [#1488](https://github.com/TanStack/virtual/pull/1488) [`fcdad93`](https://github.com/TanStack/virtual/commit/fcdad9382319320e17292052b61f29bb6eb68a71) - Track `getVirtualIndexes()` in Angular `computed()` and `effect()`, so it updates as the list scrolls instead of keeping its first value.
+
+- Updated dependencies [[`b5d7354`](https://github.com/TanStack/virtual/commit/b5d7354f0baf563ac860302f33610d0239315211), [`152e9cc`](https://github.com/TanStack/virtual/commit/152e9cc944e795ab621159f39f93aef9d1a38c1f), [`8e2ff03`](https://github.com/TanStack/virtual/commit/8e2ff03ca3bc0abddf3efe2657f1dde1a61e3a67)]:
+  - @tanstack/virtual-core@3.22.2
+
 ## 6.2.3
 
 ### Patch Changes
