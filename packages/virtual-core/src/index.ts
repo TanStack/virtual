@@ -518,6 +518,8 @@ export class Virtualizer<
   private unsubs: Array<void | (() => void)> = []
   options!: Required<VirtualizerOptions<TScrollElement, TItemElement, TKey>>
   private _ownInitialOffset = false
+  // The element `cleanup` let go of, to tell a reattach to it from a new one.
+  private _detachedFrom: TScrollElement | null = null
   scrollElement: TScrollElement | null = null
   targetWindow: (Window & typeof globalThis) | null = null
   isScrolling = false
@@ -1288,6 +1290,8 @@ export class Virtualizer<
     // A write to the old element will never be read back.
     this.pendingWrite = null
     this._ownWriteAt = null
+    // An attach runs `cleanup` too, with nothing attached: keep the record.
+    if (this.scrollElement !== null) this._detachedFrom = this.scrollElement
     this.scrollElement = null
     this.targetWindow = null
   }
@@ -1325,7 +1329,24 @@ export class Virtualizer<
       if (!this._ownInitialOffset) {
         const offset = this._readElementOffset()
         if (offset !== null) this.scrollOffset = offset
+      } else if (
+        scrollElement === this._detachedFrom &&
+        this.scrollOffset !== null
+      ) {
+        // Back on the element it let go of, as React StrictMode does right
+        // after the mount. Something can scroll it in between (Next.js resets
+        // the window on navigation, #646): start there, unless the element
+        // only sits where it clamped the offset written before.
+        const offset = this._readElementOffset()
+        const max = this._elementMaxScrollOffset() ?? Infinity
+        if (
+          offset !== null &&
+          Math.abs(offset - Math.min(this.scrollOffset, max)) > 1
+        ) {
+          this.scrollOffset = offset
+        }
       }
+      this._detachedFrom = null
 
       this.elementsCache.forEach((cached) => {
         this.observer.observe(cached)
