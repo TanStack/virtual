@@ -15,7 +15,7 @@
 
   const count = sentences.length
 
-  $: virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     count,
     getScrollElement: () => virtualListEl,
     estimateSize: () => 45,
