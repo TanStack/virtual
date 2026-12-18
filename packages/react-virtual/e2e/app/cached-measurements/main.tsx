@@ -9,6 +9,8 @@ const items = Array.from({ length: 20 }, (_, i) => ({
   height: 30 + (i % 3) * 20, // variable heights: 30, 50, 70
 }))
 
+const params = new URLSearchParams(location.search)
+
 const App = () => {
   const parentRef = React.useRef<HTMLDivElement>(null)
   const [hidden, setHidden] = React.useState(false)
@@ -19,12 +21,10 @@ const App = () => {
     getScrollElement: () => parentRef.current,
     estimateSize: (i) => items[i].height - 10,
     getItemKey: (i) => items[i].id,
-    useCachedMeasurements: hidden,
+    useCachedMeasurements: hidden && !params.has('plain'),
     directDomUpdates: true,
     overscan: items.length,
-    useAnimationFrameWithResizeObserver: new URLSearchParams(
-      location.search,
-    ).has('raf'),
+    useAnimationFrameWithResizeObserver: params.has('raf'),
   })
 
   return (

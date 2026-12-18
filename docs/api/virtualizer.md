@@ -467,9 +467,9 @@ useCachedMeasurements?: boolean
 
 When enabled, the default `measureElement` implementation skips DOM measurement and returns the previously cached size for each item (falling back to `estimateSize` if no cached size exists).
 
-This is useful when the virtualized list is temporarily hidden (e.g. via `display: none` on a parent element). Without this option, the ResizeObserver fires with size `0` for all items when hidden, resetting all measurements. When the list becomes visible again, items may need to be re-measured, which can cause layout shifts.
+You don't need it for a list hidden with `display: none` (on the list or a parent element, e.g. an inactive tab): the virtualizer ignores the `0` sizes the ResizeObserver reports for a hidden list, and keeps its rows and their measured sizes until it shows again. Use this option when the list stays rendered but its items report sizes you don't want to keep, for example while a parent element collapses or animates to a width of `0`.
 
-**Usage:** Toggle this option to `true` before hiding the list and back to `false` when showing it. The ResizeObserver remains attached, so real measurements resume automatically when the flag is turned off and elements become visible again.
+**Usage:** Toggle this option to `true` before the change and back to `false` after it. The ResizeObserver remains attached, so real measurements resume automatically when the flag is turned off and elements become visible again.
 
 > ⚠️ This option only affects the default `measureElement`. If you provide a custom `measureElement`, you are responsible for handling this case yourself.
 

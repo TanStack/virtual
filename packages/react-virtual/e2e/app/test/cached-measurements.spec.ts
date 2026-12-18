@@ -67,3 +67,38 @@ test('preserves item sizes when list is hidden with useCachedMeasurements', asyn
     .textContent()
   expect(Number(sizeAfterShow)).toBe(Number(sizeBefore))
 })
+
+test('keeps rows mounted and sized while the list is hidden (#823)', async ({
+  page,
+}) => {
+  await page.goto('/cached-measurements/?plain')
+  const scroller = page.locator('#scroll-container')
+  const totalSize = page.getByTestId('total-size')
+  await expect(totalSize).toHaveText('980')
+
+  // Mark every mounted row: a row that unmounts and mounts again loses it.
+  const marked = await page.evaluate(() => {
+    const rows = document.querySelectorAll('[data-index]')
+    rows.forEach((row) => row.setAttribute('data-marked', ''))
+    return rows.length
+  })
+  expect(marked).toBe(20)
+
+  await page.getByTestId('toggle').click()
+  await expect(page.getByTestId('list-wrapper')).toBeHidden()
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => setTimeout(resolve, 100)),
+      ),
+  )
+  await expect(page.locator('[data-index]:not([data-marked])')).toHaveCount(0)
+  await expect(page.locator('[data-marked]')).toHaveCount(20)
+  await expect(totalSize).toHaveText('980')
+
+  await page.getByTestId('toggle').click()
+  await expect(page.getByTestId('item-0')).toBeVisible()
+  await expect(page.locator('[data-marked]')).toHaveCount(20)
+  await expect(totalSize).toHaveText('980')
+  await expect.poll(() => scroller.evaluate((el) => el.scrollHeight)).toBe(980)
+})
