@@ -467,11 +467,11 @@ useCachedMeasurements?: boolean
 
 When enabled, the default `measureElement` implementation skips DOM measurement and returns the previously cached size for each item (falling back to `estimateSize` if no cached size exists).
 
-While enabled, the virtualizer also keeps the last size of the scroll element and ignores its resizes, so the rendered items stay in place while the list is hidden.
+While enabled, the virtualizer also ignores resizes of the scroll element. It keeps the last measured size, or `initialRect` if it has none, the same way items keep their cached size or `estimateSize`. So the rendered items stay in place while the list is hidden.
 
 This is useful when the virtualized list is temporarily hidden (e.g. via `display: none` on a parent element). Without this option, the ResizeObserver fires with size `0` for the scroll element and all items when hidden, which unmounts the items and resets all measurements. When the list becomes visible again, items may need to be re-measured, which can cause layout shifts.
 
-**Usage:** Toggle this option to `true` before hiding the list and back to `false` when showing it. The ResizeObserver remains attached, so real measurements resume automatically when the flag is turned off and elements become visible again.
+**Usage:** Toggle this option to `true` before hiding the list and back to `false` in the same update that shows it. The ResizeObserver remains attached, and the sizes it reports while the option is on are not applied later: measurements resume with the next resize after the flag is turned off, such as the one when the list becomes visible again.
 
 > ⚠️ For items, this option only affects the default `measureElement`. If you provide a custom `measureElement`, you are responsible for handling this case yourself.
 
