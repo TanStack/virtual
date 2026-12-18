@@ -12,7 +12,13 @@ export class Virtualizer<TScrollElement = unknown, TItemElement = unknown> {
 
 ### Using the core without a framework
 
-With `@tanstack/virtual-core` alone, you do what an adapter does for you: pass the DOM functions, attach the virtualizer to its scroll element, and render again on `onChange`.
+With `@tanstack/virtual-core` alone, you do what an adapter does for you: pass the DOM functions, attach the virtualizer to its scroll element, and render again on `onChange`. The scroll element needs a fixed size and `overflow: auto`, and the element that holds the rows needs `position: relative`:
+
+```html
+<div id="scroller" style="height: 400px; overflow: auto">
+  <div id="sizer" style="position: relative; width: 100%"></div>
+</div>
+```
 
 ```ts
 import {
@@ -59,7 +65,7 @@ render()
 // cleanup()
 ```
 
-`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers. For rows with dynamic sizes, set `data-index` on each row and pass it to the instance's `measureElement` method.
+`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers. For rows with dynamic sizes, don't set a fixed `height` on the row. Set `data-index` on each row (`row.dataset.index = String(item.index)`), and after the rows are in the DOM, pass each one to `virtualizer.measureElement(row)`.
 
 For a window scroller, use `observeWindowRect`, `observeWindowOffset`, and `windowScroll`, with `getScrollElement: () => window`.
 
