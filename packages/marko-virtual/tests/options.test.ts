@@ -130,6 +130,7 @@ describe('buildOptions — input to virtual-core option mapping', () => {
         useScrollendEvent: true,
         useAnimationFrameWithResizeObserver: true,
         laneAssignmentMode: 'measured',
+        scrollAdjustmentMode: 'relative',
         useCachedMeasurements: true,
         debug: true,
         measureElement: measurer,
@@ -143,6 +144,7 @@ describe('buildOptions — input to virtual-core option mapping', () => {
     expect(opts.useScrollendEvent).toBe(true)
     expect(opts.useAnimationFrameWithResizeObserver).toBe(true)
     expect(opts.laneAssignmentMode).toBe('measured')
+    expect(opts.scrollAdjustmentMode).toBe('relative')
     expect(opts.useCachedMeasurements).toBe(true)
     expect(opts.debug).toBe(true)
     expect(opts.measureElement).toBe(measurer)
@@ -157,6 +159,7 @@ describe('buildOptions — input to virtual-core option mapping', () => {
     expect(opts.useScrollendEvent).toBeUndefined()
     expect(opts.useAnimationFrameWithResizeObserver).toBeUndefined()
     expect(opts.laneAssignmentMode).toBeUndefined()
+    expect(opts.scrollAdjustmentMode).toBeUndefined()
     expect(opts.useCachedMeasurements).toBeUndefined()
     expect(opts.debug).toBeUndefined()
     expect(opts.measureElement).toBeUndefined()
@@ -346,6 +349,7 @@ describe('buildOptions (window) — input to virtual-core option mapping', () =>
         useScrollendEvent: true,
         useAnimationFrameWithResizeObserver: true,
         laneAssignmentMode: 'measured',
+        scrollAdjustmentMode: 'relative',
         useCachedMeasurements: true,
         debug: true,
         measureElement: measurer,
@@ -359,6 +363,7 @@ describe('buildOptions (window) — input to virtual-core option mapping', () =>
     expect(opts.useScrollendEvent).toBe(true)
     expect(opts.useAnimationFrameWithResizeObserver).toBe(true)
     expect(opts.laneAssignmentMode).toBe('measured')
+    expect(opts.scrollAdjustmentMode).toBe('relative')
     expect(opts.useCachedMeasurements).toBe(true)
     expect(opts.debug).toBe(true)
     expect(opts.measureElement).toBe(measurer)
@@ -373,6 +378,7 @@ describe('buildOptions (window) — input to virtual-core option mapping', () =>
     expect(opts.useScrollendEvent).toBeUndefined()
     expect(opts.useAnimationFrameWithResizeObserver).toBeUndefined()
     expect(opts.laneAssignmentMode).toBeUndefined()
+    expect(opts.scrollAdjustmentMode).toBeUndefined()
     expect(opts.useCachedMeasurements).toBeUndefined()
     expect(opts.debug).toBeUndefined()
     expect(opts.measureElement).toBeUndefined()

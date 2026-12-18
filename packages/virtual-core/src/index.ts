@@ -333,6 +333,19 @@ const scrollWithAdjustments = <
   const adjustedOffset = offset + adjustments
   const isRtl = options.horizontal && options.isRtl
 
+  // On top of where the element is now, so the corrections of several
+  // virtualizers in one scroll element add up (#1479). Not the default, and
+  // the element's `overflow-anchor` is left alone: with the browser's scroll
+  // anchoring on, it may already have moved the element for the same change,
+  // and a relative write would move the rows a second time.
+  if (options.scrollAdjustmentMode === 'relative' && adjustments) {
+    scrollElement?.scrollBy?.({
+      [options.horizontal ? 'left' : 'top']: isRtl ? -adjustments : adjustments,
+      behavior,
+    })
+    return
+  }
+
   scrollElement?.scrollTo?.({
     [options.horizontal ? 'left' : 'top']: isRtl
       ? -adjustedOffset
@@ -354,6 +367,8 @@ export const elementScroll: <T extends Element>(
 ) => void = scrollWithAdjustments
 
 type LaneAssignmentMode = 'estimate' | 'measured'
+
+type ScrollAdjustmentMode = 'absolute' | 'relative'
 
 export interface VirtualizerOptions<
   TScrollElement extends Element | Window,
@@ -416,6 +431,7 @@ export interface VirtualizerOptions<
   scrollEndThreshold?: number
   isScrollingResetDelay?: number
   useScrollendEvent?: boolean
+  scrollAdjustmentMode?: ScrollAdjustmentMode
   enabled?: boolean
   isRtl?: boolean
   useAnimationFrameWithResizeObserver?: boolean
@@ -924,6 +940,7 @@ export class Virtualizer<
       enabled: true,
       isRtl: false,
       useScrollendEvent: false,
+      scrollAdjustmentMode: 'absolute',
       useAnimationFrameWithResizeObserver: false,
       laneAssignmentMode: 'estimate',
       useCachedMeasurements: false,
@@ -1814,6 +1831,9 @@ export class Virtualizer<
     if (!this._canWriteScroll()) return
     // Let a travelling smooth scroll land first (see `_willUpdate`).
     if (this.scrollState?.phase === 'smooth') return
+    // Read before the notify: a correction the consumer makes in it is
+    // written on its own.
+    const held = this._holdOffset
     this._holdOffset = 0
     // A held shrink can leave the layout position above the top; the
     // element clamps that to 0 without an event to say so (#1229).
@@ -1825,11 +1845,22 @@ export class Virtualizer<
     // `scrollOffset` is still the pre-command position until its read-back,
     // and a command that closes the touch tail makes a write possible with
     // no scroll event in between, so this flush can run first.
-    const target = this.getCommandWrittenOffset() ?? this.getScrollOffset()
+    const commandTarget = this.getCommandWrittenOffset()
+    const target = commandTarget ?? this.getScrollOffset()
     // A consumer that sizes the container after this write gets the retry
     // (#1258).
     this._clampedAdjustment = this._clampedBy(target)
-    this._scrollToOffset(target)
+    // In 'relative' mode the held corrections go as `adjustments`, as a
+    // correction's own write does, so they are added to where the element
+    // is (#1479), and the element clamps them at its own edges.
+    if (
+      this.options.scrollAdjustmentMode === 'relative' &&
+      commandTarget === null
+    ) {
+      this._scrollToOffset(target - held, { adjustments: held })
+    } else {
+      this._scrollToOffset(target)
+    }
   }
 
   private rafId: number | null = null

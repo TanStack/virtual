@@ -252,6 +252,8 @@ To dynamically measure value for `scrollMargin` you can use `getBoundingClientRe
 
 With several lists in one scroller, put an empty `<div>` right before each list and use its top as that list's `scrollMargin`. Read `offsetTop` (give the scroller `position: relative`) from a `ResizeObserver` on the scroller's content.
 
+When several lists in one scroller correct the scroll position in the same frame, see [`scrollAdjustmentMode`](#scrolladjustmentmode).
+
 The virtualizer does not move the scroll position when `scrollMargin` changes. When content above the visible area changes height, Chromium and Firefox keep the rows in place with their scroll anchoring. Safari does not support it, and `overflow-anchor: none` turns it off. There, move the scroll position yourself, once, from the element that changed:
 
 ```ts
@@ -413,6 +415,37 @@ useScrollendEvent: boolean
 Determines whether to use the native scrollend event to detect when scrolling has stopped. If set to false, a debounced fallback is used to reset the isScrolling instance property after isScrollingResetDelay milliseconds. The default value is `false`. 
 
 The implementation of this option is driven by the need for a reliable mechanism to handle scrolling behavior across different browsers. Until all browsers uniformly support the scrollEnd event.
+
+### `scrollAdjustmentMode`
+
+```tsx
+scrollAdjustmentMode?: 'absolute' | 'relative'
+```
+
+How the built-in `elementScroll` and `windowScroll` write a correction for items that change size above the visible area. The default, `'absolute'`, writes the scroll position the virtualizer last saw plus the change. The virtualizer only sees the scroll position on scroll events, so when several virtualizers share one scroll element and two of them correct in the same frame, the second write undoes the first. `'relative'` adds the change to the element's current scroll position with `scrollBy`, so their corrections add up. Set it on every virtualizer in the shared scroll element. The option only changes the built-in functions. A custom `scrollToFn` gets the same `offset` and `adjustments` for a correction in both modes; in `'relative'` mode it also gets corrections held during wheel or touch input as `adjustments`, not folded into `offset`. To make a custom one relative, call `scrollBy(adjustments)` when `adjustments` is set.
+
+Use `'relative'` only together with `overflow-anchor: none` on the scroll element (on `html` for window virtualizers). Where the browser's scroll anchoring is on, it can move the scroll position for the same change before the correction runs, and a relative correction then moves the rows a second time. The virtualizer does not set `overflow-anchor` for you: turning scroll anchoring off also stops the browser from keeping rows in place when other content above them changes height (see [`scrollMargin`](#scrollmargin)), so it stays your choice. A scroll command that is still running when another list's correction lands can also stop early, as the virtualizer reads that scroll position as a scroll by the user. Writes other than size corrections stay absolute: scroll commands, the `anchorTo: 'end'` prepend write, and the retry of a correction that the end of the scroller clamped, so near the end of a shared scroller a correction can still be lost.
+
+Use `'relative'` when several virtualizers share one scroll element, for example grouped sections that each have their own list, or window virtualizers stacked on one page. Keep the default `'absolute'` for a single list in its own scroller.
+
+```tsx
+// Each section is its own list in the same scroller. `sectionTop` is where
+// the section starts in the scroller, see `scrollMargin`.
+const virtualizer = useVirtualizer({
+  count: section.items.length,
+  getScrollElement: () => scrollerRef.current,
+  estimateSize: () => 50,
+  scrollMargin: sectionTop,
+  scrollAdjustmentMode: 'relative',
+})
+```
+
+```css
+.scroller {
+  overflow: auto;
+  overflow-anchor: none;
+}
+```
 
 ### `isRtl`
 
