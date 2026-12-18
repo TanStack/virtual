@@ -91,12 +91,6 @@ const getRect = (element: HTMLElement): Rect => {
   return { width: clientWidth, height: clientHeight }
 }
 
-// Under `display: none` (on the element or an ancestor) an element has no
-// boxes, and its ResizeObserver reports 0x0. That is not a size it will have
-// when it shows again, so the list keeps its rows and their sizes (#823).
-const isNotRendered = (element: Element) =>
-  element.getClientRects().length === 0
-
 // Animation frames for `useAnimationFrameWithResizeObserver`, requested from
 // the scroll element's own window rather than the global one.
 const createFrameQueue = (targetWindow: Window) => {
@@ -150,7 +144,6 @@ export const observeElementRect = <T extends Element>(
 
   const handler = (rect: Rect) => {
     const { width, height } = rect
-    if (width === 0 && height === 0 && isNotRendered(element)) return
     cb({ width: Math.round(width), height: Math.round(height) })
   }
 
@@ -835,19 +828,6 @@ export class Virtualizer<
 
       if (!this.isIndexInRange(index)) return
 
-      // The whole list is hidden: keep the row's size. A row hidden on its own
-      // has a rendered parent and still folds to 0.
-      const box = entry.borderBoxSize?.[0]
-      if (
-        box &&
-        box.inlineSize === 0 &&
-        box.blockSize === 0 &&
-        node.parentElement &&
-        isNotRendered(node.parentElement)
-      ) {
-        return
-      }
-
       // Only the first measured entry counts. A skipped one leaves the mark
       // for the entry a smooth scroll replays when it stops travelling.
       if (this.shouldMeasureDuringScroll(index)) {
@@ -1354,6 +1334,15 @@ export class Virtualizer<
       let observing = false
       this.unsubs.push(
         this.options.observeElementRect(this, (rect) => {
+          // A list hidden with `display: none` reports 0x0. Under
+          // useCachedMeasurements keep the last size, so its rows stay (#823).
+          if (
+            this.options.useCachedMeasurements &&
+            rect.width === 0 &&
+            rect.height === 0
+          ) {
+            return
+          }
           this.scrollRect = rect
           this.maybeNotify()
           // A render inside a delivery can detach rows without a ref-null

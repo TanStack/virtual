@@ -2,4 +2,4 @@
 '@tanstack/virtual-core': patch
 ---
 
-Keep the rendered rows and their measured sizes while the list is hidden with `display: none`, for example in an inactive tab. The ResizeObserver reports 0x0 for a hidden element, which used to unmount every row and reset their sizes, so the list rendered and measured again when it showed.
+Keep the rendered rows while `useCachedMeasurements` is on and the list is hidden with `display: none`. The scroll element reported a size of 0, which unmounted every row, so the list rendered again when it showed.

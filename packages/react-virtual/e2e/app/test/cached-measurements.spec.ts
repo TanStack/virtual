@@ -68,10 +68,10 @@ test('preserves item sizes when list is hidden with useCachedMeasurements', asyn
   expect(Number(sizeAfterShow)).toBe(Number(sizeBefore))
 })
 
-test('keeps rows mounted and sized while the list is hidden (#823)', async ({
+test('keeps rows mounted while the list is hidden with useCachedMeasurements (#823)', async ({
   page,
 }) => {
-  await page.goto('/cached-measurements/?plain')
+  await page.goto('/cached-measurements/')
   const scroller = page.locator('#scroll-container')
   const totalSize = page.getByTestId('total-size')
   await expect(totalSize).toHaveText('980')

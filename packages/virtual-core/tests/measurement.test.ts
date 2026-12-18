@@ -2075,89 +2075,6 @@ test('observeElementRect defers to a frame of the scroll element window and canc
   })
 })
 
-test('observeElementRect keeps the last rect while the element is under display: none (#823)', () => {
-  const { resize, el } = createOwnWindow()
-  let rendered = true
-  Object.assign(el, { getClientRects: () => (rendered ? [{}] : []) })
-  const instance = {
-    scrollElement: el,
-    targetWindow: el.ownerDocument.defaultView,
-    options: { useAnimationFrameWithResizeObserver: false },
-  } as unknown as Virtualizer<HTMLDivElement, Element>
-  const cb = vi.fn()
-  observeElementRect(instance, cb)
-
-  rendered = false
-  Object.assign(el, { clientWidth: 0 })
-  resize(el, 0)
-  expect(cb).toHaveBeenCalledTimes(1)
-
-  // Rendered at 0x0 is a real size.
-  rendered = true
-  resize(el, 0)
-  expect(cb).toHaveBeenLastCalledWith({ width: 0, height: 0 })
-
-  Object.assign(el, { clientWidth: 400 })
-  resize(el, 600)
-  expect(cb).toHaveBeenLastCalledWith({ width: 400, height: 600 })
-})
-
-test('a row observer skips 0x0 entries while the list is under display: none (#823)', () => {
-  const { el } = createOwnWindow()
-  let deliver: ResizeObserverCallback = () => {}
-  Object.assign(el.ownerDocument.defaultView!, {
-    ResizeObserver: vi.fn(function (cb: ResizeObserverCallback) {
-      deliver = cb
-      return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() }
-    }),
-  })
-  const virtualizer = new Virtualizer({
-    count: 10,
-    estimateSize: () => 50,
-    getScrollElement: () => el,
-    scrollToFn: vi.fn(),
-    observeElementRect: (_instance, cb) => {
-      cb({ width: 400, height: 600 })
-      return () => {}
-    },
-    observeElementOffset: (_instance, cb) => {
-      cb(0, false)
-      return () => {}
-    },
-  })
-  virtualizer._willUpdate()
-  virtualizer.getVirtualItems()
-
-  let rendered = true
-  const parent = { getClientRects: () => (rendered ? [{}] : []) }
-  const createRow = (index: number) =>
-    ({
-      getAttribute: (name: string) =>
-        name === 'data-index' ? String(index) : null,
-      isConnected: true,
-      offsetHeight: 80,
-      parentElement: parent,
-    }) as unknown as HTMLElement
-  const rows = [createRow(0), createRow(1)]
-  rows.forEach((row) => virtualizer.measureElement(row))
-  expect(virtualizer.getTotalSize()).toBe(560)
-
-  const entry = (target: HTMLElement, blockSize: number, inlineSize = 400) =>
-    ({
-      target,
-      borderBoxSize: [{ blockSize, inlineSize }],
-    }) as unknown as ResizeObserverEntry
-
-  rendered = false
-  deliver([entry(rows[0]!, 0, 0), entry(rows[1]!, 0, 0)], {} as ResizeObserver)
-  expect(virtualizer.getTotalSize()).toBe(560)
-
-  // A row hidden on its own, in a rendered list, folds to 0.
-  rendered = true
-  deliver([entry(rows[1]!, 0, 0)], {} as ResizeObserver)
-  expect(virtualizer.getTotalSize()).toBe(480)
-})
-
 test.each([false, true])(
   'viewport measurements exclude borders and scrollbars (horizontal: %s)',
   (horizontal) => {
@@ -2382,3 +2299,44 @@ test.each([
     }
   },
 )
+
+test('useCachedMeasurements keeps the viewport size while the list is hidden (#823)', () => {
+  let setRect: (rect: { width: number; height: number }) => void = () => {}
+  const options = {
+    count: 100,
+    estimateSize: () => 50,
+    getScrollElement: () => ({}) as HTMLDivElement,
+    scrollToFn: vi.fn(),
+    observeElementRect: (
+      _instance: unknown,
+      cb: (rect: { width: number; height: number }) => void,
+    ) => {
+      setRect = cb
+      cb({ width: 400, height: 600 })
+      return () => {}
+    },
+    observeElementOffset: (
+      _instance: unknown,
+      cb: (offset: number, isScrolling: boolean) => void,
+    ) => {
+      cb(0, false)
+      return () => {}
+    },
+  }
+  const virtualizer = new Virtualizer<HTMLDivElement, HTMLElement>(options)
+  virtualizer._willUpdate()
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
+
+  virtualizer.setOptions({ ...options, useCachedMeasurements: true })
+  setRect({ width: 0, height: 0 })
+  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 600 })
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
+
+  // A real size still applies while the option is on.
+  setRect({ width: 400, height: 300 })
+  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 300 })
+
+  virtualizer.setOptions({ ...options, useCachedMeasurements: false })
+  setRect({ width: 0, height: 0 })
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(0)
+})
