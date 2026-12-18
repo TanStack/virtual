@@ -467,11 +467,22 @@ useCachedMeasurements?: boolean
 
 When enabled, the default `measureElement` implementation skips DOM measurement and returns the previously cached size for each item (falling back to `estimateSize` if no cached size exists).
 
-While enabled, the virtualizer also ignores resizes of the scroll element once it has measured a size, so the rendered items stay in place while the list is hidden. Until then it uses `initialRect`, and takes the first size that is not `0` x `0`, so a list that mounts hidden gets its size when it shows.
+While enabled, the virtualizer also ignores resizes of the scroll element and keeps the size it holds (the last measured one, or `initialRect`). While that size is `0` along the scroll axis (the default `initialRect`), it takes the first size that is not, so a list that mounts hidden gets its size when it shows.
 
-This is useful when the virtualized list is temporarily hidden (e.g. via `display: none` on a parent element). Without this option, the ResizeObserver fires with size `0` for the scroll element and all items when hidden, which unmounts the items and resets all measurements. When the list becomes visible again, items may need to be re-measured, which can cause layout shifts.
+This is useful when the virtualized list is temporarily hidden (e.g. via `display: none` on a parent element, like an inactive tab). Without this option, the ResizeObserver reports size `0` for the scroll element and all items when hidden, which unmounts the items and resets all measurements. When the list becomes visible again, items are rendered and measured again, which can cause layout shifts.
 
-**Usage:** Toggle this option to `true` before hiding the list and back to `false` in the same update that shows it. The ResizeObserver remains attached, and the sizes it reports while the option is on are not applied later: measurements resume with the next resize after the flag is turned off, such as the one when the list becomes visible again.
+**Usage:** turning the option on and off at the right time is up to you:
+
+- Turn it on in the same update that hides the list, and off in the same update that shows it.
+- Sizes reported while the option is on are dropped, not applied later. A ResizeObserver reports a size only when it changes, so if you turn the option off after the list is shown, the virtualizer keeps the old sizes until the next resize.
+- To render items in a list that mounts hidden, set `initialRect`. Otherwise it renders nothing until it is shown.
+
+```tsx
+const virtualizer = useVirtualizer({
+  // ...
+  useCachedMeasurements: tab !== currentTab,
+})
+```
 
 > ⚠️ For items, this option only affects the default `measureElement`. If you provide a custom `measureElement`, you are responsible for handling this case yourself.
 

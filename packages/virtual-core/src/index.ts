@@ -575,9 +575,6 @@ export class Virtualizer<
   private initialMeasurementsCacheApplied = false
   private pendingScrollAnchor: PendingScrollAnchor | null = null
   scrollRect: Rect | null = null
-  // Whether `scrollRect` is a size the element reported, not 0x0 or
-  // `initialRect`.
-  private _hasMeasuredRect = false
   /**
    * The scroll position in the list's layout, consistent with
    * `getOffsetForIndex`, `scrollToOffset` and `initialOffset`. While a
@@ -1246,7 +1243,6 @@ export class Virtualizer<
   private cleanup = () => {
     this.unsubs.filter(Boolean).forEach((d) => d!())
     this.unsubs = []
-    this._hasMeasuredRect = false
     // Ended before the disconnect: ending a smooth command observes the rows.
     this.scrollState = null
     this.observer.disconnect()
@@ -1338,18 +1334,15 @@ export class Virtualizer<
       let observing = false
       this.unsubs.push(
         this.options.observeElementRect(this, (rect) => {
-          // A list hidden with `display: none` reports 0x0. Under
-          // useCachedMeasurements keep the last measured size, so its rows stay
-          // (#823). Until there is one, take the first size that is not 0x0, so
-          // a list that mounts hidden doesn't stay empty when it shows.
-          const isEmpty = rect.width === 0 && rect.height === 0
-          if (
-            this.options.useCachedMeasurements &&
-            (this._hasMeasuredRect || isEmpty)
-          ) {
-            return
+          // A list hidden with `display: none` reports 0. Under
+          // useCachedMeasurements keep the size it holds, so its rows stay
+          // (#823). While it holds 0, take the first size that is not, so a
+          // list that mounts hidden doesn't stay empty when it shows.
+          if (this.options.useCachedMeasurements) {
+            const axis = this.options.horizontal ? 'width' : 'height'
+            const held = this.scrollRect ?? this.options.initialRect
+            if (rect[axis] === 0 || held[axis] !== 0) return
           }
-          this._hasMeasuredRect = !isEmpty
           this.scrollRect = rect
           this.maybeNotify()
           // A render inside a delivery can detach rows without a ref-null
