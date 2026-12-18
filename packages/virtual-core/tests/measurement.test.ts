@@ -2299,3 +2299,81 @@ test.each([
     }
   },
 )
+
+test('useCachedMeasurements keeps the viewport size while the list is hidden (#823)', () => {
+  let setRect: (rect: { width: number; height: number }) => void = () => {}
+  const options = {
+    count: 100,
+    estimateSize: () => 50,
+    getScrollElement: () => ({}) as HTMLDivElement,
+    scrollToFn: vi.fn(),
+    observeElementRect: (
+      _instance: unknown,
+      cb: (rect: { width: number; height: number }) => void,
+    ) => {
+      setRect = cb
+      cb({ width: 400, height: 600 })
+      return () => {}
+    },
+    observeElementOffset: (
+      _instance: unknown,
+      cb: (offset: number, isScrolling: boolean) => void,
+    ) => {
+      cb(0, false)
+      return () => {}
+    },
+  }
+  const virtualizer = new Virtualizer<HTMLDivElement, HTMLElement>(options)
+  virtualizer._willUpdate()
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
+
+  virtualizer.setOptions({ ...options, useCachedMeasurements: true })
+  setRect({ width: 0, height: 0 })
+  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 600 })
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
+
+  setRect({ width: 400, height: 300 })
+  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 600 })
+
+  virtualizer.setOptions({ ...options, useCachedMeasurements: false })
+  setRect({ width: 0, height: 0 })
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(0)
+})
+
+test('useCachedMeasurements uses initialRect when nothing was measured', () => {
+  let setRect: (rect: { width: number; height: number }) => void = () => {}
+  const options = {
+    count: 100,
+    estimateSize: () => 50,
+    initialRect: { width: 400, height: 300 },
+    useCachedMeasurements: true,
+    getScrollElement: () => ({}) as HTMLDivElement,
+    scrollToFn: vi.fn(),
+    observeElementRect: (
+      _instance: unknown,
+      cb: (rect: { width: number; height: number }) => void,
+    ) => {
+      setRect = cb
+      cb({ width: 0, height: 0 })
+      return () => {}
+    },
+    observeElementOffset: (
+      _instance: unknown,
+      cb: (offset: number, isScrolling: boolean) => void,
+    ) => {
+      cb(0, false)
+      return () => {}
+    },
+  }
+  const virtualizer = new Virtualizer<HTMLDivElement, HTMLElement>(options)
+  virtualizer._willUpdate()
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(6 + 1)
+
+  // `initialRect` is the size it holds while the option is on.
+  setRect({ width: 400, height: 600 })
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(6 + 1)
+
+  virtualizer.setOptions({ ...options, useCachedMeasurements: false })
+  setRect({ width: 400, height: 600 })
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
+})

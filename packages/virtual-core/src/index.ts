@@ -1334,6 +1334,10 @@ export class Virtualizer<
       let observing = false
       this.unsubs.push(
         this.options.observeElementRect(this, (rect) => {
+          // A list hidden with `display: none` reports 0x0. Under
+          // useCachedMeasurements keep the size it holds, or `initialRect`, so
+          // its rows stay (#823), as rows keep theirs, or `estimateSize`.
+          if (this.options.useCachedMeasurements) return
           this.scrollRect = rect
           this.maybeNotify()
           // A render inside a delivery can detach rows without a ref-null
