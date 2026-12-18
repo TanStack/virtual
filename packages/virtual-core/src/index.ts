@@ -520,8 +520,8 @@ export class Virtualizer<
   private _ownInitialOffset = false
   // The element `cleanup` let go of, to tell a reattach to it from a new one.
   private _detachedFrom: TScrollElement | null = null
-  // Where the element was the last time the virtualizer saw it: after the
-  // mount write (where it took or clamped the offset) and at each scroll
+  // Where the element was the last time the virtualizer saw it: where its
+  // last instant write landed (clamped to the max), or its last scroll
   // event. A reattach compares the element with it.
   private _lastSeenOffset: number | null = null
   scrollElement: TScrollElement | null = null
@@ -1181,7 +1181,7 @@ export class Virtualizer<
       return true
     } else {
       const offset = this.getScrollOffset()
-      this._recordClamp(this._clampedBy(offset + delta))
+      this._clampedAdjustment = this._clampedBy(offset + delta)
       const write = this._scrollToOffset(offset, {
         adjustments: delta,
         behavior,
@@ -1550,7 +1550,6 @@ export class Virtualizer<
       }
 
       this._scrollToOffset(this.getScrollOffset())
-      this._lastSeenOffset = this._readElementOffset()
       // The rect observer has notified already; reading what follows the
       // list can change the range again.
       this._readTrailing(this._elementMaxScrollOffset())
@@ -1569,7 +1568,7 @@ export class Virtualizer<
         // against the old layout: retarget it at the anchored offset (or
         // retire it when that offset needs no retry), so it cannot undo
         // the correction below.
-        this._recordClamp(this._clampedBy(this.getScrollOffset()))
+        this._clampedAdjustment = this._clampedBy(this.getScrollOffset())
         // scrollOffset was eagerly adjusted in setOptions so the
         // virtualizer already computed the correct range during render.
         // Now sync the browser's actual scroll position to match.
@@ -1665,9 +1664,8 @@ export class Virtualizer<
       if (max > maxAtWrite + 0.5) {
         // Still short (the sizer grew only partially): stay pending against
         // the new max so the next opportunity retries.
-        this._recordClamp(
-          target > max + 0.5 ? { target, maxAtWrite: max } : null,
-        )
+        this._clampedAdjustment =
+          target > max + 0.5 ? { target, maxAtWrite: max } : null
         this._scrollToOffset(target)
         return
       }
@@ -1861,7 +1859,7 @@ export class Virtualizer<
     const target = this.getCommandWrittenOffset() ?? this.getScrollOffset()
     // A consumer that sizes the container after this write gets the retry
     // (#1258).
-    this._recordClamp(this._clampedBy(target))
+    this._clampedAdjustment = this._clampedBy(target)
     this._scrollToOffset(target)
   }
 
@@ -3075,19 +3073,6 @@ export class Virtualizer<
 
   // A compensation write past the element's current max (the sizer has not
   // grown yet) is clamped by the browser; record it for the retry (#1258).
-  // Record a write about to be made, and where the element will land when it
-  // clamps it: its max. Until the write's scroll event arrives, that is
-  // where the element is seen, so a reattach before then keeps the target
-  // instead of taking the landing for an outside move.
-  private _recordClamp = (
-    clamped: { target: number; maxAtWrite: number } | null,
-  ) => {
-    this._clampedAdjustment = clamped
-    if (clamped !== null) {
-      this._lastSeenOffset = clamped.maxAtWrite - this._holdOffset
-    }
-  }
-
   private _clampedBy = (target: number) => {
     const elementMax = this._elementMaxScrollOffset()
     if (elementMax === null) return null
@@ -3613,6 +3598,15 @@ export class Virtualizer<
       smooth: behavior === 'smooth',
     }
     this.pendingWrite = write
+    if (!write.smooth) {
+      // The browser clamps the write to the element's range.
+      const landing = write.target - this._holdOffset
+      const max = this._elementMaxScrollOffset()
+      this._lastSeenOffset = Math.max(
+        0,
+        max === null ? landing : Math.min(landing, max),
+      )
+    }
     // The element sits `_holdOffset` behind the layout while a correction
     // is held; `target` and the read-back stay in layout coordinates.
     this.options.scrollToFn(
