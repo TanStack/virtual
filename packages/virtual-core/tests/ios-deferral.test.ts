@@ -1063,6 +1063,61 @@ test('iOS Phase 1: scroll-element swap does not replay a stale deferred adjustme
   })
 })
 
+test('iOS Phase 1: reattaching the same element keeps a held correction', () => {
+  withFakeIOSUserAgent(() => {
+    const scrollToFn = vi.fn()
+    const el = makeMockScrollElement({
+      scrollTop: 100,
+      scrollLeft: 0,
+      scrollHeight: 500,
+      clientHeight: 200,
+      offsetHeight: 200,
+      ownerDocument: {
+        defaultView: {
+          setTimeout: globalThis.setTimeout.bind(globalThis),
+          clearTimeout: globalThis.clearTimeout.bind(globalThis),
+        },
+      },
+    })
+    let attached: any = el
+    // Like the real observer: it reports scroll events, not the subscribe.
+    let report: (offset: number, isScrolling: boolean) => void = () => {}
+    const v = new Virtualizer({
+      count: 10,
+      estimateSize: () => 50,
+      getScrollElement: () => attached,
+      scrollToFn,
+      observeElementRect: () => {},
+      observeElementOffset: (_inst, cb) => {
+        report = cb
+        return () => {}
+      },
+      initialOffset: 100,
+    })
+    v._willUpdate()
+    v['getMeasurements']()
+    // The user scrolls on from the mount position.
+    el.scrollTop = 200
+    report(200, false)
+
+    // A resize above the viewport during a touch is held: the element stays
+    // at 200 and the virtualizer tracks 250 to keep the same row on screen.
+    dispatchTouchEvent(el, 'touchstart')
+    v.resizeItem(0, 100)
+    expect(v['_holdOffset']).toBe(50)
+    expect(v.scrollOffset).toBe(250)
+
+    // Detached and attached again before the hold is written: the element
+    // did not move, so the virtualizer writes the corrected position.
+    attached = null
+    v._willUpdate()
+    attached = el
+    scrollToFn.mockClear()
+    v._willUpdate()
+    expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([250])
+  })
+})
+
 test('iOS Phase 1: scroll-element swap mid-touch does not strand the `down` phase', () => {
   withFakeIOSUserAgent(() => {
     const mockWindow = {

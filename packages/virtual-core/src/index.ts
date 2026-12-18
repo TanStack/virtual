@@ -520,9 +520,10 @@ export class Virtualizer<
   private _ownInitialOffset = false
   // The element `cleanup` let go of, to tell a reattach to it from a new one.
   private _detachedFrom: TScrollElement | null = null
-  // Where the element was right after the mount write: where it took or
-  // clamped the offset.
-  private _mountLandedAt: number | null = null
+  // Where the element was the last time the virtualizer saw it: after the
+  // mount write (where it took or clamped the offset) and at each scroll
+  // event. A reattach compares the element with it.
+  private _lastSeenOffset: number | null = null
   scrollElement: TScrollElement | null = null
   targetWindow: (Window & typeof globalThis) | null = null
   isScrolling = false
@@ -1339,12 +1340,13 @@ export class Virtualizer<
         // Back on the element it let go of, as React StrictMode does right
         // after the mount. Something can scroll it in between (Next.js resets
         // the window on navigation, #646): start there. An element still
-        // where the last mount write left it, clamped included, did not move.
+        // where it was last seen did not move, and the cached offset stays:
+        // a clamped mount write, or a correction held back for a touch.
         const offset = this._readElementOffset()
         if (
           offset !== null &&
-          this._mountLandedAt !== null &&
-          Math.abs(offset - this._mountLandedAt) > 1
+          this._lastSeenOffset !== null &&
+          Math.abs(offset - this._lastSeenOffset) > 1
         ) {
           this.scrollOffset = offset
         }
@@ -1385,6 +1387,7 @@ export class Virtualizer<
             offset < 0 || (elementMax !== null && offset > elementMax + 1)
           const elementOffset = offset
           this._lastElementOffset = elementOffset
+          this._lastSeenOffset = elementOffset
           // Everything below works in layout coordinates.
           offset = this._toLayoutOffset(offset)
 
@@ -1547,7 +1550,7 @@ export class Virtualizer<
       }
 
       this._scrollToOffset(this.getScrollOffset())
-      this._mountLandedAt = this._readElementOffset()
+      this._lastSeenOffset = this._readElementOffset()
       // The rect observer has notified already; reading what follows the
       // list can change the range again.
       this._readTrailing(this._elementMaxScrollOffset())

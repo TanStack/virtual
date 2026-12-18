@@ -194,6 +194,24 @@ describe('reattaching the same element with an explicit initialOffset', () => {
     expect(writes()).toEqual([1000, 1000])
   })
 
+  test('adopts a reset after the user scrolled on from the mount', () => {
+    const el = makeScrollElement(0)
+    let attached: HTMLElement | null = el
+    const { v, writes } = makeVirtualizer(() => attached, 0)
+    v.getVirtualItems()
+    v._willUpdate()
+    el.scrollTop = 1000
+    el.dispatchEvent(new Event('scroll'))
+    expect(v.scrollOffset).toBe(1000)
+    attached = null
+    v._willUpdate()
+    el.scrollTop = 0
+    attached = el
+    v._willUpdate()
+
+    expect(writes()).toEqual([0, 0])
+  })
+
   test('keeps the offset when the element did not move', () => {
     const el = makeScrollElement(1000)
     let attached: HTMLElement | null = el
