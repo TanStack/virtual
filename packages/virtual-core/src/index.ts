@@ -575,6 +575,9 @@ export class Virtualizer<
   private initialMeasurementsCacheApplied = false
   private pendingScrollAnchor: PendingScrollAnchor | null = null
   scrollRect: Rect | null = null
+  // Whether `scrollRect` is a size the element reported, not 0x0 or
+  // `initialRect`.
+  private _hasMeasuredRect = false
   /**
    * The scroll position in the list's layout, consistent with
    * `getOffsetForIndex`, `scrollToOffset` and `initialOffset`. While a
@@ -1243,6 +1246,7 @@ export class Virtualizer<
   private cleanup = () => {
     this.unsubs.filter(Boolean).forEach((d) => d!())
     this.unsubs = []
+    this._hasMeasuredRect = false
     // Ended before the disconnect: ending a smooth command observes the rows.
     this.scrollState = null
     this.observer.disconnect()
@@ -1335,9 +1339,17 @@ export class Virtualizer<
       this.unsubs.push(
         this.options.observeElementRect(this, (rect) => {
           // A list hidden with `display: none` reports 0x0. Under
-          // useCachedMeasurements keep the last size, or `initialRect`, so its
-          // rows stay (#823). Rows keep theirs, or `estimateSize`, the same way.
-          if (this.options.useCachedMeasurements) return
+          // useCachedMeasurements keep the last measured size, so its rows stay
+          // (#823). Until there is one, take the first size that is not 0x0, so
+          // a list that mounts hidden doesn't stay empty when it shows.
+          const isEmpty = rect.width === 0 && rect.height === 0
+          if (
+            this.options.useCachedMeasurements &&
+            (this._hasMeasuredRect || isEmpty)
+          ) {
+            return
+          }
+          this._hasMeasuredRect = !isEmpty
           this.scrollRect = rect
           this.maybeNotify()
           // A render inside a delivery can detach rows without a ref-null

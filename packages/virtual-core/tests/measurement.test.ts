@@ -2340,7 +2340,7 @@ test('useCachedMeasurements keeps the viewport size while the list is hidden (#8
   expect(virtualizer.getVirtualIndexes()).toHaveLength(0)
 })
 
-test('useCachedMeasurements uses initialRect when nothing was measured', () => {
+test('useCachedMeasurements uses initialRect until a size is measured', () => {
   let setRect: (rect: { width: number; height: number }) => void = () => {}
   const options = {
     count: 100,
@@ -2369,10 +2369,41 @@ test('useCachedMeasurements uses initialRect when nothing was measured', () => {
   virtualizer._willUpdate()
   expect(virtualizer.getVirtualIndexes()).toHaveLength(6 + 1)
 
-  setRect({ width: 400, height: 600 })
-  expect(virtualizer.getVirtualIndexes()).toHaveLength(6 + 1)
-
-  virtualizer.setOptions({ ...options, useCachedMeasurements: false })
+  // Shown while the option is still on: the first real size applies.
   setRect({ width: 400, height: 600 })
   expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
+
+  // Later sizes don't while the option is on.
+  setRect({ width: 400, height: 300 })
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
+
+  virtualizer.setOptions({ ...options, useCachedMeasurements: false })
+  setRect({ width: 400, height: 300 })
+  expect(virtualizer.getVirtualIndexes()).toHaveLength(6 + 1)
+})
+
+test('useCachedMeasurements takes the first size of a list that mounts visible', () => {
+  let setRect: (rect: { width: number; height: number }) => void = () => {}
+  const virtualizer = new Virtualizer<HTMLDivElement, HTMLElement>({
+    count: 100,
+    estimateSize: () => 50,
+    initialRect: { width: 400, height: 300 },
+    useCachedMeasurements: true,
+    getScrollElement: () => ({}) as HTMLDivElement,
+    scrollToFn: vi.fn(),
+    observeElementRect: (_instance, cb) => {
+      setRect = cb
+      cb({ width: 400, height: 600 })
+      return () => {}
+    },
+    observeElementOffset: (_instance, cb) => {
+      cb(0, false)
+      return () => {}
+    },
+  })
+  virtualizer._willUpdate()
+  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 600 })
+
+  setRect({ width: 0, height: 0 })
+  expect(virtualizer.scrollRect).toEqual({ width: 400, height: 600 })
 })
