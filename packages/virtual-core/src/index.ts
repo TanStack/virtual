@@ -520,9 +520,9 @@ export class Virtualizer<
   private _ownInitialOffset = false
   // The element `cleanup` let go of, to tell a reattach to it from a new one.
   private _detachedFrom: TScrollElement | null = null
-  // Where the element was the last time the virtualizer saw it: where its
-  // last instant write landed (clamped to the max), or its last scroll
-  // event. A reattach compares the element with it.
+  // Where the element was the last time the virtualizer saw it: read right
+  // after each write and at each scroll event. A reattach compares the
+  // element with it.
   private _lastSeenOffset: number | null = null
   scrollElement: TScrollElement | null = null
   targetWindow: (Window & typeof globalThis) | null = null
@@ -3598,15 +3598,6 @@ export class Virtualizer<
       smooth: behavior === 'smooth',
     }
     this.pendingWrite = write
-    if (!write.smooth) {
-      // The browser clamps the write to the element's range.
-      const landing = write.target - this._holdOffset
-      const max = this._elementMaxScrollOffset()
-      this._lastSeenOffset = Math.max(
-        0,
-        max === null ? landing : Math.min(landing, max),
-      )
-    }
     // The element sits `_holdOffset` behind the layout while a correction
     // is held; `target` and the read-back stay in layout coordinates.
     this.options.scrollToFn(
@@ -3614,6 +3605,9 @@ export class Virtualizer<
       { behavior, adjustments },
       this,
     )
+    // Where the write left the element: clamped, ignored, or not landed yet.
+    const seen = this._readElementOffset()
+    if (seen !== null) this._lastSeenOffset = seen
     return write
   }
 

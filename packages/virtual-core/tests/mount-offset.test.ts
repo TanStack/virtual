@@ -34,7 +34,15 @@ function makeVirtualizer(
   getScrollElement: () => HTMLElement | null,
   initialOffset?: number | (() => number),
 ) {
-  const scrollToFn = vi.fn()
+  // Lands the write on the element, clamped to its range, like a browser.
+  const scrollToFn = vi.fn(
+    (offset: number, { adjustments = 0 }: { adjustments?: number }) => {
+      const el = getScrollElement()
+      if (el === null) return
+      const max = el.scrollHeight - el.clientHeight
+      el.scrollTop = Math.min(Math.max(offset + adjustments, 0), max)
+    },
+  )
   const v = new Virtualizer({
     count: 100,
     estimateSize: () => 50,
@@ -224,7 +232,7 @@ describe('reattaching the same element with an explicit initialOffset', () => {
     // A row above the viewport grows by 200: the correction targets 1100,
     // and the element clamps the write at its max, 1000, with no event yet.
     v.resizeItem(0, 250)
-    el.scrollTop = 1000
+    expect(el.scrollTop).toBe(1000)
     expect(v.scrollOffset).toBe(1100)
     attached = null
     v._willUpdate()
@@ -232,6 +240,31 @@ describe('reattaching the same element with an explicit initialOffset', () => {
     v._willUpdate()
 
     expect(writes().at(-1)).toBe(1100)
+  })
+
+  test('writes the offset again when the write had not landed yet', () => {
+    // An animated scrollToFn, or CSS `scroll-behavior: smooth` on the
+    // element: the element is still at 0 when the list detaches.
+    const el = makeScrollElement(0)
+    let attached: HTMLElement | null = el
+    const scrollToFn = vi.fn()
+    const v = new Virtualizer({
+      count: 100,
+      estimateSize: () => 50,
+      getScrollElement: () => attached,
+      scrollToFn,
+      observeElementRect,
+      observeElementOffset,
+      initialOffset: 500,
+    })
+    v.getVirtualItems()
+    v._willUpdate()
+    attached = null
+    v._willUpdate()
+    attached = el
+    v._willUpdate()
+
+    expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([500, 500])
   })
 
   test('keeps the offset when the element did not move', () => {
