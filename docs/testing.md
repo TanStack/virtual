@@ -27,15 +27,22 @@ To keep test-only options out of your component, let the component accept virtua
 
 If you can't change the virtualizer options, mock the sizes the virtualizer reads from the DOM:
 
-- The scroll element's size comes from `clientWidth` and `clientHeight` (since `3.19.6`). Versions `3.13.7` to `3.19.5` read `offsetWidth` and `offsetHeight`, and older versions read `getBoundingClientRect()`.
+- The scroll element's size comes from `clientWidth` and `clientHeight` since `@tanstack/virtual-core` `3.19.6`. Core versions `3.13.7` to `3.19.5` read `offsetWidth` and `offsetHeight`, and older ones read `getBoundingClientRect()`. These are core versions, not adapter versions: check which `@tanstack/virtual-core` your lockfile resolves.
 - Items measured with `measureElement` report their size through `ResizeObserver` when it's available, and otherwise through `offsetWidth` and `offsetHeight`. If these also return `0`, every item is measured as `0px` tall, so the virtualizer keeps rendering more items to fill the viewport. In React this can end in a "Maximum update depth exceeded" error.
 
 ```ts
 import { afterEach, beforeEach, vi } from 'vitest'
 
 beforeEach(() => {
+  // The scroll element
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400)
+  // The items, found by the `data-index` attribute `measureElement` reads
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+    function (this: HTMLElement) {
+      return this.hasAttribute('data-index') ? 50 : 400
+    },
+  )
 })
 
 afterEach(() => {
@@ -43,7 +50,7 @@ afterEach(() => {
 })
 ```
 
-These mocks apply to every element. To give the scroll element and the items different sizes, return a value based on the element, for example `function (this: HTMLElement) { return this.dataset.index ? 50 : 400 }`.
+With an older core version, move the scroll element's size to the property that version reads. If your setup mocks `ResizeObserver`, the entries it delivers for items must report the item size in `borderBoxSize`, as that's what the virtualizer reads first.
 
 ## Window virtualizers
 
