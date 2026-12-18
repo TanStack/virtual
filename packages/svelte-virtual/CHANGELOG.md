@@ -1,5 +1,14 @@
 # @tanstack/svelte-virtual
 
+## 3.14.4
+
+### Patch Changes
+
+- [#1482](https://github.com/TanStack/virtual/pull/1482) [`152e9cc`](https://github.com/TanStack/virtual/commit/152e9cc944e795ab621159f39f93aef9d1a38c1f) - Keep the scroll position when a virtualizer without an `initialOffset` mounts into a scroll element that is already scrolled, instead of writing 0 over it.
+
+- Updated dependencies [[`b5d7354`](https://github.com/TanStack/virtual/commit/b5d7354f0baf563ac860302f33610d0239315211), [`152e9cc`](https://github.com/TanStack/virtual/commit/152e9cc944e795ab621159f39f93aef9d1a38c1f), [`8e2ff03`](https://github.com/TanStack/virtual/commit/8e2ff03ca3bc0abddf3efe2657f1dde1a61e3a67)]:
+  - @tanstack/virtual-core@3.22.2
+
 ## 3.14.3
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @tanstack/virtual-core
 
+## 3.22.2
+
+### Patch Changes
+
+- [#1489](https://github.com/TanStack/virtual/pull/1489) [`b5d7354`](https://github.com/TanStack/virtual/commit/b5d7354f0baf563ac860302f33610d0239315211) - Keep the rendered rows while `useCachedMeasurements` is on and the list is hidden with `display: none`. The scroll element reported a size of 0, which unmounted every row, so the list rendered again when it showed.
+
+- [#1482](https://github.com/TanStack/virtual/pull/1482) [`152e9cc`](https://github.com/TanStack/virtual/commit/152e9cc944e795ab621159f39f93aef9d1a38c1f) - Keep the scroll position when a virtualizer without an `initialOffset` mounts into a scroll element that is already scrolled, instead of writing 0 over it.
+
+- [#1493](https://github.com/TanStack/virtual/pull/1493) [`8e2ff03`](https://github.com/TanStack/virtual/commit/8e2ff03ca3bc0abddf3efe2657f1dde1a61e3a67) - Start from the element's current position when a virtualizer with an `initialOffset` reattaches to the same scroll element after something else scrolled it, instead of writing its old offset back. This fixes window lists in React StrictMode jumping back to the previous page's scroll position after a Next.js navigation.
+
 ## 3.22.1
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @tanstack/lit-virtual
 
+## 3.16.4
+
+### Patch Changes
+
+- [#1484](https://github.com/TanStack/virtual/pull/1484) [`0875c82`](https://github.com/TanStack/virtual/commit/0875c82ec36eba06dbf3c90e426bd14c64167b48) - Stop a removed host from attaching its scroll and resize observers again. A host that updated after removal, or got new options through `setOptions` while detached, kept reacting to scroll events after it was removed.
+
+- Updated dependencies [[`b5d7354`](https://github.com/TanStack/virtual/commit/b5d7354f0baf563ac860302f33610d0239315211), [`152e9cc`](https://github.com/TanStack/virtual/commit/152e9cc944e795ab621159f39f93aef9d1a38c1f), [`8e2ff03`](https://github.com/TanStack/virtual/commit/8e2ff03ca3bc0abddf3efe2657f1dde1a61e3a67)]:
+  - @tanstack/virtual-core@3.22.2
+
 ## 3.16.3
 
 ### Patch Changes
