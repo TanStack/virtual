@@ -518,6 +518,12 @@ export class Virtualizer<
   private unsubs: Array<void | (() => void)> = []
   options!: Required<VirtualizerOptions<TScrollElement, TItemElement, TKey>>
   private _ownInitialOffset = false
+  // The element `cleanup` let go of, to tell a reattach to it from a new one.
+  private _detachedFrom: TScrollElement | null = null
+  // Where the element was the last time the virtualizer saw it: read right
+  // after each write and at each scroll event. A reattach compares the
+  // element with it.
+  private _lastSeenOffset: number | null = null
   scrollElement: TScrollElement | null = null
   targetWindow: (Window & typeof globalThis) | null = null
   isScrolling = false
@@ -1288,6 +1294,8 @@ export class Virtualizer<
     // A write to the old element will never be read back.
     this.pendingWrite = null
     this._ownWriteAt = null
+    // An attach runs `cleanup` too, with nothing attached: keep the record.
+    if (this.scrollElement !== null) this._detachedFrom = this.scrollElement
     this.scrollElement = null
     this.targetWindow = null
   }
@@ -1325,7 +1333,25 @@ export class Virtualizer<
       if (!this._ownInitialOffset) {
         const offset = this._readElementOffset()
         if (offset !== null) this.scrollOffset = offset
+      } else if (
+        scrollElement === this._detachedFrom &&
+        this.scrollOffset !== null
+      ) {
+        // Back on the element it let go of, as React StrictMode does right
+        // after the mount. Something can scroll it in between (Next.js resets
+        // the window on navigation, #646): start there. An element still
+        // where it was last seen did not move, and the cached offset stays:
+        // a clamped mount write, or a correction held back for a touch.
+        const offset = this._readElementOffset()
+        if (
+          offset !== null &&
+          this._lastSeenOffset !== null &&
+          Math.abs(offset - this._lastSeenOffset) > 1
+        ) {
+          this.scrollOffset = offset
+        }
       }
+      this._detachedFrom = null
 
       this.elementsCache.forEach((cached) => {
         this.observer.observe(cached)
@@ -1361,6 +1387,7 @@ export class Virtualizer<
             offset < 0 || (elementMax !== null && offset > elementMax + 1)
           const elementOffset = offset
           this._lastElementOffset = elementOffset
+          this._lastSeenOffset = elementOffset
           // Everything below works in layout coordinates.
           offset = this._toLayoutOffset(offset)
 
@@ -3578,6 +3605,9 @@ export class Virtualizer<
       { behavior, adjustments },
       this,
     )
+    // Where the write left the element: clamped, ignored, or not landed yet.
+    const seen = this._readElementOffset()
+    if (seen !== null) this._lastSeenOffset = seen
     return write
   }
 
