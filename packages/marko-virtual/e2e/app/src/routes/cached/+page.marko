@@ -1,7 +1,8 @@
 // GATE: useCachedMeasurements — swaps the default measurer for one that returns the
 // cached (or estimated) size instead of reading the DOM. Two identical lists whose rows
 // really render 90px tall (estimate 50): the frozen list must KEEP item.size 50; the
-// control list must learn 90.
+// control list must learn 90. The option also ignores the scroll element's size, so
+// the frozen list mounts with `initialRect`.
 <!DOCTYPE html>
 <html lang="en">
   <head><meta charset="UTF-8"/><title>gate: useCachedMeasurements</title></head>
@@ -14,6 +15,7 @@
           overscan=5
           getScrollElement=() => frozenScroll()
           useCachedMeasurements=true
+          initialRect={ width: 300, height: 400 }
           indexAttribute="data-frozen-index"
         />
         <div style=`height: ${fv.totalSize}px; position: relative`>
