@@ -1,5 +1,5 @@
 // Test fixture for the EXPANDED return surface of <virtualizer>:
-// range + measure/resizeItem/scrollToEnd/isAtEnd/getDistanceFromEnd.
+// range + measure/resizeItem/scrollToEnd (with onSettled)/isAtEnd/getDistanceFromEnd.
 // Renders the values into the DOM so jsdom tests can assert on them, and
 // exposes buttons that invoke the methods so the wiring is exercised.
 
@@ -29,6 +29,12 @@ export interface Input {
   <button data-testid="do-resize" onClick() { v.resizeItem(0, 150) }>resize</button>
   <button data-testid="do-measure" onClick() { v.measure() }>measure</button>
   <button data-testid="do-scroll-end" onClick() { v.scrollToEnd() }>end</button>
+  <let/settled=("pending" as string)/>
+  <button
+    data-testid="do-scroll-end-report"
+    onClick() { v.scrollToEnd({ onSettled: (reached) => { settled = String(reached) } }) }
+  >end, reporting</button>
+  <div data-testid="settled">${settled}</div>
   <div
     data-testid="virtual-wrapper"
     style=`height: ${v.totalSize}px; position: relative`

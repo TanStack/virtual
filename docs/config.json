@@ -87,6 +87,10 @@
           "to": "chat"
         },
         {
+          "label": "Testing",
+          "to": "testing"
+        },
+        {
           "label": "Vanilla JS",
           "to": "vanilla"
         }

@@ -55,3 +55,7 @@ npm install @tanstack/virtual-core
 ```
 
 See the [Vanilla JS guide](vanilla) for using the core without a framework adapter.
+
+## Supported Environments
+
+TanStack Virtual ships ES2020 code. Your browsers and build tools must support ES2020 syntax, or your bundler must transpile `@tanstack/virtual-core` and your adapter package.

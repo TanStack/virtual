@@ -8,25 +8,30 @@ import {
   windowScroll,
 } from '@tanstack/virtual-core'
 import type { ReactiveController, ReactiveControllerHost } from 'lit'
-import type { PartialKeys, VirtualizerOptions } from '@tanstack/virtual-core'
+import type {
+  Key,
+  PartialKeys,
+  VirtualizerOptions,
+} from '@tanstack/virtual-core'
 
 export * from '@tanstack/virtual-core'
 
 class VirtualizerControllerBase<
   TScrollElement extends Element | Window,
   TItemElement extends Element,
+  TKey extends Key = Key,
 > implements ReactiveController {
   host: ReactiveControllerHost
 
-  private readonly virtualizer: Virtualizer<TScrollElement, TItemElement>
+  private readonly virtualizer: Virtualizer<TScrollElement, TItemElement, TKey>
 
-  private options: VirtualizerOptions<TScrollElement, TItemElement>
+  private options: VirtualizerOptions<TScrollElement, TItemElement, TKey>
 
-  private cleanup: () => void = () => {}
+  private cleanup?: () => void
 
   constructor(
     host: ReactiveControllerHost,
-    options: VirtualizerOptions<TScrollElement, TItemElement>,
+    options: VirtualizerOptions<TScrollElement, TItemElement, TKey>,
   ) {
     this.host = host
     this.options = { ...options }
@@ -49,12 +54,12 @@ class VirtualizerControllerBase<
    * unless a later call replaces them.
    */
   public setOptions(
-    options: Partial<VirtualizerOptions<TScrollElement, TItemElement>>,
+    options: Partial<VirtualizerOptions<TScrollElement, TItemElement, TKey>>,
   ) {
     if (!this.applyOptions(options)) return
 
     this.virtualizer.setOptions(this.resolveOptions(this.options))
-    this.virtualizer._willUpdate()
+    if (this.cleanup) this.virtualizer._willUpdate()
     this.host.requestUpdate()
   }
 
@@ -76,17 +81,21 @@ class VirtualizerControllerBase<
   }
 
   hostUpdated() {
-    this.virtualizer._willUpdate()
+    if (this.cleanup) this.virtualizer._willUpdate()
   }
 
   hostDisconnected() {
-    this.cleanup()
+    // Clear the handle first: an observer cleanup can reconnect the host, and
+    // the handle that nested `hostConnected` stores must survive.
+    const cleanup = this.cleanup
+    this.cleanup = undefined
+    cleanup?.()
   }
 
   private applyOptions(
-    partial: Partial<VirtualizerOptions<TScrollElement, TItemElement>>,
+    partial: Partial<VirtualizerOptions<TScrollElement, TItemElement, TKey>>,
   ): boolean {
-    const next: VirtualizerOptions<TScrollElement, TItemElement> = {
+    const next: VirtualizerOptions<TScrollElement, TItemElement, TKey> = {
       ...this.options,
     }
     let changed = false
@@ -108,8 +117,8 @@ class VirtualizerControllerBase<
   }
 
   private resolveOptions(
-    options: VirtualizerOptions<TScrollElement, TItemElement>,
-  ): VirtualizerOptions<TScrollElement, TItemElement> {
+    options: VirtualizerOptions<TScrollElement, TItemElement, TKey>,
+  ): VirtualizerOptions<TScrollElement, TItemElement, TKey> {
     return {
       ...options,
       onChange: (instance, sync) => {
@@ -123,11 +132,12 @@ class VirtualizerControllerBase<
 export class VirtualizerController<
   TScrollElement extends Element,
   TItemElement extends Element,
-> extends VirtualizerControllerBase<TScrollElement, TItemElement> {
+  TKey extends Key = Key,
+> extends VirtualizerControllerBase<TScrollElement, TItemElement, TKey> {
   constructor(
     host: ReactiveControllerHost,
     options: PartialKeys<
-      VirtualizerOptions<TScrollElement, TItemElement>,
+      VirtualizerOptions<TScrollElement, TItemElement, TKey>,
       'observeElementRect' | 'observeElementOffset' | 'scrollToFn'
     >,
   ) {
@@ -142,11 +152,12 @@ export class VirtualizerController<
 
 export class WindowVirtualizerController<
   TItemElement extends Element,
-> extends VirtualizerControllerBase<Window, TItemElement> {
+  TKey extends Key = Key,
+> extends VirtualizerControllerBase<Window, TItemElement, TKey> {
   constructor(
     host: ReactiveControllerHost,
     options: PartialKeys<
-      VirtualizerOptions<Window, TItemElement>,
+      VirtualizerOptions<Window, TItemElement, TKey>,
       | 'getScrollElement'
       | 'observeElementRect'
       | 'observeElementOffset'
@@ -161,7 +172,7 @@ export class WindowVirtualizerController<
       initialOffset: (instance) =>
         typeof document !== 'undefined'
           ? instance.options.horizontal
-            ? window.scrollX
+            ? window.scrollX * (instance.options.isRtl ? -1 : 1)
             : window.scrollY
           : 0,
       ...options,

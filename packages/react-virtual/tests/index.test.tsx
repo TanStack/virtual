@@ -387,6 +387,39 @@ test('directDomUpdates positions rows a child mounts together with the container
   })
 })
 
+test('directDomUpdates renders the rows again after enabled is toggled off and on', () => {
+  function ToggledList({ enabled }: { enabled: boolean }) {
+    const parentRef = React.useRef<HTMLDivElement>(null)
+    const virtualizer = useVirtualizer({
+      count: 10,
+      enabled,
+      getScrollElement: () => parentRef.current,
+      estimateSize: () => 50,
+      observeElementRect: (_, cb) => cb({ height: 200, width: 200 }),
+      directDomUpdates: true,
+    })
+
+    return (
+      <div ref={parentRef} style={{ height: 200, overflow: 'auto' }}>
+        <div ref={virtualizer.containerRef}>
+          {virtualizer.getVirtualItems().map((item) => (
+            <div key={item.key}>Row {item.index}</div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  const { rerender } = render(<ToggledList enabled />)
+  expect(screen.queryByText('Row 3')).toBeInTheDocument()
+
+  rerender(<ToggledList enabled={false} />)
+  expect(screen.queryByText('Row 0')).not.toBeInTheDocument()
+
+  rerender(<ToggledList enabled />)
+  expect(screen.queryByText('Row 3')).toBeInTheDocument()
+})
+
 test('useWindowVirtualizer seeds a horizontal list from window.scrollX', () => {
   Object.defineProperties(window, {
     scrollX: { configurable: true, value: 300 },
@@ -408,5 +441,52 @@ test('useWindowVirtualizer seeds a horizontal list from window.scrollX', () => {
       scrollX: { configurable: true, value: 0 },
       scrollY: { configurable: true, value: 0 },
     })
+  }
+})
+
+test('useWindowVirtualizer keeps a scroll reset made between StrictMode mounts', () => {
+  // Next.js scrolls the window to the top once after a navigation commits,
+  // in a layout effect of a parent. StrictMode then runs the list's effects
+  // again, and the reattach must not write the old scrollY back (#646).
+  let scrollY = 3000
+  Object.defineProperty(window, 'scrollY', {
+    configurable: true,
+    get: () => scrollY,
+  })
+  const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(((
+    options: ScrollToOptions,
+  ) => {
+    scrollY = options.top ?? scrollY
+  }) as typeof window.scrollTo)
+
+  function List() {
+    const virtualizer = useWindowVirtualizer({
+      count: 1000,
+      estimateSize: () => 50,
+    })
+    return <div style={{ height: virtualizer.getTotalSize() }} />
+  }
+
+  function Page() {
+    const reset = React.useRef(false)
+    React.useLayoutEffect(() => {
+      if (reset.current) return
+      reset.current = true
+      window.scrollTo({ top: 0 })
+    }, [])
+    return <List />
+  }
+
+  try {
+    render(
+      <React.StrictMode>
+        <Page />
+      </React.StrictMode>,
+    )
+
+    expect(scrollY).toBe(0)
+  } finally {
+    scrollTo.mockRestore()
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
   }
 })

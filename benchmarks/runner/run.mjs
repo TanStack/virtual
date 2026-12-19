@@ -19,6 +19,7 @@ const BASE = `http://localhost:${PORT}`
 
 const ALL_LIBS = [
   'tanstack',
+  'tanstack-direct',
   'tanstack-rac',
   'virtua',
   'virtuoso',
@@ -39,6 +40,10 @@ const ALL_SCENARIOS = [
   'jump-to-last-accuracy-dynamic-10k',
   'jump-while-measuring-accuracy-dynamic-10k',
   'jump-wide-variance-accuracy-10k',
+  'scroll-up-dynamic-100k',
+  'scroll-up-heavy-100k',
+  'scroll-down-dynamic-100k',
+  'scroll-down-dynamic-1m',
 ]
 
 function parseArgs() {
@@ -174,12 +179,63 @@ function makeTable(results, libs, scenarios) {
     {
       title: 'Scroll perf — fps (higher is better)',
       key: 'scrollFps',
-      scenarios: ['scroll-to-bottom-10k', 'fast-scroll-dynamic-10k'],
+      scenarios: [
+        'scroll-to-bottom-10k',
+        'fast-scroll-dynamic-10k',
+        'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
+      ],
     },
     {
       title: 'Scroll jank — long frames count (lower is better)',
       key: 'longFrames',
-      scenarios: ['scroll-to-bottom-10k', 'fast-scroll-dynamic-10k'],
+      scenarios: [
+        'scroll-to-bottom-10k',
+        'fast-scroll-dynamic-10k',
+        'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
+      ],
+    },
+    {
+      title:
+        'Stepped scroll visible shift — px a row moved without scroll input (lower is better)',
+      key: 'shiftPx',
+      scenarios: [
+        'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
+      ],
+    },
+    {
+      title:
+        'Stepped scroll blank frames — no row at the viewport center (lower is better)',
+      key: 'blankFrames',
+      scenarios: [
+        'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
+      ],
+    },
+    {
+      title: 'Stepped scroll main-thread time per frame (lower is better, ms)',
+      key: 'frameWorkMs',
+      scenarios: [
+        'scroll-up-dynamic-100k',
+        'scroll-up-heavy-100k',
+        'scroll-down-dynamic-100k',
+        'scroll-down-dynamic-1m',
+      ],
+    },
+    {
+      title: 'Scroll-up row renders — heavy rows (lower is better)',
+      key: 'rowRenders',
+      scenarios: ['scroll-up-heavy-100k'],
     },
     {
       title: 'Jump-to-end settle time (lower is better, ms)',
@@ -265,8 +321,6 @@ async function main() {
     const context = await browser.newContext({
       viewport: { width: 800, height: 700 },
     })
-    const page = await context.newPage()
-
     const results = []
     for (const lib of opts.libs) {
       const excluded = LIB_SCENARIO_EXCLUSIONS[lib] ?? []
@@ -276,7 +330,9 @@ async function main() {
           process.stderr.write(
             `\n  ${lib.padEnd(9)} ${scenarioId.padEnd(28)} run ${r + 1}/${opts.runs} ... `,
           )
+          let page
           try {
+            page = await context.newPage()
             const { scenario, metrics } = await runScenario(
               page,
               lib,
@@ -305,10 +361,16 @@ async function main() {
                 jankMs: null,
                 memoryBytes: null,
                 landingErrorPx: null,
+                shiftPx: null,
+                blankFrames: null,
+                frameWorkMs: null,
+                rowRenders: null,
               },
               ranAt: new Date().toISOString(),
               notes: 'error: ' + e.message,
             })
+          } finally {
+            await page?.close().catch(() => {})
           }
         }
       }

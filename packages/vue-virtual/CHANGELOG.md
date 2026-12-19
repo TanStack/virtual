@@ -1,5 +1,60 @@
 # @tanstack/vue-virtual
 
+## 3.14.4
+
+### Patch Changes
+
+- Updated dependencies [[`b5d7354`](https://github.com/TanStack/virtual/commit/b5d7354f0baf563ac860302f33610d0239315211), [`152e9cc`](https://github.com/TanStack/virtual/commit/152e9cc944e795ab621159f39f93aef9d1a38c1f), [`8e2ff03`](https://github.com/TanStack/virtual/commit/8e2ff03ca3bc0abddf3efe2657f1dde1a61e3a67)]:
+  - @tanstack/virtual-core@3.22.2
+
+## 3.14.3
+
+### Patch Changes
+
+- Updated dependencies [[`c36f274`](https://github.com/TanStack/virtual/commit/c36f2748ea4286ae3d1baa639cbac99ec28a9351)]:
+  - @tanstack/virtual-core@3.22.1
+
+## 3.14.2
+
+### Patch Changes
+
+- Updated dependencies [[`3946d03`](https://github.com/TanStack/virtual/commit/3946d0383fee1b18af1ae95d2620ba0138d1ac91), [`09f861e`](https://github.com/TanStack/virtual/commit/09f861e0aaf2e1acc04ab8934d8c4b1d9cacc0e5), [`4e956c2`](https://github.com/TanStack/virtual/commit/4e956c2f4e363fe592e1c7636b242c7cbbb0a084), [`1b342ce`](https://github.com/TanStack/virtual/commit/1b342cec3a2c50e117b90508612d3e377fe3d566), [`3ff5e55`](https://github.com/TanStack/virtual/commit/3ff5e55a4198761f7254b9902a8660093efe78e5), [`0c1cfc9`](https://github.com/TanStack/virtual/commit/0c1cfc988316d9932f530067ec804a1b90f5220b), [`acad66f`](https://github.com/TanStack/virtual/commit/acad66f1dcc433ef4437bbd3cffcc5f2b5ee2708)]:
+  - @tanstack/virtual-core@3.22.0
+
+## 3.14.1
+
+### Patch Changes
+
+- Updated dependencies [[`b5dc193`](https://github.com/TanStack/virtual/commit/b5dc193fbbabf121bb189ee21256d20273088533), [`ba8a6ea`](https://github.com/TanStack/virtual/commit/ba8a6ea8756e16663c43b55a61aac8af31e11de9), [`9e81aac`](https://github.com/TanStack/virtual/commit/9e81aac3c3e6e8795a9be69c277fb57bc57bda2c), [`ac3748f`](https://github.com/TanStack/virtual/commit/ac3748fbecb42f16068403529ffb8de5fdeeb78e), [`5b3bdcf`](https://github.com/TanStack/virtual/commit/5b3bdcfb33616d7e748a1731aebfdae225ca8ce9), [`f0b539e`](https://github.com/TanStack/virtual/commit/f0b539efd00cd6a87e2f65b1b40892e913ee4e3d), [`96a9352`](https://github.com/TanStack/virtual/commit/96a9352b93dc903714ea0b9785ff19d79bb77f75), [`426e054`](https://github.com/TanStack/virtual/commit/426e054a4c5d646bceb44217a8b4c24ae422ee60)]:
+  - @tanstack/virtual-core@3.21.1
+
+## 3.14.0
+
+### Minor Changes
+
+- [#1140](https://github.com/TanStack/virtual/pull/1140) [`c5f49ba`](https://github.com/TanStack/virtual/commit/c5f49ba82a267fd2a510cb4dc47f229648c19b87) - Add an optional `TKey` type parameter to `VirtualItem`, `VirtualizerOptions`, `Virtualizer` and the adapters, to narrow the type of `virtualItem.key`, for Vue's `key` or `@types/react` versions that don't accept `bigint` keys, eg. `useVirtualizer<HTMLDivElement, HTMLDivElement, string>(...)`. It's not inferred from `getItemKey`, so existing code keeps the default `Key` type.
+
+### Patch Changes
+
+- Updated dependencies [[`c5f49ba`](https://github.com/TanStack/virtual/commit/c5f49ba82a267fd2a510cb4dc47f229648c19b87), [`f745afa`](https://github.com/TanStack/virtual/commit/f745afa8a9dd1eb84831f493411d6f7d7d24a8f6)]:
+  - @tanstack/virtual-core@3.21.0
+
+## 3.13.60
+
+### Patch Changes
+
+- Updated dependencies [[`7f660bb`](https://github.com/TanStack/virtual/commit/7f660bb651f875005b43dc2fa5b8dd4d46d808f8), [`b1c8aec`](https://github.com/TanStack/virtual/commit/b1c8aecbf01c276c740cd4868d9667995662181b), [`39e7413`](https://github.com/TanStack/virtual/commit/39e74132ebc8a0c20437b5f78e675c5d462a993a), [`c46d55f`](https://github.com/TanStack/virtual/commit/c46d55f6f0dec37e8c37dda2554fddaa20619a82)]:
+  - @tanstack/virtual-core@3.20.0
+
+## 3.13.59
+
+### Patch Changes
+
+- [#1429](https://github.com/TanStack/virtual/pull/1429) [`b5d5bf5`](https://github.com/TanStack/virtual/commit/b5d5bf53f74b1127e9741b0fae868ac7238786ed) - Support `isRtl` on horizontal window virtualizers. In a `dir="rtl"` document `window.scrollX` is 0 at the start and negative towards the end, like an RTL element's `scrollLeft`, but the window was read and written as is: scrolling never advanced the range and `scrollToIndex`, `scrollToOffset` and `scrollBy` were clamped to the start. The window offset is now negated under `isRtl`, as for elements, and so is the `window.scrollX` the window virtualizers read for their default `initialOffset`.
+
+- Updated dependencies [[`f0e4273`](https://github.com/TanStack/virtual/commit/f0e4273c94555a2a7f7b5491583ac43ce8b05177), [`4c7bc6a`](https://github.com/TanStack/virtual/commit/4c7bc6ab3e23f80e5ee7312b7f7a09e945ac4a38), [`81d7767`](https://github.com/TanStack/virtual/commit/81d7767d09551f754bcb015ddee7b0d545679f50), [`b5d5bf5`](https://github.com/TanStack/virtual/commit/b5d5bf53f74b1127e9741b0fae868ac7238786ed)]:
+  - @tanstack/virtual-core@3.19.18
+
 ## 3.13.58
 
 ### Patch Changes

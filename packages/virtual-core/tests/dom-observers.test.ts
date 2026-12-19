@@ -122,16 +122,34 @@ test('windowScroll: applies adjustments + horizontal', () => {
   expect(scrollTo).toHaveBeenCalledWith({ left: 240, behavior: 'auto' })
 })
 
-// observeWindowOffset reads scrollX as is, so the window write stays positive.
-test('windowScroll: isRtl does not change a horizontal write', () => {
+// A window in a dir="rtl" document scrolls like an RTL element: scrollX is 0
+// at the start and negative towards the end.
+test.each([
+  { adjustments: 0, left: -250 },
+  { adjustments: -10, left: -240 },
+])(
+  'windowScroll: writes a negative left when horizontal and isRtl (adjustments: $adjustments)',
+  ({ adjustments, left }) => {
+    const scrollTo = vi.fn()
+    const win = { scrollTo }
+    windowScroll(
+      250,
+      { adjustments, behavior: 'auto' },
+      makeBaseInstance(win, { horizontal: true, isRtl: true }) as any,
+    )
+    expect(scrollTo).toHaveBeenCalledWith({ left, behavior: 'auto' })
+  },
+)
+
+test('windowScroll: isRtl does not change a vertical write', () => {
   const scrollTo = vi.fn()
   const win = { scrollTo }
   windowScroll(
     250,
     { behavior: 'auto' },
-    makeBaseInstance(win, { horizontal: true, isRtl: true }) as any,
+    makeBaseInstance(win, { horizontal: false, isRtl: true }) as any,
   )
-  expect(scrollTo).toHaveBeenCalledWith({ left: 250, behavior: 'auto' })
+  expect(scrollTo).toHaveBeenCalledWith({ top: 250, behavior: 'auto' })
 })
 
 test('elementScroll / windowScroll: no-op when scrollElement is null', () => {
@@ -399,6 +417,23 @@ test('observeWindowOffset: reads scrollX when horizontal', () => {
     removeEventListener: (name: string) => listeners.delete(name),
   }
   observeWindowOffset(makeObserveInstance(win, { horizontal: true }) as any, cb)
+  listeners.get('scroll')!({} as Event)
+  expect(cb).toHaveBeenCalledWith(75, true)
+})
+
+test('observeWindowOffset: reads scrollX + applies isRtl when horizontal', () => {
+  const cb = vi.fn()
+  const listeners = new Map<string, EventListener>()
+  const win: any = {
+    scrollX: -75,
+    scrollY: 0,
+    addEventListener: (name: string, fn: any) => listeners.set(name, fn),
+    removeEventListener: (name: string) => listeners.delete(name),
+  }
+  observeWindowOffset(
+    makeObserveInstance(win, { horizontal: true, isRtl: true }) as any,
+    cb,
+  )
   listeners.get('scroll')!({} as Event)
   expect(cb).toHaveBeenCalledWith(75, true)
 })

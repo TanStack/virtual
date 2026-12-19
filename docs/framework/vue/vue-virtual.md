@@ -4,31 +4,44 @@ title: Vue Virtual
 
 The `@tanstack/vue-virtual` adapter is a wrapper around the core virtual logic.
 
+Both composables accept options as a plain object or a Vue ref (`MaybeRef<T> = T | Ref<T>`). They return a ref, so use `virtualizer.value.getVirtualItems()` in script. Vue unwraps top-level refs in templates.
+
 ## `useVirtualizer`
 
 ```tsx
-function useVirtualizer<TScrollElement, TItemElement = unknown>(
-  options: PartialKeys<
-    VirtualizerOptions<TScrollElement, TItemElement>,
-    'observeElementRect' | 'observeElementOffset' | 'scrollToFn'
+function useVirtualizer<
+  TScrollElement extends Element,
+  TItemElement extends Element,
+  TKey extends Key = Key,
+>(
+  options: MaybeRef<
+    PartialKeys<
+      VirtualizerOptions<TScrollElement, TItemElement, TKey>,
+      'observeElementRect' | 'observeElementOffset' | 'scrollToFn'
+    >
   >,
-): Virtualizer<TScrollElement, TItemElement>
+): Ref<Virtualizer<TScrollElement, TItemElement, TKey>>
 ```
 
-This function returns a standard `Virtualizer` instance configured to work with an HTML element as the scrollElement.
+The virtualizer uses an HTML element as its scroll element.
 
 ## `useWindowVirtualizer`
 
 ```tsx
-function useWindowVirtualizer<TItemElement = unknown>(
-  options: PartialKeys<
-    VirtualizerOptions<Window, TItemElement>,
-    | 'getScrollElement'
-    | 'observeElementRect'
-    | 'observeElementOffset'
-    | 'scrollToFn'
+function useWindowVirtualizer<
+  TItemElement extends Element,
+  TKey extends Key = Key,
+>(
+  options: MaybeRef<
+    PartialKeys<
+      VirtualizerOptions<Window, TItemElement, TKey>,
+      | 'observeElementRect'
+      | 'observeElementOffset'
+      | 'scrollToFn'
+      | 'getScrollElement'
+    >
   >,
-): Virtualizer<Window, TItemElement>
+): Ref<Virtualizer<Window, TItemElement, TKey>>
 ```
 
-This function returns a window-based `Virtualizer` instance configured to work with the window as the scrollElement.
+The virtualizer uses the window as its scroll element.

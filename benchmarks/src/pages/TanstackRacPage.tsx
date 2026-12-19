@@ -109,6 +109,7 @@ export function TanstackRacPage({ scenario }: Props) {
                 index={vi.index}
                 itemSize={scenario.itemSize}
                 dynamic={scenario.dynamic}
+                heavy={scenario.heavy}
               />
             </div>
           )
