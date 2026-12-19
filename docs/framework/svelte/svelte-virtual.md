@@ -4,31 +4,42 @@ title: Svelte Virtual
 
 The `@tanstack/svelte-virtual` adapter is a wrapper around the core virtual logic.
 
+Both functions return a readable Svelte store. In a component, use `$virtualizer.getVirtualItems()` to read the rows from a store named `virtualizer`.
+
+When the last subscriber unsubscribes, the virtualizer stops observing scroll and resize events. Calling `setOptions` on the instance still updates its options. Observation resumes with those options when the store gets a new subscriber.
+
 ## `createVirtualizer`
 
 ```tsx
-function createVirtualizer<TScrollElement, TItemElement = unknown>(
+function createVirtualizer<
+  TScrollElement extends Element,
+  TItemElement extends Element,
+  TKey extends Key = Key,
+>(
   options: PartialKeys<
-    VirtualizerOptions<TScrollElement, TItemElement>,
+    VirtualizerOptions<TScrollElement, TItemElement, TKey>,
     'observeElementRect' | 'observeElementOffset' | 'scrollToFn'
   >,
-): Virtualizer<TScrollElement, TItemElement>
+): Readable<SvelteVirtualizer<TScrollElement, TItemElement, TKey>>
 ```
 
-This function returns a standard `Virtualizer` instance configured to work with an HTML element as the scrollElement.
+The virtualizer uses an HTML element as its scroll element.
 
 ## `createWindowVirtualizer`
 
 ```tsx
-function createWindowVirtualizer<TItemElement = unknown>(
+function createWindowVirtualizer<
+  TItemElement extends Element,
+  TKey extends Key = Key,
+>(
   options: PartialKeys<
-    VirtualizerOptions<Window, TItemElement>,
+    VirtualizerOptions<Window, TItemElement, TKey>,
     | 'getScrollElement'
     | 'observeElementRect'
     | 'observeElementOffset'
     | 'scrollToFn'
   >,
-): Virtualizer<Window, TItemElement>
+): Readable<SvelteVirtualizer<Window, TItemElement, TKey>>
 ```
 
-This function returns a window-based `Virtualizer` instance configured to work with the window as the scrollElement.
+The virtualizer uses the window as its scroll element.
