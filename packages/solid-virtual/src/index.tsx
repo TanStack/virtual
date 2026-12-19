@@ -45,6 +45,11 @@ function createVirtualizerBase<
     instance.getVirtualItems(),
   )
   const [totalSize, setTotalSize] = createSignal(instance.getTotalSize())
+  // Bumped on every change so that methods reading live instance state
+  // (`isAtEnd`, `getDistanceFromEnd`, `getVirtualIndexes`) can be tracked.
+  const [version, bumpVersion] = createSignal<void>(undefined, {
+    equals: false,
+  })
 
   const handler = {
     get(
@@ -56,6 +61,13 @@ function createVirtualizerBase<
           return () => virtualItems
         case 'getTotalSize':
           return () => totalSize()
+        case 'isAtEnd':
+        case 'getDistanceFromEnd':
+        case 'getVirtualIndexes':
+          return (...args: Array<any>) => {
+            version()
+            return (target[prop] as (...args: Array<any>) => unknown)(...args)
+          }
         default:
           return Reflect.get(target, prop)
       }
@@ -85,6 +97,7 @@ function createVirtualizerBase<
             }),
           )
           setTotalSize(instance.getTotalSize())
+          bumpVersion()
           options.onChange?.(instance, sync)
         },
       }),
@@ -92,6 +105,7 @@ function createVirtualizerBase<
     virtualizer._willUpdate()
     setVirtualItems(reconcile(instance.getVirtualItems(), { key: 'index' }))
     setTotalSize(instance.getTotalSize())
+    bumpVersion()
   })
 
   return virtualizer
