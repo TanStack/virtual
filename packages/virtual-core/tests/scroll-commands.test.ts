@@ -3243,6 +3243,94 @@ test('onSettled: an index command that had landed reports true when a prepend en
   expect(onSettled).toHaveBeenCalledWith(true)
 })
 
+test.each([
+  {
+    scenario: 'a clamped read-back below a grown sizer',
+    start: (
+      h: ReturnType<typeof setupHandDrivenScroll>,
+      onSettled: (reached: boolean) => void,
+    ) => {
+      // The sizer shrinks below the 1000 write, then grows back before the read-back.
+      h.v.scrollToIndex(20, { align: 'start', onSettled })
+      h.el.scrollHeight = 700
+      h.v._willUpdate()
+      h.el.scrollHeight = 5000
+      h.scroll(500, true)
+    },
+  },
+  {
+    scenario: 'a target clamped by a short sizer',
+    start: (
+      h: ReturnType<typeof setupHandDrivenScroll>,
+      onSettled: (reached: boolean) => void,
+    ) => {
+      // The sizer is short at the write, clamping the target to 500.
+      h.el.scrollHeight = 700
+      h.v.scrollToIndex(20, { align: 'start', onSettled })
+      expect(h.el.scrollTop).toBe(500)
+      h.v._willUpdate()
+      h.el.scrollHeight = 5000
+      h.scroll(500, true)
+    },
+  },
+])(
+  'onSettled: a prepend after $scenario does not report the index command reached short of its target',
+  async ({ start }) => {
+    const settledAt: Array<number | null> = []
+    const h = setupHandDrivenScroll({
+      anchorTo: 'end',
+      getItemKey: (i) => i,
+    })
+    const onSettled = vi.fn((_reached: boolean) => {
+      settledAt.push(h.v.scrollOffset)
+    })
+
+    start(h, onSettled)
+    await microtasks()
+    expect(onSettled).not.toHaveBeenCalled()
+
+    // 12 rows prepend before reconcile: the anchor sync must not end it at 1100.
+    h.el.scrollHeight = 5600
+    h.v.setOptions({ ...h.v.options, count: 112, getItemKey: (i) => i - 12 })
+    h.v._willUpdate()
+    await microtasks()
+    expect(h.el.scrollTop).toBe(1100)
+    expect(onSettled).not.toHaveBeenCalled()
+    expect(h.v['scrollState']).not.toBeNull()
+
+    h.settle()
+    await microtasks()
+
+    const [target] = h.v.getOffsetForIndex(20, 'start')!
+    expect(target).toBe(1000)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+    expect(settledAt).toEqual([target])
+    expect(h.el.scrollTop).toBe(target)
+    expect(h.v.getVirtualItems().map((item) => item.index)).toContain(20)
+  },
+)
+
+test('onSettled: a prepend ends an index command reached at the list end and reports true', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    getItemKey: (i) => i,
+  })
+
+  v.scrollToIndex(99, { align: 'start', onSettled })
+  expect(el.scrollTop).toBe(4800)
+  scroll(4800, true)
+  el.scrollHeight = 5600
+  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
+  v._willUpdate()
+  await microtasks()
+
+  expect(el.scrollTop).toBe(5400)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
 test('onSettled: a command started from onSettled runs and reports like any other', async () => {
   const { v, el, scroll, frame } = setupHandDrivenScroll()
   const second = vi.fn()
