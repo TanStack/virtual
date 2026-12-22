@@ -3504,6 +3504,49 @@ test('onSettled: a prepend after a resize moves the clamped target row out of vi
   expect(onSettled).toHaveBeenCalledWith(true)
 })
 
+test('onSettled: a prepend after a resize with a stable getItemKey closure keeps a clamped target out of view in flight', async () => {
+  const onSettled = vi.fn()
+  const keys: Array<number> = Array.from({ length: 100 }, (_, i) => i)
+  const getItemKey = (i: number) => keys[i]!
+  const { v, el, scroll, settle } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    getItemKey,
+  })
+
+  // Row 99 is partly on screen at the clamped target 4770.
+  el.scrollHeight = 4970
+  v.scrollToIndex(99, { align: 'end', onSettled })
+  expect(el.scrollTop).toBe(4770)
+  scroll(4770, true)
+  await microtasks()
+
+  // Row 98 is measured taller before any reconcile frame: row 99 now starts
+  // at 5050, below the viewport [4770, 4970].
+  v.resizeItem(98, 150)
+  await microtasks()
+
+  // The same getItemKey now returns the prepended keys, as in the fromPending
+  // layout path: old keys 0..99 sit at new indices 12..111.
+  for (let i = 0; i < 112; i++) keys[i] = i - 12
+  keys.length = 112
+
+  el.scrollHeight = 5700
+  v.setOptions({ ...v.options, count: 112 })
+  v._willUpdate()
+  await microtasks()
+
+  expect(onSettled).not.toHaveBeenCalled()
+  expect(v['scrollState']).not.toBeNull()
+
+  // Index 99 aligned to the end in the new layout starts at 4800: reconcile
+  // still lands on it.
+  settle()
+  await microtasks()
+  expect(el.scrollTop).toBe(4800)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
 test('onSettled: a command started from onSettled runs and reports like any other', async () => {
   const { v, el, scroll, frame } = setupHandDrivenScroll()
   const second = vi.fn()

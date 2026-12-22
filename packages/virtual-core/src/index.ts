@@ -954,6 +954,7 @@ export class Virtualizer<
       | null = null
     let followOnAppend: ScrollBehavior | null = null
     let edgeKeysChanged = false
+    let anchorFromPending = false
 
     if (
       prevOptions !== undefined &&
@@ -969,6 +970,7 @@ export class Virtualizer<
       // pending resizes: a rebuild now would give the old count the new keys.
       const fromPending =
         prevOptions.lanes === 1 && this.canShiftFromPendingResizes()
+      anchorFromPending = fromPending
       const measurements = fromPending
         ? this.measurementsCache
         : this.getMeasurements()
@@ -1074,10 +1076,10 @@ export class Virtualizer<
     // against the layout the anchor above was captured from, before the rows
     // shift and the anchor decision uses it.
     if (anchor && this.scrollState?.targetClamped) {
-      this.scrollState.targetVisible = this._isTargetRowVisible(
-        this.scrollState,
-        this.scrollState.lastTargetOffset,
-      )
+      const target = this.scrollState
+      target.targetVisible = anchorFromPending
+        ? this._isPendingTargetRowVisible(target, target.lastTargetOffset)
+        : this._isTargetRowVisible(target, target.lastTargetOffset)
     }
 
     this.options = merged
@@ -3313,6 +3315,22 @@ export class Virtualizer<
     return item.end > offset && item.start < offset + size
   }
 
+  // `_isTargetRowVisible` against the built single-lane layout with its
+  // pending resizes, without rebuilding it from a `getItemKey` that may
+  // already return the new keys.
+  private _isPendingTargetRowVisible(
+    target: Pick<ScrollState, 'index'>,
+    offset: number,
+  ) {
+    if (target.index == null) return true
+    const built = this._singleLaneMeasurements
+    if (built === null) return this._isTargetRowVisible(target, offset)
+    const index = Math.max(0, Math.min(target.index, this.options.count - 1))
+    if (index >= built.items.length) return false
+    const item = this.pendingItemBoundsAt(index)
+    return item.end > offset && item.start < offset + this.getSize()
+  }
+
   private _isTargetClamped(
     target: Pick<ScrollState, 'index' | 'align' | 'autoEdge' | 'toEnd'>,
     offset: number,
@@ -3573,6 +3591,19 @@ export class Virtualizer<
     const total = Math.max(this._getLayoutTotalSize() - this._holdOffset, 0)
     this._drawnListEnd = total + this.options.scrollMargin
     return total
+  }
+
+  // The built single-lane item's bounds at `index` once the pending resizes
+  // apply, read without rebuilding the layout.
+  private pendingItemBoundsAt = (index: number) => {
+    const flat = this._singleLaneMeasurements!.flat
+    let start = flat[index * 2]!
+    let size = flat[index * 2 + 1]!
+    for (const resize of this.pendingResizes) {
+      if (resize.index < index) start += resize.delta
+      else if (resize.index === index) size += resize.delta
+    }
+    return { start, end: start + size }
   }
 
   // The built single-lane item at `offset` once the pending resizes apply,
