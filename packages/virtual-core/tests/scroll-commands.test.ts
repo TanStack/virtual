@@ -3623,6 +3623,82 @@ test('onSettled: a prepend after a resize above the viewport on the rebuilt layo
   expect(onSettled).toHaveBeenCalledTimes(1)
 })
 
+test('onSettled: a prepend after a resize above the viewport before the first frame keeps a clamped target in view', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    getItemKey: (i) => i,
+  })
+
+  // Row 99 is partly on screen at the clamped target 4770; no reconcile
+  // frame has run yet.
+  el.scrollHeight = 4970
+  v.scrollToIndex(99, { align: 'end', onSettled })
+  expect(el.scrollTop).toBe(4770)
+  scroll(4770, true)
+  await microtasks()
+
+  // Row 0 grows above the viewport: compensation moves the viewport to 4870,
+  // where row 99 [5050, 5100] is still partly visible.
+  el.scrollHeight = 5070
+  v.resizeItem(0, 150)
+  await microtasks()
+  expect(el.scrollTop).toBe(4870)
+
+  el.scrollHeight = 5700
+  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
+  v._willUpdate()
+  await microtasks()
+
+  expect(el.scrollTop).toBe(5470)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(v.getVirtualItems().map((item) => item.key)).toContain(99)
+
+  frame()
+  await microtasks()
+  expect(el.scrollTop).toBe(5470)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+})
+
+test('onSettled: a prepend after a resize above the viewport before the first frame keeps a clamped target in view with a stable getItemKey', async () => {
+  const onSettled = vi.fn()
+  const keys: Array<number> = Array.from({ length: 100 }, (_, i) => i)
+  const getItemKey = (i: number) => keys[i]!
+  const { v, el, scroll, frame } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    getItemKey,
+  })
+
+  el.scrollHeight = 4970
+  v.scrollToIndex(99, { align: 'end', onSettled })
+  expect(el.scrollTop).toBe(4770)
+  scroll(4770, true)
+  await microtasks()
+
+  el.scrollHeight = 5070
+  v.resizeItem(0, 150)
+  await microtasks()
+  expect(el.scrollTop).toBe(4870)
+
+  for (let i = 0; i < 112; i++) keys[i] = i - 12
+  keys.length = 112
+  el.scrollHeight = 5700
+  v.setOptions({ ...v.options, count: 112 })
+  v._willUpdate()
+  await microtasks()
+
+  expect(el.scrollTop).toBe(5470)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(v.getVirtualItems().map((item) => item.key)).toContain(99)
+
+  frame()
+  await microtasks()
+  expect(el.scrollTop).toBe(5470)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+})
+
 test('onSettled: a command started from onSettled runs and reports like any other', async () => {
   const { v, el, scroll, frame } = setupHandDrivenScroll()
   const second = vi.fn()

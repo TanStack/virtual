@@ -442,10 +442,13 @@ type ScrollState = {
   behavior: ScrollBehavior
 
   // target tracking (`targetClamped`: lastTargetOffset was clamped short;
-  // `targetVisible`: the target row was in view at that offset)
+  // `targetVisible`: the target row was in view at that offset;
+  // `targetShift`: compensation deltas since lastTargetOffset that moved
+  // both the viewport and the target row)
   lastTargetOffset: number
   targetClamped?: boolean
   targetVisible?: boolean
+  targetShift?: number
 
   // settling
   stableFrames: number
@@ -1437,6 +1440,7 @@ export class Virtualizer<
             // from: reconcile writes the target again, even when the layout
             // came back to the same end. The command has not landed there.
             this.scrollState.lastTargetOffset = offset
+            this.scrollState.targetShift = 0
             this.scrollState.targetClamped = true
             this.scrollState.targetVisible = this._isTargetRowVisible(
               this.scrollState,
@@ -1758,6 +1762,7 @@ export class Virtualizer<
     }
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
+    state.targetShift = 0
     state.targetClamped = this._isTargetClamped(state, offset)
     state.targetVisible = this._isTargetRowVisible(state, offset)
     // The hold flushed just before can leave a clamp retry (#1258); it
@@ -2037,6 +2042,7 @@ export class Virtualizer<
           isSmoothScroll(this.scrollState) && distance > viewport
 
         this.scrollState.lastTargetOffset = targetOffset
+        this.scrollState.targetShift = 0
         if (keepSmooth) {
           // A smooth retarget travels again, so its intermediate scroll
           // events must not read as an external scroll away from the target.
@@ -2868,12 +2874,27 @@ export class Virtualizer<
       // target lands where it was written and the delta is not applied.
       let adjustedSync = false
       if (!this._awaitingCommandReadBack()) {
-        if (wasAtEnd) {
-          adjustedSync = this.applyScrollAdjustment(
-            (nextTotalSize ?? this._getLayoutTotalSize()) - prevTotalSize,
-          )
-        } else if (shouldAdjustScroll) {
-          adjustedSync = this.applyScrollAdjustment(delta)
+        const adjustment = wasAtEnd
+          ? (nextTotalSize ?? this._getLayoutTotalSize()) - prevTotalSize
+          : shouldAdjustScroll
+            ? delta
+            : 0
+        if (adjustment !== 0) {
+          // The correction above the viewport moves a clamped index target's
+          // layout position with the viewport; a prepend's landing check
+          // compares the pre-anchor viewport against that shifted target.
+          const command = this.scrollState
+          if (
+            command !== null &&
+            command.index != null &&
+            !command.toEnd &&
+            command.targetClamped &&
+            this.options.lanes === 1 &&
+            index < command.index
+          ) {
+            command.targetShift = (command.targetShift ?? 0) + adjustment
+          }
+          adjustedSync = this.applyScrollAdjustment(adjustment)
         }
       }
 
@@ -3798,12 +3819,15 @@ export class Virtualizer<
   // command has not, wherever the fling is), its target was not clamped
   // short of a row outside the viewport (`targetClamped`, `targetVisible`),
   // and reconcile has seen it at its target or the viewport is where it
-  // last wrote (a correction moves both together).
+  // last wrote (a correction moves both together, `targetShift`).
   private _landedBeforeAnchor = (state: ScrollState, delta: number) =>
     state.phase !== 'queued' &&
     (!state.targetClamped || state.targetVisible === true) &&
     (state.stableFrames > 0 ||
-      approxEqual(this.getScrollOffset() - delta, state.lastTargetOffset))
+      approxEqual(
+        this.getScrollOffset() - delta,
+        state.lastTargetOffset + (state.targetShift ?? 0),
+      ))
 
   // A prepend's anchor moves the viewport with the rows it shows. An offset
   // target moves with it. An index command that had landed is done: the
