@@ -3404,6 +3404,70 @@ test('onSettled: a clamped index target whose row is still in view reports true'
   expect(v.getVirtualItems().map((item) => item.index)).toContain(99)
 })
 
+test.each([0, 1])(
+  'onSettled: a prepend keeps a clamped index target whose row is in view (stable frames: %i)',
+  async (stableFrames) => {
+    const onSettled = vi.fn()
+    const { v, el, scroll, frame } = setupHandDrivenScroll({
+      anchorTo: 'end',
+      getItemKey: (i) => i,
+    })
+
+    // Row 99 is partly on screen at the clamped target, so the command counts
+    // as reached there. The prepend keeps the reader on that row (key 99, now
+    // index 111) instead of retargeting numeric index 99 to another row.
+    el.scrollHeight = 4970
+    v.scrollToIndex(99, { align: 'end', onSettled })
+    expect(el.scrollTop).toBe(4770)
+    scroll(4770, true)
+    if (stableFrames > 0) frame()
+    await microtasks()
+
+    el.scrollHeight = 5600
+    v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
+    v._willUpdate()
+    await microtasks()
+
+    expect(el.scrollTop).toBe(5370)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+    expect(v.getVirtualItems().map((item) => item.key)).toContain(99)
+
+    frame()
+    await microtasks()
+    expect(el.scrollTop).toBe(5370)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  },
+)
+
+test('onSettled: a prepend after stable frames keeps a clamped target outside the viewport in flight', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frames } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    getItemKey: (i) => i,
+  })
+
+  el.scrollHeight = 700
+  v.scrollToIndex(20, { align: 'start', onSettled })
+  expect(el.scrollTop).toBe(500)
+  scroll(500, true)
+  await microtasks()
+
+  // Row 20 starts at 1000, outside the viewport at the clamped target.
+  frames(2)
+  await microtasks()
+  expect(onSettled).not.toHaveBeenCalled()
+
+  el.scrollHeight = 5600
+  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
+  v._willUpdate()
+  await microtasks()
+
+  expect(el.scrollTop).toBe(1100)
+  expect(onSettled).not.toHaveBeenCalled()
+  expect(v['scrollState']).not.toBeNull()
+})
+
 test('onSettled: a command started from onSettled runs and reports like any other', async () => {
   const { v, el, scroll, frame } = setupHandDrivenScroll()
   const second = vi.fn()

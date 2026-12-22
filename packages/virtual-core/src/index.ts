@@ -441,9 +441,11 @@ type ScrollState = {
   // how the command was asked to scroll; a queued command writes with it
   behavior: ScrollBehavior
 
-  // target tracking (`targetClamped`: lastTargetOffset was clamped short)
+  // target tracking (`targetClamped`: lastTargetOffset was clamped short;
+  // `targetVisible`: the target row was in view at that offset)
   lastTargetOffset: number
   targetClamped?: boolean
+  targetVisible?: boolean
 
   // settling
   stableFrames: number
@@ -1403,6 +1405,12 @@ export class Virtualizer<
             // Adopt the exact target over the browser's rounded value (see
             // `pendingWrite`).
             offset = this.pendingWrite!.target
+            if (this.scrollState?.targetClamped) {
+              this.scrollState.targetVisible = this._isTargetRowVisible(
+                this.scrollState,
+                offset,
+              )
+            }
           } else if (
             kind === 'clampedReadBack' &&
             this.scrollState?.index != null &&
@@ -1414,6 +1422,10 @@ export class Virtualizer<
             // came back to the same end. The command has not landed there.
             this.scrollState.lastTargetOffset = offset
             this.scrollState.targetClamped = true
+            this.scrollState.targetVisible = this._isTargetRowVisible(
+              this.scrollState,
+              offset,
+            )
           } else if (
             externalRetiresCommand({
               kind,
@@ -1731,6 +1743,7 @@ export class Virtualizer<
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
     state.targetClamped = this._isTargetClamped(state, offset)
+    state.targetVisible = this._isTargetRowVisible(state, offset)
     // The hold flushed just before can leave a clamp retry (#1258); it
     // would write its old target over this command.
     this._clampedAdjustment = null
@@ -1936,6 +1949,10 @@ export class Virtualizer<
     this.getMeasurements()
     const targetOffset = this.getScrollStateTarget(this.scrollState)
     this.scrollState.targetClamped = this._isTargetClamped(
+      this.scrollState,
+      targetOffset,
+    )
+    this.scrollState.targetVisible = this._isTargetRowVisible(
       this.scrollState,
       targetOffset,
     )
@@ -3476,6 +3493,7 @@ export class Virtualizer<
           startedAt: this.now(),
           lastTargetOffset: offset,
           targetClamped: this._isTargetClamped(target, offset),
+          targetVisible: this._isTargetRowVisible(target, offset),
           stableFrames: 0,
           phase: 'queued',
           behavior,
@@ -3512,6 +3530,7 @@ export class Virtualizer<
       startedAt: this.now(),
       lastTargetOffset: offset,
       targetClamped: this._isTargetClamped(target, offset),
+      targetVisible: this._isTargetRowVisible(target, offset),
       stableFrames: 0,
       behavior,
       phase: initialScrollPhase(
@@ -3732,11 +3751,12 @@ export class Virtualizer<
   // Whether a command had landed where a prepend's anchor (`delta`, already
   // in `getScrollOffset()`) found the viewport: it has written (a `queued`
   // command has not, wherever the fling is), its target was not clamped
-  // short (`targetClamped`), and reconcile has seen it at its target or the
-  // viewport is where it last wrote (a correction moves both together).
+  // short of a row outside the viewport (`targetClamped`, `targetVisible`),
+  // and reconcile has seen it at its target or the viewport is where it
+  // last wrote (a correction moves both together).
   private _landedBeforeAnchor = (state: ScrollState, delta: number) =>
     state.phase !== 'queued' &&
-    !state.targetClamped &&
+    (!state.targetClamped || state.targetVisible === true) &&
     (state.stableFrames > 0 ||
       approxEqual(this.getScrollOffset() - delta, state.lastTargetOffset))
 
