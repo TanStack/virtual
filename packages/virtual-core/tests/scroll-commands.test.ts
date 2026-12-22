@@ -1613,6 +1613,7 @@ test.each([
   ['scrollPaddingStart', { scrollPaddingStart: 60 }, 395],
   ['scrollPaddingEnd', { scrollPaddingEnd: 40 }, 445],
   ['both', { scrollPaddingStart: 60, scrollPaddingEnd: 40 }, 415],
+  ['overlapping', { scrollPaddingStart: 60, scrollPaddingEnd: 300 }, 465],
 ] as const)(
   'scrollToIndex with center aligns to the middle of the area left by %s',
   (_name, options, expected) => {
