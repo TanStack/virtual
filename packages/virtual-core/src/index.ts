@@ -1069,6 +1069,17 @@ export class Virtualizer<
       }
     }
 
+    // A clamped target's visibility was last recorded at its write, read-back
+    // or frame; a resize since then can have moved the row. Re-evaluate it
+    // against the layout the anchor above was captured from, before the rows
+    // shift and the anchor decision uses it.
+    if (anchor && this.scrollState?.targetClamped) {
+      this.scrollState.targetVisible = this._isTargetRowVisible(
+        this.scrollState,
+        this.scrollState.lastTargetOffset,
+      )
+    }
+
     this.options = merged
 
     // When edge keys changed (prepend, trim, reorder, etc.) the key→index
