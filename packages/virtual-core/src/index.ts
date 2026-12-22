@@ -1963,7 +1963,14 @@ export class Virtualizer<
         this.scrollState.phase = 'instant'
       }
       this.scrollState.stableFrames++
-      if (this.scrollState.stableFrames >= STABLE_FRAMES) {
+      // A clamped target whose row is outside the viewport has not been
+      // reached. Stay in flight for the sizer to grow; the safety valve
+      // retires it unreached.
+      if (
+        this.scrollState.stableFrames >= STABLE_FRAMES &&
+        (!this.scrollState.targetClamped ||
+          this._isTargetRowVisible(this.scrollState, targetOffset))
+      ) {
         // Final-pass exact landing. The reconcile-stable check uses a 1.01px
         // tolerance (approxEqual) so we don't fight subpixel browser rounding
         // during the converging phase. Once we're definitively settled,
@@ -3262,6 +3269,20 @@ export class Virtualizer<
   ) {
     const target = this._getIndexTarget(index, align, autoEdge)
     return target ? ([target.offset, target.align] as const) : undefined
+  }
+
+  private _isTargetRowVisible(
+    target: Pick<ScrollState, 'index'>,
+    offset: number,
+  ) {
+    if (target.index == null) return true
+    const item =
+      this.getMeasurements()[
+        Math.max(0, Math.min(target.index, this.options.count - 1))
+      ]
+    if (!item) return false
+    const size = this.getSize()
+    return item.end > offset && item.start < offset + size
   }
 
   private _isTargetClamped(
