@@ -1072,14 +1072,17 @@ export class Virtualizer<
     }
 
     // A clamped target's visibility was last recorded at its write, read-back
-    // or frame; a resize since then can have moved the row. Re-evaluate it
-    // against the layout the anchor above was captured from, before the rows
+    // or frame; a resize since then can have moved the row, and a
+    // compensation above the viewport moves the viewport without updating
+    // `lastTargetOffset`. Re-evaluate it against the layout the anchor above
+    // was captured from and the current pre-anchor viewport, before the rows
     // shift and the anchor decision uses it.
     if (anchor && this.scrollState?.targetClamped) {
       const target = this.scrollState
+      const offset = this.getScrollOffset()
       target.targetVisible = anchorFromPending
-        ? this._isPendingTargetRowVisible(target, target.lastTargetOffset)
-        : this._isTargetRowVisible(target, target.lastTargetOffset)
+        ? this._isPendingTargetRowVisible(target, offset)
+        : this._isTargetRowVisible(target, offset)
     }
 
     this.options = merged
