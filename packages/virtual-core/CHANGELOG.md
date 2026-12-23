@@ -1,5 +1,11 @@
 # @tanstack/virtual-core
 
+## 3.22.3
+
+### Patch Changes
+
+- [#1502](https://github.com/TanStack/virtual/pull/1502) [`98eb1a5`](https://github.com/TanStack/virtual/commit/98eb1a5f977892eaa388d1e63c1ce0c3c6ccbf5b) - Center `scrollToIndex(index, { align: 'center' })` in the area that `scrollPaddingStart` and `scrollPaddingEnd` leave free. It subtracted the whole `scrollPaddingStart` and ignored `scrollPaddingEnd`, so the item landed off center next to a sticky header or footer.
+
 ## 3.22.2
 
 ### Patch Changes
