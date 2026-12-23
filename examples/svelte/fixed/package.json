@@ -9,7 +9,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {
-    "@tanstack/svelte-virtual": "^3.14.4"
+    "@tanstack/svelte-virtual": "^3.14.5"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^3.1.2",
