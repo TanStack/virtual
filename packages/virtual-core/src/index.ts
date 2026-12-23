@@ -441,14 +441,10 @@ type ScrollState = {
   // how the command was asked to scroll; a queued command writes with it
   behavior: ScrollBehavior
 
-  // target tracking (`targetClamped`: lastTargetOffset was clamped short;
-  // `targetVisible`: the target row was in view at that offset;
-  // `targetShift`: compensation deltas since lastTargetOffset that moved
-  // both the viewport and the target row)
+  // target tracking
   lastTargetOffset: number
+  // The target offset was clamped short of the row's alignment by the sizer.
   targetClamped?: boolean
-  targetVisible?: boolean
-  targetShift?: number
 
   // settling
   stableFrames: number
@@ -957,7 +953,6 @@ export class Virtualizer<
       | null = null
     let followOnAppend: ScrollBehavior | null = null
     let edgeKeysChanged = false
-    let anchorFromPending = false
 
     if (
       prevOptions !== undefined &&
@@ -973,7 +968,6 @@ export class Virtualizer<
       // pending resizes: a rebuild now would give the old count the new keys.
       const fromPending =
         prevOptions.lanes === 1 && this.canShiftFromPendingResizes()
-      anchorFromPending = fromPending
       const measurements = fromPending
         ? this.measurementsCache
         : this.getMeasurements()
@@ -1072,20 +1066,6 @@ export class Virtualizer<
           }
         }
       }
-    }
-
-    // A clamped target's visibility was last recorded at its write, read-back
-    // or frame; a resize since then can have moved the row, and a
-    // compensation above the viewport moves the viewport without updating
-    // `lastTargetOffset`. Re-evaluate it against the layout the anchor above
-    // was captured from and the current pre-anchor viewport, before the rows
-    // shift and the anchor decision uses it.
-    if (anchor && this.scrollState?.targetClamped) {
-      const target = this.scrollState
-      const offset = this.getScrollOffset()
-      target.targetVisible = anchorFromPending
-        ? this._isPendingTargetRowVisible(target, offset)
-        : this._isTargetRowVisible(target, offset)
     }
 
     this.options = merged
@@ -1424,12 +1404,6 @@ export class Virtualizer<
             // Adopt the exact target over the browser's rounded value (see
             // `pendingWrite`).
             offset = this.pendingWrite!.target
-            if (this.scrollState?.targetClamped) {
-              this.scrollState.targetVisible = this._isTargetRowVisible(
-                this.scrollState,
-                offset,
-              )
-            }
           } else if (
             kind === 'clampedReadBack' &&
             this.scrollState?.index != null &&
@@ -1438,14 +1412,9 @@ export class Virtualizer<
           ) {
             // Our write, clamped at a max the sizer has since grown back
             // from: reconcile writes the target again, even when the layout
-            // came back to the same end. The command has not landed there.
+            // came back to the same end.
             this.scrollState.lastTargetOffset = offset
-            this.scrollState.targetShift = 0
             this.scrollState.targetClamped = true
-            this.scrollState.targetVisible = this._isTargetRowVisible(
-              this.scrollState,
-              offset,
-            )
           } else if (
             externalRetiresCommand({
               kind,
@@ -1762,9 +1731,7 @@ export class Virtualizer<
     }
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
-    state.targetShift = 0
     state.targetClamped = this._isTargetClamped(state, offset)
-    state.targetVisible = this._isTargetRowVisible(state, offset)
     // The hold flushed just before can leave a clamp retry (#1258); it
     // would write its old target over this command.
     this._clampedAdjustment = null
@@ -1973,10 +1940,6 @@ export class Virtualizer<
       this.scrollState,
       targetOffset,
     )
-    this.scrollState.targetVisible = this._isTargetRowVisible(
-      this.scrollState,
-      targetOffset,
-    )
 
     // Index targets can still depend on cached sizes during the first rAF,
     // which runs before ResizeObserver delivers pending measurements. Wait
@@ -2001,14 +1964,7 @@ export class Virtualizer<
         this.scrollState.phase = 'instant'
       }
       this.scrollState.stableFrames++
-      // A clamped target whose row is outside the viewport has not been
-      // reached. Stay in flight for the sizer to grow; the safety valve
-      // retires it unreached.
-      if (
-        this.scrollState.stableFrames >= STABLE_FRAMES &&
-        (!this.scrollState.targetClamped ||
-          this._isTargetRowVisible(this.scrollState, targetOffset))
-      ) {
+      if (this.scrollState.stableFrames >= STABLE_FRAMES) {
         // Final-pass exact landing. The reconcile-stable check uses a 1.01px
         // tolerance (approxEqual) so we don't fight subpixel browser rounding
         // during the converging phase. Once we're definitively settled,
@@ -2042,7 +1998,6 @@ export class Virtualizer<
           isSmoothScroll(this.scrollState) && distance > viewport
 
         this.scrollState.lastTargetOffset = targetOffset
-        this.scrollState.targetShift = 0
         if (keepSmooth) {
           // A smooth retarget travels again, so its intermediate scroll
           // events must not read as an external scroll away from the target.
@@ -2874,27 +2829,12 @@ export class Virtualizer<
       // target lands where it was written and the delta is not applied.
       let adjustedSync = false
       if (!this._awaitingCommandReadBack()) {
-        const adjustment = wasAtEnd
-          ? (nextTotalSize ?? this._getLayoutTotalSize()) - prevTotalSize
-          : shouldAdjustScroll
-            ? delta
-            : 0
-        if (adjustment !== 0) {
-          // The correction above the viewport moves a clamped index target's
-          // layout position with the viewport; a prepend's landing check
-          // compares the pre-anchor viewport against that shifted target.
-          const command = this.scrollState
-          if (
-            command !== null &&
-            command.index != null &&
-            !command.toEnd &&
-            command.targetClamped &&
-            this.options.lanes === 1 &&
-            index < command.index
-          ) {
-            command.targetShift = (command.targetShift ?? 0) + adjustment
-          }
-          adjustedSync = this.applyScrollAdjustment(adjustment)
+        if (wasAtEnd) {
+          adjustedSync = this.applyScrollAdjustment(
+            (nextTotalSize ?? this._getLayoutTotalSize()) - prevTotalSize,
+          )
+        } else if (shouldAdjustScroll) {
+          adjustedSync = this.applyScrollAdjustment(delta)
         }
       }
 
@@ -3180,17 +3120,6 @@ export class Virtualizer<
   ) => {
     if (!this.scrollElement) return 0
 
-    const aligned = this._getAlignedOffset(toOffset, align, itemSize)
-    const maxOffset = this.getMaxScrollOffset()
-
-    return Math.max(Math.min(maxOffset, aligned), 0)
-  }
-
-  private _getAlignedOffset(
-    toOffset: number,
-    align: ScrollAlignment,
-    itemSize = 0,
-  ) {
     const size = this.getSize()
     const scrollOffset = this.getScrollOffset()
 
@@ -3206,7 +3135,9 @@ export class Virtualizer<
       toOffset -= size
     }
 
-    return toOffset
+    const maxOffset = this.getMaxScrollOffset()
+
+    return Math.max(Math.min(maxOffset, toOffset), 0)
   }
 
   // The edge of the viewport an item is past, which is the edge `auto`
@@ -3307,7 +3238,12 @@ export class Virtualizer<
       align === 'end'
         ? item.end + this.options.scrollPaddingEnd
         : item.start - this.options.scrollPaddingStart
-    const natural = this._getAlignedOffset(toOffset, align, item.size)
+    const natural =
+      align === 'center'
+        ? toOffset + (item.size - size) / 2
+        : align === 'end'
+          ? toOffset - size
+          : toOffset
 
     return {
       offset: Math.max(Math.min(this.getMaxScrollOffset(), natural), 0),
@@ -3323,36 +3259,6 @@ export class Virtualizer<
   ) {
     const target = this._getIndexTarget(index, align, autoEdge)
     return target ? ([target.offset, target.align] as const) : undefined
-  }
-
-  private _isTargetRowVisible(
-    target: Pick<ScrollState, 'index'>,
-    offset: number,
-  ) {
-    if (target.index == null) return true
-    const item =
-      this.getMeasurements()[
-        Math.max(0, Math.min(target.index, this.options.count - 1))
-      ]
-    if (!item) return false
-    const size = this.getSize()
-    return item.end > offset && item.start < offset + size
-  }
-
-  // `_isTargetRowVisible` against the built single-lane layout with its
-  // pending resizes, without rebuilding it from a `getItemKey` that may
-  // already return the new keys.
-  private _isPendingTargetRowVisible(
-    target: Pick<ScrollState, 'index'>,
-    offset: number,
-  ) {
-    if (target.index == null) return true
-    const built = this._singleLaneMeasurements
-    if (built === null) return this._isTargetRowVisible(target, offset)
-    const index = Math.max(0, Math.min(target.index, this.options.count - 1))
-    if (index >= built.items.length) return false
-    const item = this.pendingItemBoundsAt(index)
-    return item.end > offset && item.start < offset + this.getSize()
   }
 
   private _isTargetClamped(
@@ -3546,7 +3452,6 @@ export class Virtualizer<
           startedAt: this.now(),
           lastTargetOffset: offset,
           targetClamped: this._isTargetClamped(target, offset),
-          targetVisible: this._isTargetRowVisible(target, offset),
           stableFrames: 0,
           phase: 'queued',
           behavior,
@@ -3583,7 +3488,6 @@ export class Virtualizer<
       startedAt: this.now(),
       lastTargetOffset: offset,
       targetClamped: this._isTargetClamped(target, offset),
-      targetVisible: this._isTargetRowVisible(target, offset),
       stableFrames: 0,
       behavior,
       phase: initialScrollPhase(
@@ -3615,19 +3519,6 @@ export class Virtualizer<
     const total = Math.max(this._getLayoutTotalSize() - this._holdOffset, 0)
     this._drawnListEnd = total + this.options.scrollMargin
     return total
-  }
-
-  // The built single-lane item's bounds at `index` once the pending resizes
-  // apply, read without rebuilding the layout.
-  private pendingItemBoundsAt = (index: number) => {
-    const flat = this._singleLaneMeasurements!.flat
-    let start = flat[index * 2]!
-    let size = flat[index * 2 + 1]!
-    for (const resize of this.pendingResizes) {
-      if (resize.index < index) start += resize.delta
-      else if (resize.index === index) size += resize.delta
-    }
-    return { start, end: start + size }
   }
 
   // The built single-lane item at `offset` once the pending resizes apply,
@@ -3816,23 +3707,19 @@ export class Virtualizer<
 
   // Whether a command had landed where a prepend's anchor (`delta`, already
   // in `getScrollOffset()`) found the viewport: it has written (a `queued`
-  // command has not, wherever the fling is), its target was not clamped
-  // short of a row outside the viewport (`targetClamped`, `targetVisible`),
-  // and reconcile has seen it at its target or the viewport is where it
-  // last wrote (a correction moves both together, `targetShift`).
+  // command has not, wherever the fling is), and reconcile has seen it at
+  // its target or the viewport is where it last wrote. A correction since
+  // then can have moved the viewport and the target together.
   private _landedBeforeAnchor = (state: ScrollState, delta: number) =>
     state.phase !== 'queued' &&
-    (!state.targetClamped || state.targetVisible === true) &&
     (state.stableFrames > 0 ||
-      approxEqual(
-        this.getScrollOffset() - delta,
-        state.lastTargetOffset + (state.targetShift ?? 0),
-      ))
+      approxEqual(this.getScrollOffset() - delta, state.lastTargetOffset))
 
   // A prepend's anchor moves the viewport with the rows it shows. An offset
   // target moves with it. An index command that had landed is done: the
   // reader stays on the rows it was aimed at, and its index now names
-  // others. An end target is still the end.
+  // others; one clamped short of its target reports that it was not reached.
+  // An end target is still the end.
   private _followAnchor = (delta: number) => {
     this._followOffsetTarget(delta)
     const state = this.scrollState
@@ -3841,7 +3728,7 @@ export class Virtualizer<
       !state.toEnd &&
       this._landedBeforeAnchor(state, delta)
     ) {
-      state.reached = true
+      state.reached = !state.targetClamped
       this.scrollState = null
     }
   }

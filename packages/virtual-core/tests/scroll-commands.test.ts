@@ -3274,42 +3274,68 @@ test.each([
     },
   },
 ])(
-  'onSettled: a prepend after $scenario does not report the index command reached short of its target',
+  'onSettled: a prepend after $scenario ends the index command unreached',
   async ({ start }) => {
-    const settledAt: Array<number | null> = []
+    const onSettled = vi.fn()
     const h = setupHandDrivenScroll({
       anchorTo: 'end',
       getItemKey: (i) => i,
-    })
-    const onSettled = vi.fn((_reached: boolean) => {
-      settledAt.push(h.v.scrollOffset)
     })
 
     start(h, onSettled)
     await microtasks()
     expect(onSettled).not.toHaveBeenCalled()
 
-    // 12 rows prepend before reconcile: the anchor sync must not end it at 1100.
+    // 12 rows prepend before reconcile: the anchor keeps the reader's row in
+    // place and the prepend ends the clamped command as not reached.
     h.el.scrollHeight = 5600
     h.v.setOptions({ ...h.v.options, count: 112, getItemKey: (i) => i - 12 })
     h.v._willUpdate()
     await microtasks()
     expect(h.el.scrollTop).toBe(1100)
-    expect(onSettled).not.toHaveBeenCalled()
-    expect(h.v['scrollState']).not.toBeNull()
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(false)
+    expect(h.v['scrollState']).toBeNull()
 
     h.settle()
     await microtasks()
-
-    const [target] = h.v.getOffsetForIndex(20, 'start')!
-    expect(target).toBe(1000)
+    expect(h.el.scrollTop).toBe(1100)
     expect(onSettled).toHaveBeenCalledTimes(1)
-    expect(onSettled).toHaveBeenCalledWith(true)
-    expect(settledAt).toEqual([target])
-    expect(h.el.scrollTop).toBe(target)
-    expect(h.v.getVirtualItems().map((item) => item.index)).toContain(20)
   },
 )
+
+test('onSettled: a prepend after a clamped partly visible row ends the command unreached', async () => {
+  const onSettled = vi.fn()
+  const h = setupHandDrivenScroll({
+    anchorTo: 'end',
+    getItemKey: (i) => i,
+  })
+
+  // The short sizer clamps scrollToIndex(12) to 500 while row 12 (600-650)
+  // is partly visible. The prepend moves row 12 to index 24, start 1200.
+  h.el.scrollHeight = 700
+  h.v.scrollToIndex(12, { align: 'start', onSettled })
+  expect(h.el.scrollTop).toBe(500)
+  h.v._willUpdate()
+  h.scroll(500, true)
+  await microtasks()
+
+  h.el.scrollHeight = 5600
+  h.v.setOptions({ ...h.v.options, count: 112, getItemKey: (i) => i - 12 })
+  h.v._willUpdate()
+  await microtasks()
+
+  expect(h.el.scrollTop).toBe(1100)
+  expect(h.v.getMeasurements()[24]!.start).toBe(1200)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+  expect(h.v['scrollState']).toBeNull()
+
+  h.settle()
+  await microtasks()
+  expect(h.el.scrollTop).toBe(1100)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+})
 
 test('onSettled: a prepend ends an index command reached at the list end and reports true', async () => {
   const onSettled = vi.fn()
@@ -3331,61 +3357,6 @@ test('onSettled: a prepend ends an index command reached at the list end and rep
   expect(onSettled).toHaveBeenCalledWith(true)
 })
 
-test('onSettled: a clamped index target stays in flight when the sizer grows after the stable frames', async () => {
-  const onSettled = vi.fn()
-  const { v, el, scroll, frames, settle } = setupHandDrivenScroll()
-
-  // The short sizer clamps the write to 500; row 20 starts at 1000.
-  el.scrollHeight = 700
-  v.scrollToIndex(20, { align: 'start', onSettled })
-  expect(el.scrollTop).toBe(500)
-  scroll(500, true)
-  await microtasks()
-
-  // Two stable frames at the clamped offset must not report the target reached.
-  frames(2)
-  await microtasks()
-  expect(onSettled).not.toHaveBeenCalled()
-
-  // The sizer commits after those frames: reconcile still lands on the row.
-  el.scrollHeight = 5000
-  v._willUpdate()
-  settle()
-  await microtasks()
-
-  expect(el.scrollTop).toBe(1000)
-  expect(onSettled).toHaveBeenCalledTimes(1)
-  expect(onSettled).toHaveBeenCalledWith(true)
-  expect(v.getVirtualItems().map((item) => item.index)).toContain(20)
-})
-
-test('onSettled: a clamped index target the sizer never grows reports false at the safety valve', async () => {
-  vi.useFakeTimers()
-  try {
-    const onSettled = vi.fn()
-    const { v, el, scroll, frames } = setupHandDrivenScroll()
-    el.scrollHeight = 700
-
-    v.scrollToIndex(20, { align: 'start', onSettled })
-    expect(el.scrollTop).toBe(500)
-    scroll(500, true)
-    await microtasks()
-
-    frames(4)
-    await microtasks()
-    expect(onSettled).not.toHaveBeenCalled()
-    expect(v['scrollState']).not.toBeNull()
-
-    vi.advanceTimersByTime(5001)
-    frames(1)
-    await microtasks()
-    expect(onSettled).toHaveBeenCalledTimes(1)
-    expect(onSettled).toHaveBeenCalledWith(false)
-  } finally {
-    vi.useRealTimers()
-  }
-})
-
 test('onSettled: a clamped index target whose row is still in view reports true', async () => {
   const onSettled = vi.fn()
   const { v, el, scroll, settle } = setupHandDrivenScroll()
@@ -3405,7 +3376,7 @@ test('onSettled: a clamped index target whose row is still in view reports true'
 })
 
 test.each([0, 1])(
-  'onSettled: a prepend keeps a clamped index target whose row is in view (stable frames: %i)',
+  'onSettled: a prepend ends a clamped visible-row command unreached (stable frames: %i)',
   async (stableFrames) => {
     const onSettled = vi.fn()
     const { v, el, scroll, frame } = setupHandDrivenScroll({
@@ -3413,9 +3384,9 @@ test.each([0, 1])(
       getItemKey: (i) => i,
     })
 
-    // Row 99 is partly on screen at the clamped target, so the command counts
-    // as reached there. The prepend keeps the reader on that row (key 99, now
-    // index 111) instead of retargeting numeric index 99 to another row.
+    // Row 99 is partly on screen at the clamped end target 4770; a prepend
+    // ends the command before it reached its target, while the anchor keeps
+    // the reader on the row it was showing.
     el.scrollHeight = 4970
     v.scrollToIndex(99, { align: 'end', onSettled })
     expect(el.scrollTop).toBe(4770)
@@ -3430,7 +3401,7 @@ test.each([0, 1])(
 
     expect(el.scrollTop).toBe(5370)
     expect(onSettled).toHaveBeenCalledTimes(1)
-    expect(onSettled).toHaveBeenCalledWith(true)
+    expect(onSettled).toHaveBeenCalledWith(false)
     expect(v.getVirtualItems().map((item) => item.key)).toContain(99)
 
     frame()
@@ -3440,263 +3411,31 @@ test.each([0, 1])(
   },
 )
 
-test('onSettled: a prepend after stable frames keeps a clamped target outside the viewport in flight', async () => {
+test('onSettled: a smooth clamped command settles so a later above-viewport resize is compensated', async () => {
   const onSettled = vi.fn()
-  const { v, el, scroll, frames } = setupHandDrivenScroll({
-    anchorTo: 'end',
-    getItemKey: (i) => i,
-  })
+  const { v, el, scroll, frames } = setupHandDrivenScroll()
 
+  // The short sizer clamps the smooth target to 500; row 20 starts at 1000.
   el.scrollHeight = 700
-  v.scrollToIndex(20, { align: 'start', onSettled })
+  v.scrollToIndex(20, { align: 'start', behavior: 'smooth', onSettled })
   expect(el.scrollTop).toBe(500)
+  v._willUpdate()
   scroll(500, true)
   await microtasks()
 
-  // Row 20 starts at 1000, outside the viewport at the clamped target.
+  // Reconcile settles it after the stable frames, as on main, rather than
+  // leaving it in `smoothLanded` until the safety valve.
   frames(2)
   await microtasks()
-  expect(onSettled).not.toHaveBeenCalled()
-
-  el.scrollHeight = 5600
-  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
-  v._willUpdate()
-  await microtasks()
-
-  expect(el.scrollTop).toBe(1100)
-  expect(onSettled).not.toHaveBeenCalled()
-  expect(v['scrollState']).not.toBeNull()
-})
-
-test('onSettled: a prepend after a resize moves the clamped target row out of view keeps it in flight', async () => {
-  const onSettled = vi.fn()
-  const { v, el, scroll, settle } = setupHandDrivenScroll({
-    anchorTo: 'end',
-    getItemKey: (i) => i,
-  })
-
-  // Row 99 is partly on screen at the clamped target 4770.
-  el.scrollHeight = 4970
-  v.scrollToIndex(99, { align: 'end', onSettled })
-  expect(el.scrollTop).toBe(4770)
-  scroll(4770, true)
-  await microtasks()
-
-  // Row 98 is measured taller before any reconcile frame: row 99 now starts
-  // at 5050, below the viewport [4770, 4970].
-  v.resizeItem(98, 150)
-  await microtasks()
-
-  el.scrollHeight = 5700
-  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
-  v._willUpdate()
-  await microtasks()
-
-  expect(el.scrollTop).toBe(5370)
-  expect(onSettled).not.toHaveBeenCalled()
-  expect(v['scrollState']).not.toBeNull()
-
-  // Index 99 in the new layout starts at 4950: reconcile still lands on it.
-  settle()
-  await microtasks()
-  expect(el.scrollTop).toBe(4800)
   expect(onSettled).toHaveBeenCalledTimes(1)
   expect(onSettled).toHaveBeenCalledWith(true)
-})
+  expect(v['scrollState']).toBeNull()
 
-test('onSettled: a prepend after a resize with a stable getItemKey closure keeps a clamped target out of view in flight', async () => {
-  const onSettled = vi.fn()
-  const keys: Array<number> = Array.from({ length: 100 }, (_, i) => i)
-  const getItemKey = (i: number) => keys[i]!
-  const { v, el, scroll, settle } = setupHandDrivenScroll({
-    anchorTo: 'end',
-    getItemKey,
-  })
-
-  // Row 99 is partly on screen at the clamped target 4770.
-  el.scrollHeight = 4970
-  v.scrollToIndex(99, { align: 'end', onSettled })
-  expect(el.scrollTop).toBe(4770)
-  scroll(4770, true)
-  await microtasks()
-
-  // Row 98 is measured taller before any reconcile frame: row 99 now starts
-  // at 5050, below the viewport [4770, 4970].
-  v.resizeItem(98, 150)
-  await microtasks()
-
-  // The same getItemKey now returns the prepended keys, as in the fromPending
-  // layout path: old keys 0..99 sit at new indices 12..111.
-  for (let i = 0; i < 112; i++) keys[i] = i - 12
-  keys.length = 112
-
-  el.scrollHeight = 5700
-  v.setOptions({ ...v.options, count: 112 })
-  v._willUpdate()
-  await microtasks()
-
-  expect(onSettled).not.toHaveBeenCalled()
-  expect(v['scrollState']).not.toBeNull()
-
-  // Index 99 aligned to the end in the new layout starts at 4800: reconcile
-  // still lands on it.
-  settle()
-  await microtasks()
-  expect(el.scrollTop).toBe(4800)
-  expect(onSettled).toHaveBeenCalledTimes(1)
-  expect(onSettled).toHaveBeenCalledWith(true)
-})
-
-test('onSettled: a prepend after a resize above the viewport keeps a clamped target in view', async () => {
-  const onSettled = vi.fn()
-  const { v, el, scroll, frame } = setupHandDrivenScroll({
-    anchorTo: 'end',
-    getItemKey: (i) => i,
-  })
-
-  // Row 99 is partly on screen at the clamped target 4770.
-  el.scrollHeight = 4970
-  v.scrollToIndex(99, { align: 'end', onSettled })
-  expect(el.scrollTop).toBe(4770)
-  scroll(4770, true)
-  frame()
-  await microtasks()
-
-  // Row 0 grows above the viewport: compensation moves the viewport to 4870,
-  // where row 99 [5050, 5100] is still partly visible.
-  el.scrollHeight = 5070
+  // A row growing above the viewport then compensates the viewport.
+  el.scrollHeight = 800
   v.resizeItem(0, 150)
   await microtasks()
-  expect(el.scrollTop).toBe(4870)
-
-  el.scrollHeight = 5700
-  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
-  v._willUpdate()
-  await microtasks()
-
-  expect(el.scrollTop).toBe(5470)
-  expect(onSettled).toHaveBeenCalledTimes(1)
-  expect(onSettled).toHaveBeenCalledWith(true)
-  expect(v.getVirtualItems().map((item) => item.key)).toContain(99)
-
-  frame()
-  await microtasks()
-  expect(el.scrollTop).toBe(5470)
-  expect(onSettled).toHaveBeenCalledTimes(1)
-})
-
-test('onSettled: a prepend after a resize above the viewport on the rebuilt layout path keeps a clamped target in view', async () => {
-  const onSettled = vi.fn()
-  const { v, el, scroll, frame } = setupHandDrivenScroll({
-    anchorTo: 'end',
-    getItemKey: (i) => i,
-  })
-
-  el.scrollHeight = 4970
-  v.scrollToIndex(99, { align: 'end', onSettled })
-  expect(el.scrollTop).toBe(4770)
-  scroll(4770, true)
-  frame()
-  await microtasks()
-
-  el.scrollHeight = 5070
-  v.resizeItem(0, 150)
-  await microtasks()
-  expect(el.scrollTop).toBe(4870)
-  // A measure() bump makes the anchor use the rebuilt layout.
-  v.measure({ keepMeasured: true })
-  await microtasks()
-
-  el.scrollHeight = 5700
-  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
-  v._willUpdate()
-  await microtasks()
-
-  expect(el.scrollTop).toBe(5470)
-  expect(onSettled).toHaveBeenCalledTimes(1)
-  expect(onSettled).toHaveBeenCalledWith(true)
-  expect(v.getVirtualItems().map((item) => item.key)).toContain(99)
-
-  frame()
-  await microtasks()
-  expect(el.scrollTop).toBe(5470)
-  expect(onSettled).toHaveBeenCalledTimes(1)
-})
-
-test('onSettled: a prepend after a resize above the viewport before the first frame keeps a clamped target in view', async () => {
-  const onSettled = vi.fn()
-  const { v, el, scroll, frame } = setupHandDrivenScroll({
-    anchorTo: 'end',
-    getItemKey: (i) => i,
-  })
-
-  // Row 99 is partly on screen at the clamped target 4770; no reconcile
-  // frame has run yet.
-  el.scrollHeight = 4970
-  v.scrollToIndex(99, { align: 'end', onSettled })
-  expect(el.scrollTop).toBe(4770)
-  scroll(4770, true)
-  await microtasks()
-
-  // Row 0 grows above the viewport: compensation moves the viewport to 4870,
-  // where row 99 [5050, 5100] is still partly visible.
-  el.scrollHeight = 5070
-  v.resizeItem(0, 150)
-  await microtasks()
-  expect(el.scrollTop).toBe(4870)
-
-  el.scrollHeight = 5700
-  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
-  v._willUpdate()
-  await microtasks()
-
-  expect(el.scrollTop).toBe(5470)
-  expect(onSettled).toHaveBeenCalledTimes(1)
-  expect(onSettled).toHaveBeenCalledWith(true)
-  expect(v.getVirtualItems().map((item) => item.key)).toContain(99)
-
-  frame()
-  await microtasks()
-  expect(el.scrollTop).toBe(5470)
-  expect(onSettled).toHaveBeenCalledTimes(1)
-})
-
-test('onSettled: a prepend after a resize above the viewport before the first frame keeps a clamped target in view with a stable getItemKey', async () => {
-  const onSettled = vi.fn()
-  const keys: Array<number> = Array.from({ length: 100 }, (_, i) => i)
-  const getItemKey = (i: number) => keys[i]!
-  const { v, el, scroll, frame } = setupHandDrivenScroll({
-    anchorTo: 'end',
-    getItemKey,
-  })
-
-  el.scrollHeight = 4970
-  v.scrollToIndex(99, { align: 'end', onSettled })
-  expect(el.scrollTop).toBe(4770)
-  scroll(4770, true)
-  await microtasks()
-
-  el.scrollHeight = 5070
-  v.resizeItem(0, 150)
-  await microtasks()
-  expect(el.scrollTop).toBe(4870)
-
-  for (let i = 0; i < 112; i++) keys[i] = i - 12
-  keys.length = 112
-  el.scrollHeight = 5700
-  v.setOptions({ ...v.options, count: 112 })
-  v._willUpdate()
-  await microtasks()
-
-  expect(el.scrollTop).toBe(5470)
-  expect(onSettled).toHaveBeenCalledTimes(1)
-  expect(onSettled).toHaveBeenCalledWith(true)
-  expect(v.getVirtualItems().map((item) => item.key)).toContain(99)
-
-  frame()
-  await microtasks()
-  expect(el.scrollTop).toBe(5470)
-  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(el.scrollTop).toBe(600)
 })
 
 test('onSettled: a command started from onSettled runs and reports like any other', async () => {
