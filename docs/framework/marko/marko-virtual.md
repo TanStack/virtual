@@ -233,6 +233,7 @@ Both tags are self-closing and expose the same tag-variable shape. Capture it wi
 | `useScrollendEvent` | `boolean` | `false` | Use the native `scrollend` event instead of the `isScrollingResetDelay` timer |
 | `useAnimationFrameWithResizeObserver` | `boolean` | `false` | Batch ResizeObserver measurements into animation frames (avoids "ResizeObserver loop" console errors under heavy resize load) |
 | `laneAssignmentMode` | `'estimate' \| 'measured'` | `'estimate'` | Masonry/multi-lane: assign items to lanes by estimated or measured sizes |
+| `scrollAdjustmentMode` | `'absolute' \| 'relative'` | `'absolute'` | Several virtualizers in one scroll element: `'relative'` makes their size corrections add up (use with `overflow-anchor: none`) |
 | `useCachedMeasurements` | `boolean` | `false` | Make the default measurer return the cached (or estimated) size instead of reading the DOM — freezes item sizes when they are already known |
 | `debug` | `boolean` | `false` | Verbose engine logging |
 | `measureElement` | `(element, entry, instance) => number` | border-box measurer | Replace HOW an item's size is read from its element (e.g. include margins, or measure a child) |
