@@ -41,6 +41,7 @@ function createVirtualizerBase<
   // The caller's options, without the defaults core merges in: passing those
   // back would make an omitted `initialOffset` look explicit to core.
   let currentOptions = initialOptions
+  let activeCleanup: (() => void) | undefined
 
   // eslint-disable-next-line prefer-const
   let virtualizerWritable: Writable<
@@ -67,7 +68,8 @@ function createVirtualizerBase<
         resolvedOptions.onChange?.(instance, sync)
       },
     })
-    virtualizer._willUpdate()
+    // A late options update must not reattach observers after the last unsubscribe.
+    if (activeCleanup) virtualizer._willUpdate()
     // Force store update in case the range didn't change (e.g. count increased
     // but scroll position stayed the same). Without this, the store only
     // updates when onChange fires (on range change), so changes like a new
@@ -76,16 +78,16 @@ function createVirtualizerBase<
   }
 
   virtualizerWritable = writable(virtualizer, () => {
+    const cleanup = virtualizer._didMount()
+    activeCleanup = cleanup
     setOptions({})
-    let subscribed = true
     // The store is usually subscribed before `bind:this` assigns the scroll
     // element, so read it again once Svelte has updated the DOM.
     tick().then(() => {
-      if (subscribed) virtualizer._willUpdate()
+      if (activeCleanup === cleanup) virtualizer._willUpdate()
     })
-    const cleanup = virtualizer._didMount()
     return () => {
-      subscribed = false
+      activeCleanup = undefined
       cleanup()
     }
   })
