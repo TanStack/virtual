@@ -1,5 +1,6 @@
 import type { Routes } from '@angular/router'
 import { MeasureElementComponent } from './measure-element.component'
+import { ResizeCallbackComponent } from './resize-callback.component'
 import { SmoothScrollComponent } from './smooth-scroll.component'
 import { ScrollComponent } from './scroll.component'
 import { StaleIndexComponent } from './stale-index.component'
@@ -25,5 +26,9 @@ export const routes: Routes = [
   {
     path: 'stale-index',
     component: StaleIndexComponent,
+  },
+  {
+    path: 'resize-callback',
+    component: ResizeCallbackComponent,
   },
 ]

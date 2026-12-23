@@ -29,6 +29,8 @@ export function signalProxy<
   attributesToTransformToSignals: Array<TAttributesToTransformToSignals>,
   methodsToTrack: Array<TMethodsToTrack>,
   methodsToTransformToSignals: Array<TMethodsToTransformToSignals>,
+  // Handles an assignment and returns true, or returns false to leave it to the target.
+  assign: (property: PropertyKey, value: unknown) => boolean,
 ): SignalProxy<
   TInput,
   TMethodsToPassThrough,
@@ -87,6 +89,12 @@ export function signalProxy<
       // All other fields. Any field that is not handled above will fail if the signal includes
       // input or model signals from a component and this is accessed before initialization.
       return untracked(inputSignal)[property as keyof TInput]
+    },
+    set(target, property, value, receiver) {
+      return (
+        assign(property, value) ||
+        Reflect.set(target, property, value, receiver)
+      )
     },
     has(_, property: PropertyKey) {
       return property in untracked(inputSignal)
