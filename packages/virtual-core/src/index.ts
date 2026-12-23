@@ -3234,10 +3234,17 @@ export class Virtualizer<
       }
     }
 
+    const { scrollPaddingStart, scrollPaddingEnd } = this.options
+    // Center in the area the scroll paddings leave free, like CSS
+    // `scroll-padding`, so a sticky header or footer does not push the item
+    // off center. When they leave none, the center goes to the start padding.
+    const freeSize = Math.max(size - scrollPaddingStart - scrollPaddingEnd, 0)
     const toOffset =
       align === 'end'
-        ? item.end + this.options.scrollPaddingEnd
-        : item.start - this.options.scrollPaddingStart
+        ? item.end + scrollPaddingEnd
+        : align === 'center'
+          ? item.start - scrollPaddingStart + (size - freeSize) / 2
+          : item.start - scrollPaddingStart
     const natural =
       align === 'center'
         ? toOffset + (item.size - size) / 2

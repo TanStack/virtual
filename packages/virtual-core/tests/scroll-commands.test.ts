@@ -1607,6 +1607,24 @@ test('#1257: scrollToIndex(last) with paddingEnd=0 uses getMaxScrollOffset() unc
   )
 })
 
+// The viewport is 200px and item 10 spans 500..550, so its center is 525.
+test.each([
+  ['no scroll padding', {}, 425],
+  ['scrollPaddingStart', { scrollPaddingStart: 60 }, 395],
+  ['scrollPaddingEnd', { scrollPaddingEnd: 40 }, 445],
+  ['both', { scrollPaddingStart: 60, scrollPaddingEnd: 40 }, 415],
+  ['overlapping', { scrollPaddingStart: 60, scrollPaddingEnd: 300 }, 465],
+] as const)(
+  'scrollToIndex with center aligns to the middle of the area left by %s',
+  (_name, options, expected) => {
+    const { v, el, settle } = setupHandDrivenScroll({ count: 21, ...options })
+
+    v.scrollToIndex(10, { align: 'center' })
+    settle()
+    expect(el.scrollTop).toBe(expected)
+  },
+)
+
 // ─── #1257: scrollPaddingEnd still applies to the last item ─────────────
 // A sticky footer is usually reserved with paddingEnd and kept clear with
 // scrollPaddingEnd. The last item must end above the footer, like any other
