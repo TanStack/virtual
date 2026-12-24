@@ -3400,6 +3400,90 @@ test('onSettled: a prepend after an end target at a sizer 0.8px short reports tr
   expect(onSettled).toHaveBeenCalledWith(true)
 })
 
+test.each([
+  {
+    name: 'a start target at the short sizer max',
+    options: {},
+    scrollHeight: 700,
+    index: 10,
+    align: 'start',
+    at: 500,
+  },
+  {
+    name: 'an end target at the short sizer max',
+    options: {},
+    scrollHeight: 700,
+    index: 13,
+    align: 'end',
+    at: 500,
+  },
+  {
+    name: 'a start target with scroll padding at the short sizer max',
+    options: { scrollPaddingStart: 100 },
+    scrollHeight: 700,
+    index: 12,
+    align: 'start',
+    at: 500,
+  },
+  {
+    name: 'an auto target already at the short sizer max',
+    options: {},
+    scrollHeight: 700,
+    index: 12,
+    align: 'auto',
+    at: 500,
+    startAt: 500,
+  },
+  {
+    name: 'a start target 1px below the short sizer max',
+    options: { scrollPaddingStart: 1 },
+    scrollHeight: 700,
+    index: 10,
+    align: 'start',
+    at: 499,
+  },
+  {
+    name: 'a start target at the max of an uncommitted sizer',
+    options: {},
+    scrollHeight: 200,
+    index: 0,
+    align: 'start',
+    at: 0,
+  },
+] as const)(
+  'onSettled: a prepend after $name reports true',
+  async ({ options, scrollHeight, index, align, at, startAt = 0 }) => {
+    const onSettled = vi.fn()
+    const h = setupHandDrivenScroll({
+      anchorTo: 'end',
+      getItemKey: (i) => i,
+      ...options,
+    })
+
+    h.el.scrollHeight = scrollHeight
+    if (startAt > 0) {
+      h.el.scrollTop = startAt
+      h.scroll(startAt, false)
+    }
+    h.v.scrollToIndex(index, { align, onSettled })
+    expect(h.el.scrollTop).toBe(at)
+    h.v._willUpdate()
+    h.scroll(at, true)
+    await microtasks()
+    expect(onSettled).not.toHaveBeenCalled()
+
+    h.el.scrollHeight = 5600
+    h.v.setOptions({ ...h.v.options, count: 112, getItemKey: (i) => i - 12 })
+    h.v._willUpdate()
+    await microtasks()
+
+    expect(h.el.scrollTop).toBe(at + 600)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+    expect(h.v['scrollState']).toBeNull()
+  },
+)
+
 test('onSettled: a clamped index target whose row is still in view reports true', async () => {
   const onSettled = vi.fn()
   const { v, el, scroll, settle } = setupHandDrivenScroll()

@@ -443,7 +443,7 @@ type ScrollState = {
 
   // target tracking
   lastTargetOffset: number
-  // The target offset is at the element's max while the sizer is short of the layout.
+  // The target was clamped by a sizer shorter than the layout.
   targetClamped?: boolean
 
   // settling
@@ -1731,7 +1731,7 @@ export class Virtualizer<
     }
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
-    state.targetClamped = this._isShortOfLayout(offset)
+    state.targetClamped = this._isShortOfLayout(state, offset)
     // The hold flushed just before can leave a clamp retry (#1258); it
     // would write its old target over this command.
     this._clampedAdjustment = null
@@ -1880,13 +1880,12 @@ export class Virtualizer<
     })
   }
   private getScrollStateTarget(state: ScrollState) {
-    const offsetInfo =
-      state.index == null
-        ? undefined
-        : state.toEnd
-          ? ([Math.max(this.getMaxScrollOffset(), 0)] as const)
-          : this._getOffsetForIndex(state.index, state.align, state.autoEdge)
-    return offsetInfo ? offsetInfo[0] : state.lastTargetOffset
+    if (state.index == null) return state.lastTargetOffset
+    if (state.toEnd) return Math.max(this.getMaxScrollOffset(), 0)
+    return (
+      this._getOffsetForIndex(state.index, state.align, state.autoEdge)
+        ?.offset ?? state.lastTargetOffset
+    )
   }
   private reconcileScroll() {
     if (!this.scrollState) return
@@ -1994,7 +1993,10 @@ export class Virtualizer<
           isSmoothScroll(this.scrollState) && distance > viewport
 
         this.scrollState.lastTargetOffset = targetOffset
-        this.scrollState.targetClamped = this._isShortOfLayout(targetOffset)
+        this.scrollState.targetClamped = this._isShortOfLayout(
+          this.scrollState,
+          targetOffset,
+        )
         if (keepSmooth) {
           // A smooth retarget travels again, so its intermediate scroll
           // events must not read as an external scroll away from the target.
@@ -3110,18 +3112,17 @@ export class Virtualizer<
     return this.getDistanceFromEnd() <= threshold
   }
 
-  getOffsetForAlignment = (
+  // The offset an alignment asks for before the sizer clamps it, and the
+  // offset written.
+  private _getAlignedOffset = (
     toOffset: number,
     align: ScrollAlignment,
     itemSize = 0,
   ) => {
-    if (!this.scrollElement) return 0
-
     const size = this.getSize()
-    const scrollOffset = this.getScrollOffset()
 
     if (align === 'auto') {
-      align = toOffset >= scrollOffset + size ? 'end' : 'start'
+      align = toOffset >= this.getScrollOffset() + size ? 'end' : 'start'
     }
 
     if (align === 'center') {
@@ -3134,7 +3135,19 @@ export class Virtualizer<
 
     const maxOffset = this.getMaxScrollOffset()
 
-    return Math.max(Math.min(maxOffset, toOffset), 0)
+    return {
+      offset: Math.max(Math.min(maxOffset, toOffset), 0),
+      natural: toOffset,
+    }
+  }
+
+  getOffsetForAlignment = (
+    toOffset: number,
+    align: ScrollAlignment,
+    itemSize = 0,
+  ) => {
+    if (!this.scrollElement) return 0
+    return this._getAlignedOffset(toOffset, align, itemSize).offset
   }
 
   // The edge of the viewport an item is past, which is the edge `auto`
@@ -3158,16 +3171,19 @@ export class Virtualizer<
     return
   }
 
-  getOffsetForIndex = (index: number, align: ScrollAlignment = 'auto') =>
-    this._getOffsetForIndex(index, align)
+  getOffsetForIndex = (index: number, align: ScrollAlignment = 'auto') => {
+    const target = this._getOffsetForIndex(index, align)
+    return target ? ([target.offset, target.align] as const) : undefined
+  }
 
   // `autoEdge`: the edge an in-flight `auto` command brings the item to (see
-  // `ScrollState`), in place of the one the current position gives.
+  // `ScrollState`), in place of the one the current position gives. `natural`
+  // is the alignment target before the sizer clamps it.
   private _getOffsetForIndex(
     index: number,
     align: ScrollAlignment,
     autoEdge = align === 'auto' ? this.getAutoEdge(index) : undefined,
-  ) {
+  ): { offset: number; align: ScrollAlignment; natural: number } | undefined {
     index = Math.max(0, Math.min(index, this.options.count - 1))
 
     const size = this.getSize()
@@ -3179,7 +3195,9 @@ export class Virtualizer<
     if (!item) return
 
     if (align === 'auto') {
-      if (autoEdge === undefined) return [scrollOffset, align] as const
+      if (autoEdge === undefined) {
+        return { offset: scrollOffset, align, natural: scrollOffset }
+      }
       // An item larger than the viewport shows its start.
       const fits =
         size <= 0 ||
@@ -3220,7 +3238,11 @@ export class Virtualizer<
       // it would leave the item wholly above the viewport, the extra is not
       // unmeasured borders or padding: align to the item's own end (#1459).
       if (toOffset + scrollPaddingStart >= item.end) toOffset = ownEnd
-      return [Math.max(Math.min(toOffset, maxOffset), 0), align] as const
+      return {
+        offset: Math.max(Math.min(toOffset, maxOffset), 0),
+        align,
+        natural: ownEnd,
+      }
     }
 
     const { scrollPaddingStart, scrollPaddingEnd } = this.options
@@ -3235,23 +3257,30 @@ export class Virtualizer<
           ? item.start - scrollPaddingStart + (size - freeSize) / 2
           : item.start - scrollPaddingStart
 
-    return [
-      this.getOffsetForAlignment(toOffset, align, item.size),
+    if (!this.scrollElement) return { offset: 0, align, natural: 0 }
+    return {
+      ...this._getAlignedOffset(toOffset, align, item.size),
       align,
-    ] as const
+    }
   }
 
-  private _isShortOfLayout = (offset: number) => {
-    const max = this._elementMaxScrollOffset()
-    return (
-      max !== null &&
-      offset >= max - 1 &&
-      max <
-        this._getLayoutTotalSize() +
-          this.options.scrollMargin -
-          this.getSize() -
-          1
+  private _isShortOfLayout = (
+    target: Pick<ScrollState, 'index' | 'align' | 'autoEdge' | 'toEnd'>,
+    offset: number,
+  ) => {
+    if (target.index == null || target.toEnd) return false
+    if (this._elementMaxScrollOffset() === null) return false
+    const info = this._getOffsetForIndex(
+      target.index,
+      target.align,
+      target.autoEdge,
     )
+    if (info === undefined) return false
+    const layoutMax = Math.max(
+      this._getLayoutTotalSize() + this.options.scrollMargin - this.getSize(),
+      0,
+    )
+    return offset < Math.min(info.natural, layoutMax) - 1
   }
 
   scrollToOffset = (
@@ -3425,7 +3454,7 @@ export class Virtualizer<
           ...target,
           startedAt: this.now(),
           lastTargetOffset: offset,
-          targetClamped: this._isShortOfLayout(offset),
+          targetClamped: this._isShortOfLayout(target, offset),
           stableFrames: 0,
           phase: 'queued',
           behavior,
@@ -3461,7 +3490,7 @@ export class Virtualizer<
       ...target,
       startedAt: this.now(),
       lastTargetOffset: offset,
-      targetClamped: this._isShortOfLayout(offset),
+      targetClamped: this._isShortOfLayout(target, offset),
       stableFrames: 0,
       behavior,
       phase: initialScrollPhase(
