@@ -3375,6 +3375,31 @@ test('onSettled: a prepend ends an index command reached at the list end and rep
   expect(onSettled).toHaveBeenCalledWith(true)
 })
 
+test('onSettled: a prepend after an end target at a sizer 0.8px short reports true', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    getItemKey: (i) => i,
+  })
+
+  // The sizer is 0.8px short, within the pixel `onSettled` treats as reached.
+  el.scrollHeight = 4999.2
+  v.scrollToIndex(99, { align: 'end', onSettled })
+  expect(el.scrollTop).toBeCloseTo(4799.2)
+  scroll(el.scrollTop, true)
+  await microtasks()
+  expect(onSettled).not.toHaveBeenCalled()
+
+  el.scrollHeight = 5599.2
+  v.setOptions({ ...v.options, count: 112, getItemKey: (i) => i - 12 })
+  v._willUpdate()
+  await microtasks()
+
+  expect(el.scrollTop).toBeCloseTo(5399.2)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
 test('onSettled: a clamped index target whose row is still in view reports true', async () => {
   const onSettled = vi.fn()
   const { v, el, scroll, settle } = setupHandDrivenScroll()
