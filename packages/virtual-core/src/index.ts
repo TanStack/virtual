@@ -1567,8 +1567,7 @@ export class Virtualizer<
       // list can change the range again.
       this._readTrailing(this._elementMaxScrollOffset())
       this.maybeNotify()
-    } else if (!this.isScrolling && this.options.anchorTo !== 'end') {
-      // A list anchored to the end goes back there at its next append.
+    } else if (!this.isScrolling && this.pendingScrollAnchor === null) {
       this._adoptSilentReset()
     }
 
@@ -1775,15 +1774,22 @@ export class Virtualizer<
 
   // Moving the scroll element in the DOM, as React does to reorder keyed
   // siblings, puts it back at 0 without a scroll event, and the rows of the
-  // old position stay rendered out of view. Start from 0 then. With no
-  // room to scroll, it is clamped and reports that itself, or it is hidden
-  // and gets its position back when it shows.
+  // old position stay rendered out of view. Start from 0 then, or scroll an
+  // end-anchored list that was at the end back there so it keeps following
+  // appends. With no room to scroll, it is clamped and reports that itself,
+  // or it is hidden and gets its position back when it shows.
   private _adoptSilentReset = () => {
     if (
       (this._lastSeenOffset ?? 0) <= 1 ||
       this._readElementOffset() !== 0 ||
       (this._elementMaxScrollOffset() ?? 0) <= 0
     ) {
+      return
+    }
+    if (this.options.anchorTo === 'end' && this.isAtEnd()) {
+      if (this._canWriteScroll()) {
+        this.scrollToEnd({ behavior: 'auto' })
+      }
       return
     }
     this._lastSeenOffset = 0

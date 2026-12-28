@@ -357,10 +357,61 @@ describe('an attached element reset to 0 without a scroll event', () => {
     el.scrollTop = 0
     v._willUpdate()
     expect(v.isAtEnd()).toBe(true)
+    expect(el.scrollTop).toBe(4600)
 
     v.setOptions({ ...v.options, count: 101 })
     v._willUpdate()
     expect(writes().at(-1)).toBe(4600)
+  })
+
+  test('scrolls an end-anchored list at the end back to the end', () => {
+    const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
+    writes() // [0]
+    el.scrollTop = 0
+    v._willUpdate()
+
+    expect(v.isAtEnd()).toBe(true)
+    expect(el.scrollTop).toBe(4600)
+    expect(writes().at(-1)).toBe(4600)
+    expect(v['_lastSeenOffset']).toBe(4600)
+  })
+
+  test('starts an end-anchored list from 0 when reading history', () => {
+    const onChange = vi.fn()
+    const { el, v, writes } = mountAt(1000, {
+      anchorTo: 'end',
+      onChange,
+    })
+    expect(v.getVirtualItems()[0]!.index).toBeGreaterThan(10)
+    onChange.mockClear()
+
+    el.scrollTop = 0
+    v._willUpdate()
+
+    expect(v.scrollOffset).toBe(0)
+    expect(v.getVirtualItems()[0]!.index).toBe(0)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(writes()).toEqual([0])
+    expect(v['_lastSeenOffset']).toBe(0)
+  })
+
+  test('does not touch an end-anchored list when a prepend is pending and unwritable', () => {
+    const { el, v, writes } = mountAt(4600, {
+      anchorTo: 'end',
+      getItemKey: (i: number) => i,
+    })
+    v.getVirtualItems()
+    v['_canWriteScroll'] = () => false
+    v.setOptions({
+      ...v.options,
+      count: 110,
+      getItemKey: (i: number) => i - 10,
+    })
+    el.scrollTop = 0
+    v._willUpdate()
+
+    expect(writes()).toEqual([0])
+    expect(v.scrollOffset).toBe(5100)
   })
 
   test('keeps the row a prepend in the same update anchors', () => {
