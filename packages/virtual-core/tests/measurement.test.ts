@@ -1911,30 +1911,39 @@ test('stops observing rows that a microtask render detaches in a row delivery', 
   expect(virtualizer.elementsCache.has(5)).toBe(false)
 })
 
-test('observes rows that a microtask render mounts in a row delivery after that delivery (#1501)', async () => {
-  let rendering = false
-  const { virtualizer, sizes, node, deliver, observe, flush } =
-    setupResizeBatch((instance) => {
-      if (!rendering) return
-      queueMicrotask(() => instance.measureElement(node(10)))
-    })
-  const observed = () => observe.mock.calls.map(([target]) => target)
-  sizes.set(10, 120)
-  sizes.set(3, 20)
-  rendering = true
-  deliver([3])
-  await flushMicrotasks()
+test.each([
+  ['one microtask', 1],
+  ['several microtasks', 5],
+])(
+  'observes rows that a render mounts %s after a row delivery in the next frame (#1501)',
+  async (_name, hops) => {
+    let rendering = false
+    const { virtualizer, sizes, node, deliver, observe, flush } =
+      setupResizeBatch((instance) => {
+        if (!rendering) return
+        let render = Promise.resolve()
+        for (let i = 1; i < hops; i++) render = render.then(() => {})
+        render.then(() => instance.measureElement(node(10)))
+      })
+    const observed = () => observe.mock.calls.map(([target]) => target)
+    sizes.set(10, 120)
+    sizes.set(3, 20)
+    rendering = true
+    deliver([3])
+    await flushMicrotasks()
 
-  expect(observed()).not.toContain(node(10))
-  flush()
-  expect(observed()).toContain(node(10))
+    expect(observed()).not.toContain(node(10))
+    flush()
+    expect(observed()).toContain(node(10))
 
-  // The delivery is over: a later mount is observed at once.
-  sizes.set(11, 130)
-  rendering = false
-  virtualizer.measureElement(node(11))
-  expect(observed()).toContain(node(11))
-})
+    // A task ends the delivery: a later mount is observed at once.
+    await flushMicrotasks()
+    sizes.set(11, 130)
+    rendering = false
+    virtualizer.measureElement(node(11))
+    expect(observed()).toContain(node(11))
+  },
+)
 
 test('queues one microtask for any number of null refs', async () => {
   const { virtualizer } = setupMicrotaskRender()
