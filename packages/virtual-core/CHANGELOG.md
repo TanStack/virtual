@@ -1,5 +1,17 @@
 # @tanstack/virtual-core
 
+## 3.22.3
+
+### Patch Changes
+
+- [#1512](https://github.com/TanStack/virtual/pull/1512) [`a613bb9`](https://github.com/TanStack/virtual/commit/a613bb972877c87adc0a49bab2dc54488e207691) - Fix the ResizeObserver loop error while scrolling a list with measured rows in a framework that renders in microtasks, such as Vue, Svelte or Lit: rows that such a render mounts are now observed from the next frame, as rows mounted by a synchronous render already were.
+
+- [#1502](https://github.com/TanStack/virtual/pull/1502) [`98eb1a5`](https://github.com/TanStack/virtual/commit/98eb1a5f977892eaa388d1e63c1ce0c3c6ccbf5b) - Center `scrollToIndex(index, { align: 'center' })` in the area that `scrollPaddingStart` and `scrollPaddingEnd` leave free. It subtracted the whole `scrollPaddingStart` and ignored `scrollPaddingEnd`, so the item landed off center next to a sticky header or footer.
+
+- [#1506](https://github.com/TanStack/virtual/pull/1506) [`ac5b977`](https://github.com/TanStack/virtual/commit/ac5b9776d421865e62e01e6a129b71c837e35257) - Render the rows at the top when a scroll element moves in the DOM, for example when React reorders keyed lists. The browser puts a moved element back at 0 without a scroll event, so the list stayed blank until the next scroll. Lists with `anchorTo: 'end'` are unchanged.
+
+- [#1500](https://github.com/TanStack/virtual/pull/1500) [`cf60229`](https://github.com/TanStack/virtual/commit/cf60229e1a17cb9faa1e79d0d5fae26efae74f29) - Do not report `onSettled(true)` for a `scrollToIndex` command whose target was clamped short by a short sizer when a prepend ends it: the prepend retires the command with `reached = false` instead of treating the clamped offset as landed. Unclamped landed commands still report `true` and keep the reader on their row.
+
 ## 3.22.2
 
 ### Patch Changes
