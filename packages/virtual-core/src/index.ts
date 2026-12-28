@@ -801,6 +801,15 @@ export class Virtualizer<
         if (this.options.useAnimationFrameWithResizeObserver) {
           frames.schedule(run)
         } else {
+          // A render that the notify queues in microtasks (Vue and Lit do this)
+          // also mounts rows inside this delivery. The browser gathers the
+          // next observations after all of them, so only a task ends it (#1501).
+          queueMicrotask(() => {
+            delivering = true
+            setTimeout(() => {
+              delivering = false
+            })
+          })
           delivering = true
           try {
             run()
