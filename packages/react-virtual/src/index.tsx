@@ -244,7 +244,11 @@ function useVirtualizerBase<
       // `lastPositions`.
       const state = directRef.current
       if (node !== null && state.enabled && state.container) {
-        const item = v.measurementsCache[v.indexFromElement(node)]
+        // The layout cache doesn't include a held scroll correction.
+        const index = v.indexFromElement(node)
+        const item =
+          v.getVirtualItems().find((row) => row.index === index) ??
+          v.measurementsCache[index]
         if (item) applyItemPosition(v, item, node as unknown as HTMLElement)
       }
     }

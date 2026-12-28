@@ -337,6 +337,37 @@ test('directDomUpdates positions a row a child mounts without the owner', () => 
   })
 })
 
+test('directDomUpdates positions a late row with the same held correction as its neighbors', () => {
+  let setVisible: (visible: boolean) => void = () => {}
+  let list!: ReactVirtualizer<HTMLDivElement, HTMLDivElement>
+  render(
+    <DirectList>
+      {(virtualizer) => {
+        list = virtualizer
+        return (
+          <DirectRows
+            virtualizer={virtualizer}
+            show={(set) => (setVisible = set)}
+          />
+        )
+      }}
+    </DirectList>,
+  )
+
+  // While overscrolled, a correction shifts the rendered rows together.
+  act(() => {
+    list.scrollElement!.scrollTop = -1
+    list.scrollElement!.dispatchEvent(new Event('scroll'))
+    list.shouldAdjustScrollPositionOnItemSizeChange = () => true
+    list.resizeItem(0, 80)
+  })
+  act(() => setVisible(true))
+
+  expect(screen.getByTestId('item-2')).toHaveStyle({
+    transform: 'translate3d(0, 100px, 0)',
+  })
+})
+
 const DirectContainer = React.memo(function DirectContainer({
   virtualizer,
   show,
