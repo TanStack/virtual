@@ -799,11 +799,20 @@ export class Virtualizer<
         if (this.options.useAnimationFrameWithResizeObserver) {
           frames.schedule(run)
         } else {
+          // A render that the notify queues in a microtask (Vue does this) also
+          // mounts rows inside this delivery. Microtasks run in order, so
+          // these two enclose the ones that `run` queues (#1501).
+          queueMicrotask(() => {
+            delivering = true
+          })
           delivering = true
           try {
             run()
           } finally {
             delivering = false
+            queueMicrotask(() => {
+              delivering = false
+            })
           }
         }
       }))
