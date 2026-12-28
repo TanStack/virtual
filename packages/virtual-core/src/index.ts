@@ -611,6 +611,7 @@ export class Virtualizer<
   // `_flushHoldIfReady`: the rows re-render in layout coordinates and the
   // element moves by the same amount in one paint.
   private _holdOffset = 0
+  private _pendingEndRestore = false
   // Set in WebKit from a wheel event until 150ms pass without one, whether
   // or not that event scrolled this element. Corrections are held meanwhile
   // (see `_canWriteScroll`).
@@ -1553,6 +1554,15 @@ export class Virtualizer<
               this._wheelTimer = null
               this._flushHoldIfReady(true)
               this._retryClampedAdjustment()
+              if (
+                this._pendingEndRestore &&
+                this.options.anchorTo === 'end' &&
+                this.isAtEnd() &&
+                this._canWriteScroll()
+              ) {
+                this._pendingEndRestore = false
+                this.scrollToEnd({ behavior: 'auto' })
+              }
             }, 150)
             // At the top the element stops moving, so no scroll event comes.
             this._flushHoldAtTop()
@@ -1786,9 +1796,15 @@ export class Virtualizer<
     ) {
       return
     }
+    if (this.options.anchorTo === 'end' && this._holdOffset !== 0) {
+      return
+    }
     if (this.options.anchorTo === 'end' && this.isAtEnd()) {
       if (this._canWriteScroll()) {
+        this._pendingEndRestore = false
         this.scrollToEnd({ behavior: 'auto' })
+      } else {
+        this._pendingEndRestore = true
       }
       return
     }
