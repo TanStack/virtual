@@ -2001,6 +2001,17 @@ export class Virtualizer<
         // are delivered synchronously, so it is retired through `state`.
         const state = this.scrollState
         state.reached = true
+        if (state.onSettled && state.index != null && !state.toEnd) {
+          // A resize can move the row without changing the clamped offset.
+          // Recheck a short sizer only if the row is completely out of view.
+          const index = Math.min(state.index, this.options.count - 1)
+          const item = this.measurementsCache[index]
+          const inView =
+            item &&
+            item.start < targetOffset + this.getSize() &&
+            item.end > targetOffset
+          state.reached = inView || !this._isShortOfLayout(state, targetOffset)
+        }
         if (this.getScrollOffset() !== targetOffset) {
           this._scrollToOffset(targetOffset, { behavior: 'auto' })
         }
