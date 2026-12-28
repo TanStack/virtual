@@ -1387,7 +1387,8 @@ export class Virtualizer<
             offset < 0 || (elementMax !== null && offset > elementMax + 1)
           const elementOffset = offset
           this._lastElementOffset = elementOffset
-          this._lastSeenOffset = elementOffset
+          // Read, not `offset`: a custom observer can report another position.
+          this._lastSeenOffset = this._readElementOffset()
           // Everything below works in layout coordinates.
           offset = this._toLayoutOffset(offset)
 
@@ -1554,6 +1555,9 @@ export class Virtualizer<
       // list can change the range again.
       this._readTrailing(this._elementMaxScrollOffset())
       this.maybeNotify()
+    } else if (!this.isScrolling && this.options.anchorTo !== 'end') {
+      // A list anchored to the end goes back there at its next append.
+      this._adoptSilentReset()
     }
 
     // The consumer has committed the sizer.
@@ -1754,6 +1758,24 @@ export class Virtualizer<
       return horizontal ? el.scrollX! * ((isRtl && -1) || 1) : el.scrollY
     }
     return null
+  }
+
+  // Moving the scroll element in the DOM, as React does to reorder keyed
+  // siblings, puts it back at 0 without a scroll event, and the rows of the
+  // old position stay rendered out of view. Start from 0 then. With no
+  // room to scroll, it is clamped and reports that itself, or it is hidden
+  // and gets its position back when it shows.
+  private _adoptSilentReset = () => {
+    if (
+      (this._lastSeenOffset ?? 0) <= 1 ||
+      this._readElementOffset() !== 0 ||
+      (this._elementMaxScrollOffset() ?? 0) <= 0
+    ) {
+      return
+    }
+    this._lastSeenOffset = 0
+    this.scrollOffset = this._toLayoutOffset(0)
+    this.maybeNotify()
   }
 
   // Whether a scrollTop write made now would reach the element and stay:
