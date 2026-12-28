@@ -1289,6 +1289,7 @@ export class Virtualizer<
     // just removed), deferring every adjustment on the new element until
     // its next touch cycle.
     this._holdOffset = 0
+    this._pendingEndRestore = false
     if (this.targetWindow) {
       if (this._wheelTimer !== null) {
         this.targetWindow.clearTimeout(this._wheelTimer)
@@ -1554,14 +1555,16 @@ export class Virtualizer<
               this._wheelTimer = null
               this._flushHoldIfReady(true)
               this._retryClampedAdjustment()
-              if (
-                this._pendingEndRestore &&
-                this.options.anchorTo === 'end' &&
-                this.isAtEnd() &&
-                this._canWriteScroll()
-              ) {
+              if (this._pendingEndRestore) {
                 this._pendingEndRestore = false
-                this.scrollToEnd({ behavior: 'auto' })
+                if (
+                  this._readElementOffset() === 0 &&
+                  this.options.anchorTo === 'end' &&
+                  this.isAtEnd() &&
+                  this._canWriteScroll()
+                ) {
+                  this.scrollToEnd({ behavior: 'auto' })
+                }
               }
             }, 150)
             // At the top the element stops moving, so no scroll event comes.
@@ -1903,6 +1906,7 @@ export class Virtualizer<
     // Let a travelling smooth scroll land first (see `_willUpdate`).
     if (this.scrollState?.phase === 'smooth') return
     this._holdOffset = 0
+    this._pendingEndRestore = false
     // A held shrink can leave the layout position above the top; the
     // element clamps that to 0 without an event to say so (#1229).
     if (this.scrollOffset !== null && this.scrollOffset < 0) {
@@ -3469,6 +3473,7 @@ export class Virtualizer<
     // overwrite the user's newer scroll intent.
     this.pendingScrollAnchor = null
     this._clampedAdjustment = null
+    this._pendingEndRestore = false
 
     const tail = this._iosGesture.tail()
     if (kind === 'absolute' && tail !== null) {
