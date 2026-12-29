@@ -27,11 +27,6 @@ function makeHarness({
   let now = 0
 
   const scrollToCalls: Array<ScrollToOptions> = []
-  const scrollToFnCalls: Array<{
-    offset: number
-    adjustments?: number
-    behavior?: ScrollBehavior
-  }> = []
 
   const mockWindow: any = {
     requestAnimationFrame: (cb: FrameRequestCallback) => {
@@ -90,7 +85,7 @@ function makeHarness({
   let emitOffset: ((offset: number, isScrolling: boolean) => void) | null = null
   const run = <T>(fn: () => T) => (ios ? withFakeIOSUserAgent(fn) : fn())
 
-  const baseScrollFn = useWindow ? windowScroll : elementScroll
+  const scrollToFn = useWindow ? windowScroll : elementScroll
   const scrollTarget = useWindow ? mockWindow : el
 
   const v = run(() => {
@@ -101,14 +96,7 @@ function makeHarness({
       anchorTo,
       lanes,
       getScrollElement: () => scrollTarget,
-      scrollToFn: (offset, options, inst) => {
-        scrollToFnCalls.push({
-          offset,
-          adjustments: options.adjustments,
-          behavior: options.behavior,
-        })
-        baseScrollFn(offset, options, inst)
-      },
+      scrollToFn,
       observeElementRect: (_inst, cb) => {
         cb({ width: 400, height: viewport })
         return () => {}
@@ -130,7 +118,6 @@ function makeHarness({
     win: mockWindow,
     run,
     scrollToCalls,
-    scrollToFnCalls,
     emitScroll: (offset: number, isScrolling = false) => {
       if (useWindow) mockWindow.scrollY = offset
       else el.scrollTop = offset
@@ -155,12 +142,10 @@ test('internal maintenance writes pass behavior instant to element.scrollTo and 
   const h = makeHarness({ initialOffset: 1000, anchorTo: 'end' })
   // Initial mount write
   expect(h.scrollToCalls.at(-1)).toEqual({ top: 1000, behavior: 'instant' })
-  expect(h.scrollToFnCalls.at(-1)?.behavior).toBeUndefined()
 
   // Above-viewport resize adjustment (+200px)
   h.v.resizeItem(5, 250)
   expect(h.scrollToCalls.at(-1)).toEqual({ top: 1200, behavior: 'instant' })
-  expect(h.scrollToFnCalls.at(-1)?.behavior).toBeUndefined()
 
   // Prepend anchor sync (+500px) when sizer hasn't grown yet (clamps, then retries)
   h.el.scrollHeight = 1500 // max 1200 -> prepend to 1700 clamps, then retries when sizer grows
@@ -168,7 +153,6 @@ test('internal maintenance writes pass behavior instant to element.scrollTo and 
   h.v.setOptions({ ...h.v.options, getItemKey: (i) => ids[i]! })
   h.v._willUpdate()
   h.scrollToCalls.length = 0
-  h.scrollToFnCalls.length = 0
 
   const prepended = [
     ...Array.from({ length: 10 }, (_, i) => `pre-${i}`),
@@ -181,14 +165,12 @@ test('internal maintenance writes pass behavior instant to element.scrollTo and 
   })
   h.v._willUpdate()
   expect(h.scrollToCalls.at(-1)).toEqual({ top: 1700, behavior: 'instant' })
-  expect(h.scrollToFnCalls.at(-1)?.behavior).toBeUndefined()
 
   // Grow sizer and flush clamped adjustment retry
   h.scrollToCalls.length = 0
   h.el.scrollHeight = 5700
   h.v._willUpdate()
   expect(h.scrollToCalls.at(-1)).toEqual({ top: 1700, behavior: 'instant' })
-  expect(h.scrollToFnCalls.at(-1)?.behavior).toBeUndefined()
 
   // 2) Window resize adjustment
   const hw = makeHarness({ initialOffset: 1000, useWindow: true })
@@ -204,16 +186,14 @@ test('internal maintenance writes pass behavior instant to element.scrollTo and 
     hi.el._dispatch('touchend')
     hi.emitScroll(1040, true)
     hi.scrollToCalls.length = 0
-    hi.scrollToFnCalls.length = 0
     hi.v.resizeItem(5, 250) // held during momentum fling
     expect(hi.scrollToCalls).toHaveLength(0)
   })
   hi.expireTimers()
   expect(hi.scrollToCalls.at(-1)).toEqual({ top: 1240, behavior: 'instant' })
-  expect(hi.scrollToFnCalls.at(-1)?.behavior).toBeUndefined()
 })
 
-test('reconcileScroll retarget uses behavior instant for instant scrollToIndex', async () => {
+test('reconcileScroll retarget uses behavior instant for built-in scrollToFn', async () => {
   const h = makeHarness({ count: 100, viewport: 300, scrollHeight: 6000 })
   const onSettled = vi.fn()
 
@@ -225,7 +205,6 @@ test('reconcileScroll retarget uses behavior instant for instant scrollToIndex',
   h.v.resizeItem(48, 120)
   h.frame()
 
-  expect(h.scrollToFnCalls.at(-1)?.behavior).toBe('instant')
   expect(h.scrollToCalls.at(-1)).toEqual({ top: 2570, behavior: 'instant' })
 
   h.emitScroll(2570, false)
@@ -245,14 +224,12 @@ test('reconcileScroll keeps smooth while far and switches to instant on final ap
   h.emitScroll(1000, true)
   h.v.resizeItem(20, 120)
   h.frame()
-  expect(h.scrollToFnCalls.at(-1)?.behavior).toBe('smooth')
   expect(h.scrollToCalls.at(-1)).toEqual({ top: 5070, behavior: 'smooth' })
 
   // Within one viewport (<= 300px): final approach retarget switches to instant
   h.emitScroll(4900, true)
   h.v.resizeItem(98, 120)
   h.frame()
-  expect(h.scrollToFnCalls.at(-1)?.behavior).toBe('instant')
   expect(h.scrollToCalls.at(-1)).toEqual({ top: 5140, behavior: 'instant' })
 })
 
@@ -268,11 +245,9 @@ test('reconcileScroll final exact landing write uses behavior instant', async ()
   h.emitScroll(999.5, false)
 
   h.scrollToCalls.length = 0
-  h.scrollToFnCalls.length = 0
   h.frame()
   h.frame()
 
-  expect(h.scrollToFnCalls.at(-1)?.behavior).toBe('instant')
   expect(h.scrollToCalls.at(-1)).toEqual({ top: 1000, behavior: 'instant' })
   await Promise.resolve()
   expect(onSettled).toHaveBeenCalledWith(true)
@@ -296,11 +271,48 @@ test('reconcileScroll instant off-target correction uses behavior instant', () =
   h.emitScroll(h.el.scrollTop, false)
 
   h.scrollToCalls.length = 0
-  h.scrollToFnCalls.length = 0
   h.frame()
 
-  expect(h.scrollToFnCalls.at(-1)?.behavior).toBe('instant')
   expect(h.scrollToCalls.at(-1)).toEqual({ top: target, behavior: 'instant' })
+})
+
+test('custom scrollToFn keeps auto on reconcile and undefined on internal maintenance writes', async () => {
+  const h = makeHarness({ count: 100, viewport: 300, scrollHeight: 6000 })
+  const seenBehaviors: Array<ScrollBehavior | undefined> = []
+  h.v.setOptions({
+    ...h.v.options,
+    // Custom scrollToFn handling only the documented 'auto' and 'smooth' branches.
+    scrollToFn: (offset, { adjustments = 0, behavior }) => {
+      seenBehaviors.push(behavior)
+      if (behavior === 'auto' || behavior === 'smooth' || behavior == null) {
+        const next = Math.max(0, offset + adjustments)
+        h.el.scrollTop = next
+      }
+    },
+  })
+
+  const onSettled = vi.fn()
+  h.v.scrollToIndex(50, { align: 'start', onSettled })
+  expect(h.el.scrollTop).toBe(2500)
+  h.emitScroll(2500, false)
+
+  // Resize row above target so reconcileScroll retargets
+  h.v.resizeItem(48, 120)
+  h.frame()
+  expect(seenBehaviors.at(-1)).toBe('auto')
+  expect(h.el.scrollTop).toBe(2570)
+  h.emitScroll(2570, false)
+
+  h.frame()
+  h.frame()
+  await Promise.resolve()
+  expect(onSettled).toHaveBeenCalledWith(true)
+
+  // Internal maintenance write still passes behavior: undefined to custom scrollToFn
+  seenBehaviors.length = 0
+  h.v.resizeItem(5, 250)
+  expect(seenBehaviors.at(-1)).toBeUndefined()
+  expect(h.el.scrollTop).toBe(2770)
 })
 
 test('public scroll commands preserve explicit and default behavior on initial write', () => {

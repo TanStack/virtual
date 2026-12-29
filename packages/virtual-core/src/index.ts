@@ -337,7 +337,7 @@ const scrollWithAdjustments = <
     [options.horizontal ? 'left' : 'top']: isRtl
       ? -adjustedOffset
       : adjustedOffset,
-    behavior: behavior ?? 'instant',
+    behavior,
   })
 }
 
@@ -2002,7 +2002,9 @@ export class Virtualizer<
         const state = this.scrollState
         state.reached = true
         if (this.getScrollOffset() !== targetOffset) {
-          this._scrollToOffset(targetOffset, { behavior: 'instant' })
+          this._scrollToOffset(targetOffset, {
+            behavior: this._instantScrollBehavior(),
+          })
         }
         if (this.scrollState === state) this.scrollState = null
         return
@@ -2016,8 +2018,9 @@ export class Virtualizer<
         // to immediately snap to 'auto' — visibly jarring on long
         // scroll-to-index calls. Now: keep smooth while we're still far
         // (more than a viewport) from the new target. Only fall back to
-        // 'instant' for the final approach, so the user sees one continuous
-        // motion that smoothly adjusts its endpoint as measurements arrive.
+        // instant scrolling for the final approach, so the user sees one
+        // continuous motion that smoothly adjusts its endpoint as measurements
+        // arrive.
         const viewport = this.getSize() || 600
         const distance = Math.abs(targetOffset - this.getScrollOffset())
         const keepSmooth =
@@ -2046,7 +2049,7 @@ export class Virtualizer<
         // target over it.
         this._clampedAdjustment = null
         this._scrollToOffset(targetOffset, {
-          behavior: keepSmooth ? 'smooth' : 'instant',
+          behavior: keepSmooth ? 'smooth' : this._instantScrollBehavior(),
         })
       } else if (
         // A correction moved the element and not the target: a row in
@@ -2058,7 +2061,9 @@ export class Virtualizer<
         this._canWriteScroll()
       ) {
         this._clampedAdjustment = null
-        this._scrollToOffset(targetOffset, { behavior: 'instant' })
+        this._scrollToOffset(targetOffset, {
+          behavior: this._instantScrollBehavior(),
+        })
       }
     }
 
@@ -3673,6 +3678,13 @@ export class Virtualizer<
     return snapshot
   }
 
+  private _usesBuiltInScroll = () =>
+    this.options.scrollToFn === elementScroll ||
+    this.options.scrollToFn === windowScroll
+
+  private _instantScrollBehavior = (): ScrollBehavior =>
+    this._usesBuiltInScroll() ? 'instant' : 'auto'
+
   private _scrollToOffset = (
     offset: number,
     {
@@ -3685,11 +3697,13 @@ export class Virtualizer<
       smooth: behavior === 'smooth',
     }
     this.pendingWrite = write
+    const effectiveBehavior =
+      behavior === undefined && this._usesBuiltInScroll() ? 'instant' : behavior
     // The element sits `_holdOffset` behind the layout while a correction
     // is held; `target` and the read-back stay in layout coordinates.
     this.options.scrollToFn(
       offset - this._holdOffset,
-      { behavior, adjustments },
+      { behavior: effectiveBehavior, adjustments },
       this,
     )
     // Where the write left the element: clamped, ignored, or not landed yet.
