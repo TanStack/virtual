@@ -450,10 +450,11 @@ type ScrollState = {
   stableFrames: number
   phase: ScrollPhase
 
-  // `ScrollToOptions.onSettled`, and what to call it with: `reached` is set where
-  // a command is retired at its target, and is false for every other end.
+  // An anchor can retire the command before its index names a different row.
+  // Otherwise check the final landing when the command ends.
   onSettled?: (reached: boolean) => void
   reached?: boolean
+  landingOffset?: number
 
   // A `queued` command's view of the fling it waits for: the scroll events
   // since it was queued, at most the last 200ms (`flingSpedUp`,
@@ -544,7 +545,10 @@ export class Virtualizer<
       this.remeasureMountedRows()
     }
     if (prev !== null && prev !== next && prev.onSettled) {
-      const { onSettled, reached = false } = prev
+      const { onSettled, landingOffset } = prev
+      const reached =
+        prev.reached ??
+        (landingOffset !== undefined && this._reachedIndex(prev, landingOffset))
       queueMicrotask(() => onSettled(reached))
     }
   }
@@ -2000,18 +2004,7 @@ export class Virtualizer<
         // The write below can end or replace the command where scroll events
         // are delivered synchronously, so it is retired through `state`.
         const state = this.scrollState
-        state.reached = true
-        if (state.onSettled && state.index != null && !state.toEnd) {
-          // A resize can move the row without changing the clamped offset.
-          // Recheck a short sizer only if the row is completely out of view.
-          const index = Math.min(state.index, this.options.count - 1)
-          const item = this.measurementsCache[index]
-          const inView =
-            item &&
-            item.start < targetOffset + this.getSize() &&
-            item.end > targetOffset
-          state.reached = inView || !this._isShortOfLayout(state, targetOffset)
-        }
+        state.landingOffset = targetOffset
         if (this.getScrollOffset() !== targetOffset) {
           this._scrollToOffset(targetOffset, { behavior: 'auto' })
         }
@@ -3306,6 +3299,52 @@ export class Virtualizer<
     }
   }
 
+  private _reachedIndex(state: ScrollState, targetOffset: number) {
+    if (state.index == null || state.toEnd) return true
+    const index = Math.min(state.index, this.options.count - 1)
+    const item = this.measurementsCache[index]
+    const size = this.getSize()
+    let start = targetOffset
+    // A browser can round the last write across a viewport edge.
+    if (
+      item &&
+      (approxEqual(item.start, start + size) || approxEqual(item.end, start))
+    ) {
+      const raw = this._readElementOffset()
+      if (raw !== null) {
+        const actual = this._toLayoutOffset(raw)
+        // Ignore float noise at a shared edge and unrelated observer offsets.
+        if (approxEqual(actual, start) && Math.abs(actual - start) > 0.01)
+          start = actual
+      }
+    }
+    // A short sizer can leave the row in overscan, or a resize can
+    // move it out of view without changing the clamped offset.
+    if (
+      !item ||
+      Math.min(item.end, start + size) <= Math.max(item.start, start)
+    ) {
+      return !this._isShortOfLayout(state, targetOffset)
+    }
+    // The rendered range follows the observed offset, which can lag a final write.
+    if (
+      start === this.getScrollOffset() &&
+      this.options.rangeExtractor === defaultRangeExtractor
+    ) {
+      return true
+    }
+    if (!this._isShortOfLayout(state, targetOffset)) return true
+
+    // getVirtualIndexes also acknowledges a range change for the adapter.
+    // Settling a command must not consume its next onChange.
+    const range = this.calculateRange()
+    const { rangeExtractor, overscan, count, lanes } = this.options
+    return (
+      !!range &&
+      rangeExtractor({ ...range, overscan, count, lanes }).includes(index)
+    )
+  }
+
   private _isShortOfLayout = (
     target: Pick<ScrollState, 'index' | 'align' | 'autoEdge' | 'toEnd'>,
     offset: number,
@@ -3528,7 +3567,7 @@ export class Virtualizer<
       this._clampedAdjustment = null
       offset = Math.min(offset, Math.max(this.getMaxScrollOffset(), 0))
     }
-    this.scrollState = {
+    const state: ScrollState = {
       ...target,
       startedAt: this.now(),
       lastTargetOffset: offset,
@@ -3541,6 +3580,9 @@ export class Virtualizer<
       ),
       onSettled,
     }
+    this.scrollState = state
+    // Checking the previous command's rendered range can start a newer one.
+    if (this.scrollState !== state) return
     this._scrollToOffset(offset, { behavior })
     this.scheduleScrollReconcile()
   }

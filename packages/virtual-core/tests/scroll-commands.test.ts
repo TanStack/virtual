@@ -3501,6 +3501,192 @@ test('onSettled: a clamped row in overscan alone is not reached', async () => {
   expect(onSettled).toHaveBeenCalledWith(false)
 })
 
+test.each([
+  { paddingStart: 0.8, paddingEnd: 19.4, at: 501, overscan: 1, reached: true },
+  { paddingStart: 0.2, paddingEnd: 19.6, at: 500, overscan: 1, reached: false },
+  { paddingStart: 0.8, paddingEnd: 19.4, at: 501, overscan: 0, reached: false },
+  {
+    paddingStart: 0.6,
+    paddingEnd: 19.4,
+    at: Math.fround(500.6),
+    overscan: 1,
+    reached: false,
+  },
+])(
+  'onSettled: a short sizer rounded to $at with overscan $overscan and padding $paddingStart',
+  async ({ paddingStart, paddingEnd, at, overscan, reached }) => {
+    const onSettled = vi.fn()
+    const { v, el, scroll, frames } = setupHandDrivenScroll({
+      count: 15,
+      paddingStart,
+      paddingEnd,
+      overscan,
+    })
+    el.scrollHeight = 720
+    v.scrollToIndex(14, { align: 'end', onSettled })
+    // The observer keeps the exact target even when the element rounds it.
+    el.scrollTop = at
+    scroll(at, true)
+    frames(2)
+    await microtasks()
+
+    expect(v.scrollOffset).toBe(520 - paddingEnd)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(reached)
+  },
+)
+
+test('onSettled: the final write can move a smooth scroll past the row', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frames } = setupHandDrivenScroll({
+    count: 15,
+    paddingStart: 0.8,
+    paddingEnd: 19.4,
+  })
+  el.scrollHeight = 720
+  v.scrollToIndex(14, { align: 'end', behavior: 'smooth', onSettled })
+  scroll(510, true)
+  // Travelling back from 520, within a pixel but not yet at the final write.
+  el.scrollTop = 501.3
+  scroll(el.scrollTop, true)
+  frames(2)
+  await microtasks()
+
+  expect(el.scrollTop).toBe(500.6)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+})
+
+test('onSettled: the final write can precede the range update', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frames } = setupHandDrivenScroll({
+    count: 15,
+    paddingStart: 0.5,
+    paddingEnd: 19,
+    overscan: 0,
+  })
+  el.scrollHeight = 720
+  v.scrollToIndex(14, { align: 'end', behavior: 'smooth', onSettled })
+  scroll(450, true)
+  el.scrollTop = 500
+  scroll(el.scrollTop, true)
+  frames(2)
+  await microtasks()
+
+  // Half a pixel would be visible at 501, but the range still follows 500.
+  expect(el.scrollTop).toBe(501)
+  expect(v.getVirtualIndexes()).not.toContain(14)
+  expect(onSettled).toHaveBeenCalledWith(false)
+})
+
+test('onSettled: a collapsed viewport cannot show a clamped target', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frames } = setupHandDrivenScroll({
+    count: 15,
+    observeElementRect: (_v, cb) => {
+      cb({ width: 400, height: 0 })
+      return () => {}
+    },
+  })
+  el.clientHeight = el.offsetHeight = 0
+  el.scrollHeight = 720
+  v.scrollToIndex(14, { align: 'end', onSettled })
+  scroll(el.scrollTop, true)
+  frames(2)
+  await microtasks()
+
+  expect(v.getVirtualItems()).toHaveLength(0)
+  expect(onSettled).toHaveBeenCalledWith(false)
+})
+
+test.each([0, 1])(
+  'onSettled: a clamped row with height %i needs a visible part',
+  async (size) => {
+    const onSettled = vi.fn()
+    const { v, el, scroll, frames } = setupHandDrivenScroll({
+      estimateSize: (i) => (i === 14 ? size : 50),
+    })
+    el.scrollHeight = 720
+    v.scrollToIndex(14, { align: 'start', onSettled })
+    scroll(el.scrollTop, true)
+    frames(2)
+    await microtasks()
+
+    expect(v.getVirtualIndexes()).toContain(14)
+    expect(onSettled).toHaveBeenCalledWith(size > 0)
+  },
+)
+
+test('onSettled: a command replaced while checking the range must not write', async () => {
+  const first = vi.fn()
+  const replaced = vi.fn()
+  const last = vi.fn()
+  let landing = false
+  const { v, el, scroll, frames } = setupHandDrivenScroll({
+    count: 15,
+    scrollToFn: (offset) => {
+      if (landing) {
+        el.scrollTop = offset
+        scroll(offset, true)
+      }
+    },
+    onChange: (instance) => {
+      if (landing && instance.scrollOffset === 520) {
+        instance.scrollToOffset(200, { onSettled: replaced })
+      }
+    },
+    rangeExtractor: () => {
+      v.scrollToOffset(0, { onSettled: last })
+      return [10, 11, 12, 13]
+    },
+  })
+  el.scrollHeight = 720
+  v.scrollToIndex(14, { align: 'start', behavior: 'smooth', onSettled: first })
+  scroll(515, true)
+  scroll(519, true)
+  scroll(519, false)
+  // The final write starts the second command, and checking the first
+  // command's rendered range starts the third.
+  landing = true
+  frames()
+  await microtasks()
+
+  expect(el.scrollTop).toBe(0)
+  expect(first).toHaveBeenCalledWith(false)
+  expect(replaced).toHaveBeenCalledWith(false)
+  expect(last).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: checking for a rounded landing does not consume a range change', async () => {
+  const onSettled = vi.fn()
+  let drawn: Array<number> = []
+  const { v, el, scroll, frame } = setupHandDrivenScroll({
+    count: 15,
+    paddingStart: 61,
+    paddingEnd: 19.4,
+    overscan: 0,
+    onChange: (instance) => {
+      drawn = instance.getVirtualItems().map((item) => item.index)
+    },
+  })
+  el.scrollHeight = 720
+  v.scrollToIndex(14, { align: 'end', onSettled })
+  el.scrollTop = 501
+  scroll(501, true)
+  frame()
+  expect(drawn).toEqual([8, 9, 10, 11, 12])
+
+  // The clamped target is unchanged but a different set of rows now fits.
+  v.setOptions({ ...v.options, paddingStart: 0.8 })
+  frame()
+  el.scrollTop = 500
+  scroll(500, true)
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledWith(false)
+  expect(drawn).toEqual([9, 10, 11, 12, 13])
+})
+
 test('onSettled: a resize can move the row out of view without moving the target offset', async () => {
   const onSettled = vi.fn()
   const { v, el, scroll, frame } = setupHandDrivenScroll()
