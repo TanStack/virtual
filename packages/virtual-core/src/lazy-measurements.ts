@@ -3,8 +3,8 @@
 // first indexed read, replacing the stored key. Saves the per-item object
 // allocation at large list counts where most items are never visible.
 
-import { getItemStart } from './offset-tree'
-import type { SingleLaneOffsets } from './offset-tree'
+import { getItemStart } from './offset-blocks'
+import type { SingleLaneOffsets } from './offset-blocks'
 import type { Key, VirtualItem } from './index'
 
 export function getMeasurementKey<TKey extends Key>(

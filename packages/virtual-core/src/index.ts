@@ -6,8 +6,8 @@ import {
   createOffsets,
   flattenOffsets,
   getItemStart,
-  shiftInTree,
-} from './offset-tree'
+  shiftInBlocks,
+} from './offset-blocks'
 import { approxEqual, debounce, memo, notUndefined } from './utils'
 import {
   classifyScrollEvent,
@@ -21,7 +21,7 @@ import {
   isWebKit,
   momentumOverridesWrites,
 } from './ios-gesture'
-import type { SingleLaneOffsets } from './offset-tree'
+import type { SingleLaneOffsets } from './offset-blocks'
 import type { ScrollPhase, ScrollSample } from './scroll-classifier'
 
 export { _resetIOSDetectionForTests } from './ios-gesture'
@@ -2296,7 +2296,7 @@ export class Virtualizer<
           return delta
         })
         // A start moves by the deltas of the resized items before it.
-        if (!shiftInTree(offsets, indices, deltas, count)) {
+        if (!shiftInBlocks(offsets, indices, deltas, count)) {
           let shift = 0
           for (let k = 0; k < indices.length; k++) {
             shift += deltas[k]!
@@ -2325,17 +2325,23 @@ export class Virtualizer<
         // Reuse flat backing if large enough; else grow (preserving data
         // before `min` to mirror the slice-and-rebuild contract).
         const need = count * 2
-        let offsets = this._singleLaneMeasurements?.offsets
+        const prev = this._singleLaneMeasurements
+        let offsets = prev?.offsets
         // Rows this build has not written yet, or never writes, must keep their
         // shifts: `estimateSize` and views kept from before can still read them.
-        if (offsets) flattenOffsets(offsets)
+        if (offsets) flattenOffsets(offsets, prev!.items.length)
         if (!offsets || offsets.flat.length < need) {
           const next = new Float64Array(need)
           if (offsets && min > 0) next.set(offsets.flat.subarray(0, min * 2))
           offsets = createOffsets(next)
+        } else if (min === 0) {
+          // Fresh wrapper on a full rebuild so a saved view from a longer list
+          // never sees block shifts allocated for a later shrunk build.
+          offsets = createOffsets(offsets.flat)
+        } else {
+          offsets.walked = 0
+          offsets.reach = -1
         }
-        offsets.walked = 0
-        offsets.reach = -1
         const { flat } = offsets
 
         const items: Array<TKey | VirtualItem<TKey>> =
@@ -2975,15 +2981,19 @@ export class Virtualizer<
     // typed array during binary search to skip the Proxy.get materialization
     // per probe.
     const offsets = this._singleLaneMeasurements?.offsets
-    const useOffsets = this.options.lanes === 1 && offsets != null
-    const idx = findNearestBinarySearch(
-      0,
-      measurements.length - 1,
-      useOffsets
-        ? (i: number) => getItemStart(offsets, i)
-        : (i: number) => notUndefined(measurements[i]).start,
-      offset,
-    )
+    const idx =
+      this.options.lanes === 1 && offsets != null
+        ? findNearestBinarySearchOffsets(
+            offsets,
+            measurements.length - 1,
+            offset,
+          )
+        : findNearestBinarySearch(
+            0,
+            measurements.length - 1,
+            (i: number) => notUndefined(measurements[i]).start,
+            offset,
+          )
     return notUndefined(measurements[idx])
   }
 
@@ -3835,20 +3845,20 @@ const findNearestBinarySearch = (
   }
 }
 
-// Monomorphic variant for the single-lane offsets: until a resize shifts them,
-// reads start values directly from the Float64Array at stride 2 instead of
-// through a getter closure.
+// Monomorphic variant for the single-lane offsets: reads start values directly
+// from the Float64Array (plus O(1) block shift when active), avoiding closures.
 function findNearestBinarySearchOffsets(
-  offsets: SingleLaneOffsets,
+  { flat, shifts, blockBits }: SingleLaneOffsets,
   high: number,
   value: number,
 ) {
-  const { flat, shifts } = offsets
   let low = 0
   while (low <= high) {
     const middle = ((low + high) / 2) | 0
     const currentValue =
-      shifts === null ? flat[middle * 2]! : getItemStart(offsets, middle)
+      shifts === null
+        ? flat[middle * 2]!
+        : flat[middle * 2]! + shifts[middle >>> blockBits]!
 
     if (currentValue < value) {
       low = middle + 1
@@ -3886,15 +3896,26 @@ function calculateRangeImpl(
     const { flat, shifts } = offsets
     let endIndex = startIndex
     const limit = scrollOffset + outerSize
-    while (
-      endIndex < lastIndex &&
-      (shifts === null
-        ? flat[endIndex * 2]!
-        : getItemStart(offsets, endIndex)) +
-        flat[endIndex * 2 + 1]! <
-        limit
-    ) {
-      endIndex++
+    if (shifts === null) {
+      while (
+        endIndex < lastIndex &&
+        flat[endIndex * 2]! + flat[endIndex * 2 + 1]! < limit
+      ) {
+        endIndex++
+      }
+    } else {
+      const { blockBits } = offsets
+      const blockMask = (1 << blockBits) - 1
+      let shift = shifts[endIndex >>> blockBits]!
+      while (
+        endIndex < lastIndex &&
+        flat[endIndex * 2]! + shift + flat[endIndex * 2 + 1]! < limit
+      ) {
+        endIndex++
+        if ((endIndex & blockMask) === 0) {
+          shift = shifts[endIndex >>> blockBits]!
+        }
+      }
     }
     return { startIndex, endIndex }
   }

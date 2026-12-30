@@ -145,8 +145,9 @@ describe('shifting built offsets after resizes', () => {
   })
 
   it('rebuilds only the rows from the first resized one on', () => {
-    const keys = Array.from({ length: 50 }, (_, i) => `k${i}`)
-    const v = create({ ...plain, count: 50, gap: 3, paddingStart: 7 })
+    const count = 128
+    const keys = Array.from({ length: count }, (_, i) => `k${i}`)
+    const v = create({ ...plain, count, gap: 3, paddingStart: 7 })
     v.setOptions({ ...v.options, getItemKey: (i) => keys[i] as any })
     v._willUpdate()
     v.getTotalSize()
@@ -171,16 +172,16 @@ describe('shifting built offsets after resizes', () => {
       40: 9,
     }
     let start = 7
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < count; i++) {
       const size = resized[i] ?? 20 + ((i * 7) % 30)
-      if (i === 49) expect(v.getTotalSize()).toBe(start + size)
+      if (i === count - 1) expect(v.getTotalSize()).toBe(start + size)
       expect(v['getMeasurements']()[i]).toMatchObject({ start, size })
       start += size + 3
     }
     expect(v.measurementsCache[20]).toBe(before)
   })
 
-  it('writes O(log n) offsets for one resized row', () => {
+  it('writes O(sqrt n) offsets for one resized row', () => {
     const v = create({ ...plain, count: 4096 }, () => 20)
     v.getTotalSize()
     // The first one shifts every start in place.
@@ -205,11 +206,70 @@ describe('shifting built offsets after resizes', () => {
 
     expect(v.getTotalSize()).toBe(4096 * 20 + 30)
     expect(v.measurementsCache[4095]!.start).toBe(4095 * 20 + 30)
-    // The size, and one node per power of two below 4096.
-    expect(writes).toBe(1 + 12)
+    // 1 size write + 63 intra-block starts + 63 inter-block shifts (blockSize = 64).
+    expect(writes).toBe(1 + 63 + 63)
   })
 
-  it('starts the tree only after shifting as many starts as there are rows', () => {
+  it('updates shifts in one pass for a 30-row batch in one block', () => {
+    const count = 50_000
+    const v = create({ ...plain, count }, () => 20)
+    v.getTotalSize()
+    v.resizeItem(0, 30)
+    v.getTotalSize()
+    v.resizeItem(0, 40)
+    v.getTotalSize()
+    const { offsets } = v['_singleLaneMeasurements']!
+    expect(offsets.shifts).not.toBeNull()
+    expect(offsets.blockBits).toBe(8)
+
+    let flatWrites = 0
+    let shiftWrites = 0
+    const counted = (target: Float64Array, onWrite: () => void) =>
+      new Proxy(target, {
+        get: (_, prop) => Reflect.get(target, prop),
+        set: (_, prop, value) => {
+          onWrite()
+          return Reflect.set(target, prop, value)
+        },
+      })
+    offsets.flat = counted(offsets.flat, () => {
+      flatWrites++
+    })
+    offsets.shifts = counted(offsets.shifts!, () => {
+      shiftWrites++
+    })
+
+    for (let i = 0; i < 30; i++) {
+      v.resizeItem(i, 50)
+    }
+
+    // Row 0 changed from 40 -> 50 (+10); rows 1..29 changed from 20 -> 50 (+30 each).
+    // Total delta since initial 20px layout: row 0 is +30, rows 1..29 are +30 each = +900.
+    expect(v.getTotalSize()).toBe(count * 20 + 900)
+    expect(v.measurementsCache[0]!.start).toBe(0)
+    expect(v.measurementsCache[30]!.start).toBe(30 * 50)
+    expect(v.measurementsCache[256]!.start).toBe(30 * 50 + (256 - 30) * 20)
+    expect(v.measurementsCache[count - 1]!.start).toBe(
+      30 * 50 + (count - 1 - 30) * 20,
+    )
+    // Only 1 pass over shifts[1..195], and 30 sizes + 255 intra-block starts.
+    expect(shiftWrites).toBe(195)
+    expect(flatWrites).toBe(30 + 255)
+  })
+
+  it('keeps small lists on the flat walk without allocating shifts', () => {
+    const v = create({ ...plain, count: 64 }, () => 10)
+    v.getTotalSize()
+    for (let size = 11; size <= 15; size++) {
+      v.resizeItem(0, size)
+      v.getTotalSize()
+    }
+    expect(v['_singleLaneMeasurements']!.offsets.shifts).toBeNull()
+    expect(v.getTotalSize()).toBe(64 * 10 + 5)
+    expect(v.measurementsCache[63]!.start).toBe(63 * 10 + 5)
+  })
+
+  it('starts block shifts only after shifting as many starts as there are rows', () => {
     const v = create({ ...plain, count: 1000 }, () => 10)
     v.getTotalSize()
     const { offsets } = v['_singleLaneMeasurements']!
@@ -231,7 +291,7 @@ describe('shifting built offsets after resizes', () => {
   })
 
   it('keeps the offsets of a view saved before the list shrank', () => {
-    const v = create({ ...plain, count: 8 }, () => 10)
+    const v = create({ ...plain, count: 128 }, () => 10)
     v.getTotalSize()
     const resize = (size: number) => {
       v.resizeItem(0, size)
@@ -244,17 +304,40 @@ describe('shifting built offsets after resizes', () => {
 
     setLayout(v, { ...plain, count: 4 })
     v.getTotalSize()
-    expect(saved[6]).toMatchObject({ start: 62, end: 72 })
+    expect(saved[100]).toMatchObject({ start: 1002, end: 1012 })
     resize(13)
     resize(14)
+    expect(saved[127]).toMatchObject({ start: 1272, end: 1282 })
+  })
+
+  it('keeps a saved view intact when shrinking to a still-block-shifted list', () => {
+    const v = create({ ...plain, count: 200 }, () => 10)
+    v.getTotalSize()
+    const saved = v.measurementsCache
+
+    setLayout(v, { ...plain, count: 100 })
+    v.getTotalSize()
+    v.resizeItem(0, 20)
+    v.getTotalSize()
+    v.resizeItem(0, 30)
+    v.getTotalSize()
     expect(v['_singleLaneMeasurements']!.offsets.shifts).not.toBeNull()
-    expect(saved[7]).toMatchObject({ start: 72, end: 82 })
+    // Row 110 sits inside [100, 127], which is the partial last block of count=100.
+    expect(saved[110]).toMatchObject({ start: 1100, end: 1110 })
+    expect(saved[150]).toMatchObject({ start: 1500, end: 1510 })
+
+    // Flattening the shrunk list via a fractional resize must not touch saved rows >= 100.
+    v.resizeItem(0, 30.5)
+    v.getTotalSize()
+    expect(v['_singleLaneMeasurements']!.offsets.shifts).toBeNull()
+    expect(saved[111]).toMatchObject({ start: 1110, end: 1120 })
+    expect(saved[151]).toMatchObject({ start: 1510, end: 1520 })
   })
 
   it('lets estimateSize read the previous offsets during a rebuild', () => {
-    // The last row fills up a viewport of 100.
-    const v: Virtualizer<any, any> = create({ ...plain, count: 8 }, (i) =>
-      i === 7 ? 100 - (v?.measurementsCache[i]?.start ?? 90) : 10,
+    // The last row fills up a viewport of 1280.
+    const v: Virtualizer<any, any> = create({ ...plain, count: 128 }, (i) =>
+      i === 127 ? 1280 - (v?.measurementsCache[i]?.start ?? 1270) : 10,
     )
     for (const size of [11, 12]) {
       v.resizeItem(0, size)
@@ -263,7 +346,7 @@ describe('shifting built offsets after resizes', () => {
     expect(v['_singleLaneMeasurements']!.offsets.shifts).not.toBeNull()
 
     v.measure({ keepMeasured: true })
-    expect(v.getTotalSize()).toBe(100)
+    expect(v.getTotalSize()).toBe(1280)
   })
 
   // Fractional sums depend on the order of the additions, and rows are compared
