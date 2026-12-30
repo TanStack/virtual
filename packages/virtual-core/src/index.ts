@@ -2693,7 +2693,10 @@ export class Virtualizer<
     if (
       node.isConnected &&
       (!this.isScrolling || this.scrollState) &&
-      this.shouldMeasureDuringScroll(index)
+      this.shouldMeasureDuringScroll(index) &&
+      // SVG and MathML have no offset size. Let the RO give the first size.
+      (this.options.measureElement !== measureElement ||
+        (this.options.horizontal ? 'offsetWidth' : 'offsetHeight') in node)
     ) {
       this.resizeItem(index, this.options.measureElement(node, undefined, this))
     }

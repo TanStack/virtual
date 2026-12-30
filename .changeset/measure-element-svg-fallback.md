@@ -2,4 +2,4 @@
 '@tanstack/virtual-core': patch
 ---
 
-Fall back to `getBoundingClientRect()` in default `measureElement` when `offsetWidth`/`offsetHeight` are missing (such as on `SVGElement` and `MathMLElement`), preventing `undefined` sizes from poisoning `scrollOffset` to `NaN` and resetting scroll position to `0`.
+Skip synchronous measurement in `Virtualizer.measureElement` when using the default `measureElement` on elements without `offsetWidth`/`offsetHeight` (such as `SVGElement` and `MathMLElement`), letting `ResizeObserver` deliver the first layout-space size instead of reading `undefined` (`NaN` scroll reset) or a CSS-scaled bounding rect, while keeping the `getBoundingClientRect()` fallback in `measureElement` when `borderBoxSize` is unavailable.
