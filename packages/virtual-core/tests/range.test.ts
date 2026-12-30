@@ -472,3 +472,152 @@ test('a list measured smaller after it was drawn still renders its last viewport
     35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
   ])
 })
+
+// ─── Scrolling within the same rows (lanes === 1) ────────────────────────────
+
+const makeScrolled = (
+  options: {
+    sizes: Array<number>
+    count?: number
+    gap?: number
+  },
+  offset = 0,
+  height = 90,
+) =>
+  new Virtualizer({
+    count: options.count ?? 60,
+    gap: options.gap,
+    overscan: 0,
+    estimateSize: (index) => options.sizes[index % options.sizes.length]!,
+    initialRect: { width: 300, height },
+    initialOffset: offset,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+test('scrolling within the same rows returns the same range, indexes and items', () => {
+  const v = makeScrolled({ sizes: [30] }, 5)
+  const range = v.calculateRange()
+  const indexes = v.getVirtualIndexes()
+  const items = v.getVirtualItems()
+  expect(range).toEqual({ startIndex: 0, endIndex: 3 })
+
+  for (const offset of [6, 17.5, 29.5]) {
+    v.scrollOffset = offset
+    expect(v.calculateRange()).toBe(range)
+    expect(v.getVirtualIndexes()).toBe(indexes)
+    expect(v.getVirtualItems()).toBe(items)
+  }
+
+  v.scrollOffset = 30
+  expect(v.calculateRange()).toEqual({ startIndex: 1, endIndex: 3 })
+  v.scrollOffset = 31
+  expect(v.calculateRange()).toEqual({ startIndex: 1, endIndex: 4 })
+  v.scrollOffset = 29
+  expect(v.calculateRange()).toEqual({ startIndex: 0, endIndex: 3 })
+})
+
+test.each([
+  { name: 'equal rows', sizes: [30] },
+  { name: 'rows with no height', sizes: [0, 0, 20, 0, 30, 0, 0, 0] },
+  { name: 'fractional rows', sizes: [10.1, 20.2, 0.3] },
+  // The gap is larger than the short rows, so some starts go backward.
+  { name: 'a negative gap', sizes: [100, 10, 10, 50], gap: -20 },
+])(
+  'a scrolled virtualizer finds the range a new one does: $name',
+  ({ sizes, gap }) => {
+    const v = makeScrolled({ sizes, gap })
+    const offsets: Array<number> = []
+    for (let offset = -2; offset < 320; offset += 1) offsets.push(offset)
+    for (let offset = 320; offset > 0; offset -= 3.5) offsets.push(offset)
+
+    for (const offset of offsets) {
+      // A resized viewport moves the end of the range alone.
+      for (const height of [90, 97, 0, 90]) {
+        v.scrollOffset = offset
+        v.scrollRect = { width: 300, height }
+        const fresh = makeScrolled({ sizes, gap }, offset, height)
+        expect(v.calculateRange()).toEqual(fresh.calculateRange())
+        expect(v.range).toEqual(fresh.range)
+        expect(v.getVirtualItems()).toEqual(fresh.getVirtualItems())
+      }
+    }
+  },
+)
+
+test('resizing a row moves the range at the same offset', () => {
+  const v = makeScrolled({ sizes: [30] }, 45)
+  expect(v.getVirtualIndexes()).toEqual([1, 2, 3, 4])
+  v.scrollOffset = 46
+  v.resizeItem(3, 100)
+  expect(v.getVirtualIndexes()).toEqual([1, 2, 3])
+  expect(v.getVirtualItems()[2]).toMatchObject({ start: 90, end: 190 })
+})
+
+test('a held correction shifts the items of an unchanged range', () => {
+  const v = makeScrolled({ sizes: [30] }, 45)
+  const starts = () => v.getVirtualItems().map((item) => item.start)
+  const indexes = v.getVirtualIndexes()
+  expect(starts()).toEqual([30, 60, 90, 120])
+  v['_holdOffset'] = 20
+  expect(starts()).toEqual([10, 40, 70, 100])
+  expect(v.getVirtualIndexes()).toBe(indexes)
+  v['_holdOffset'] = 0
+  expect(starts()).toEqual([30, 60, 90, 120])
+})
+
+test('an initialOffset callback that changes the layout gets the range for the new one', () => {
+  let size = 30
+  const v = new Virtualizer({
+    count: 10,
+    overscan: 0,
+    estimateSize: () => size,
+    initialRect: { width: 300, height: 60 },
+    initialOffset: (instance) => {
+      size = 10
+      instance.measure({ keepMeasured: true })
+      return 40
+    },
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+  expect(v.getVirtualIndexes()).toEqual([4, 5, 6, 7, 8, 9])
+})
+
+test.each([{ enabled: false }, { lanes: 2 }, { count: 0 }])(
+  'the last single-lane range does not outlive its layout: %o',
+  (change) => {
+    const v = makeScrolled({ sizes: [30] }, 45)
+    v.getVirtualItems()
+    expect(v['_singleLaneRange']).not.toBeNull()
+    v.setOptions({ ...v.options, ...change })
+    v.getVirtualItems()
+    expect(v['_singleLaneRange']).toBeNull()
+  },
+)
+
+test('updateDeps marks the given deps as already computed', () => {
+  const v = makeScrolled({ sizes: [30] }, 45)
+  const indexes = v.getVirtualIndexes()
+  const items = v.getVirtualItems()
+  const range = v.calculateRange()
+  const { rangeExtractor, overscan, count, lanes } = v.options
+
+  v.scrollOffset = 75
+  const measurements = v['getMeasurements']()
+  v.calculateRange.updateDeps([measurements, 90, 75, lanes, 1800, 0])
+  expect(v.calculateRange()).toBe(range)
+
+  v.scrollOffset = 105
+  expect(v.calculateRange()).toEqual({ startIndex: 3, endIndex: 6 })
+  v.getVirtualIndexes.updateDeps([rangeExtractor, overscan, count, 3, 6, lanes])
+  expect(v.getVirtualIndexes()).toBe(indexes)
+
+  v['_holdOffset'] = 20
+  v.getVirtualItems.updateDeps([indexes, measurements, 20])
+  expect(v.getVirtualItems()).toBe(items)
+})
