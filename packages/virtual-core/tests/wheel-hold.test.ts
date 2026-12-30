@@ -317,6 +317,58 @@ test('WebKit (#1410): wheel timer expiring mid-travel keeps row shift while smoo
     h.scroll(true, 0)
     expectLandedAtTop(h)
   }))
+test.each([false, true])(
+  'WebKit (#1410): replacement command owns its offset after a re-aim notification (cancelled=%s)',
+  (cancelReplacement) =>
+    withUserAgent(SAFARI, () => {
+      const h = smoothScrollHeldInBounce(false)
+      h.scroll(true, 150)
+      let replaced = false
+      h.v.setOptions({
+        ...h.v.options,
+        onChange: () => {
+          if (replaced) return
+          replaced = true
+          h.v.scrollToOffset(1500)
+          h.scroll(true)
+          if (cancelReplacement) h.v.cancelScroll()
+        },
+      })
+      h.expireTail()
+      expect(replaced).toBe(true)
+      h.scroll(true)
+      expect([h.el.scrollTop, h.v['_holdOffset']]).toEqual([1500, 0])
+      expect(h.writes).not.toContain(2100)
+    }),
+)
+
+test('WebKit (#1410): synchronous rendering stays at the held position on cancellation', () =>
+  withUserAgent(SAFARI, () => {
+    const h = smoothScrollHeldInBounce(false)
+    h.scroll(true, 150)
+    const snapshot = () => ({
+      rows: h.v.getVirtualItems().map(({ index, start }) => [index, start]),
+      total: h.v.getTotalSize(),
+    })
+    const before = snapshot()
+    let rendered = before
+    let cancelled = false
+    h.v.setOptions({
+      ...h.v.options,
+      onChange: () => {
+        rendered = snapshot()
+        if (cancelled) return
+        cancelled = true
+        h.v.cancelScroll()
+      },
+    })
+    h.expireTail()
+    expect(cancelled).toBe(true)
+    expect(h.v.scrollState).toBeNull()
+    expect(h.writes).toEqual([])
+    expect(rendered).toEqual(before)
+  }))
+
 test('WebKit (#1410): target above hold releases hold when element reaches shifted target', () =>
   withUserAgent(SAFARI, () => {
     const h = endAnchoredAt2000()

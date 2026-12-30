@@ -527,6 +527,7 @@ export class Virtualizer<
   targetWindow: (Window & typeof globalThis) | null = null
   isScrolling = false
   private _scrollState: ScrollState | null = null
+  private _scrollCommandVersion = 0
   // The in-flight command. Assigning here is the one way a command ends,
   // whichever code path ends it, so its `onSettled` is called from the setter. A
   // microtask keeps it out of the operation that ended the command, which
@@ -538,6 +539,7 @@ export class Virtualizer<
     const prev = this._scrollState
     this._scrollState = next
     if (prev !== next) {
+      if (next !== null) this._scrollCommandVersion++
       this._wheelReaimOwed = false
       this._wheelReaimSent = false
     }
@@ -1937,6 +1939,8 @@ export class Virtualizer<
       if (this.scrollOffset !== null) {
         this.scrollOffset = unheldOffset
       }
+      const commandVersion = this._scrollCommandVersion
+      const scrollElement = this.scrollElement
       this.notify(sync)
       if (
         this.scrollState === state &&
@@ -1954,11 +1958,20 @@ export class Virtualizer<
         this.remeasureMountedRows()
         this._clampedAdjustment = null
         this._scrollToOffset(freshTarget, { behavior: 'auto' })
-      } else if (prevHold !== 0) {
+      } else if (
+        prevHold !== 0 &&
+        this._scrollCommandVersion === commandVersion &&
+        this.scrollElement === scrollElement &&
+        this.options.enabled
+      ) {
+        // A replacement command owns its position, even if it already ended.
+        // If the old command was cancelled, restore the held layout and let
+        // synchronous consumers restore the rows they drew in the first notify.
         this._holdOffset = prevHold
         if (this.scrollOffset !== null) {
           this.scrollOffset = unheldOffset + prevHold
         }
+        this.notify(sync)
       }
       return
     }
