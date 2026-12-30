@@ -1,7 +1,8 @@
-// Lazy materialization for the lanes===1 fast path. Backed by a
-// Float64Array (stride 2: start, size, …); VirtualItems are constructed on
-// first indexed read, replacing the stored key. Saves the per-item object
-// allocation at large list counts where most items are never visible.
+// Lazy materialization of the measurements. Backed by a Float64Array (stride
+// 2: start, size, …), and with lanes > 1 an Int32Array of each item's lane;
+// VirtualItems are constructed on first indexed read, replacing the stored
+// key. Saves the per-item object allocation at large list counts where most
+// items are never visible.
 
 import type { Key, VirtualItem } from './index'
 
@@ -17,6 +18,7 @@ export function createLazyMeasurementsView<TKey extends Key>(
   cache: Array<VirtualItem<TKey> | TKey>,
   flat: Float64Array,
   built: Array<number>,
+  lanes?: Int32Array,
 ): Array<VirtualItem<TKey>> {
   const count = cache.length
   return new Proxy(cache, {
@@ -36,7 +38,7 @@ export function createLazyMeasurementsView<TKey extends Key>(
                 start: s,
                 size: flat[i * 2 + 1]!,
                 end: s + flat[i * 2 + 1]!,
-                lane: 0,
+                lane: lanes ? lanes[i]! : 0,
               }
               built.push(i)
             }

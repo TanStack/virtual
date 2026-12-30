@@ -491,7 +491,7 @@ test("should cache lanes immediately when laneAssignmentMode is 'estimate' (defa
 
   virtualizer['getMeasurements']()
 
-  expect(virtualizer['laneAssignments'].size).toBe(4)
+  expect(virtualizer['cachedLaneCount']).toBe(4)
 })
 
 // ─── setOptions behavioral contract ──────────────────────────────────────────
@@ -689,7 +689,7 @@ test('takeSnapshot: returns measured items only, restorable via initialMeasureme
   expect(m2[5]!.size).toBe(50)
 })
 
-test('takeSnapshot: builds VirtualItems only for measured items on the lazy path', () => {
+test('takeSnapshot: does not build VirtualItems in the lazy view', () => {
   const v = new Virtualizer({
     count: 100_000,
     estimateSize: () => 50,
@@ -706,7 +706,7 @@ test('takeSnapshot: builds VirtualItems only for measured items on the lazy path
     { index: 5, key: 5, start: 250, size: 80, end: 330, lane: 0 },
   ])
   const items = v['_singleLaneMeasurements']!.items
-  expect(items.filter((item) => typeof item === 'object').length).toBe(1)
+  expect(items.filter((item) => typeof item === 'object').length).toBe(0)
 })
 
 test('takeSnapshot: works with lanes>1 too', () => {
