@@ -1804,8 +1804,16 @@ export class Virtualizer<
     if (this.options.anchorTo === 'end' && this._holdOffset !== 0) {
       return
     }
+    if (this._endRestoreFrame !== null) {
+      // Keep an already-queued end restore even if scrollHeight grew between
+      // updates before the frame ran; cancel it only if anchorTo switched.
+      if (this.options.anchorTo === 'end') {
+        return
+      }
+      this._cancelEndRestore()
+    }
     if (this.options.anchorTo === 'end' && this.isAtEnd()) {
-      if (!this._canWriteScroll() || this._endRestoreFrame !== null) {
+      if (!this._canWriteScroll()) {
         return
       }
       const win = this.targetWindow
