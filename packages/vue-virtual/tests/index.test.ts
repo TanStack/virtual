@@ -283,6 +283,27 @@ test.each([
   },
 )
 
+test('a scroll command after the scope is disposed does not attach the list', () => {
+  const observeElementOffset = vi.fn()
+  const scope = effectScope()
+  const virtualizer = scope.run(() =>
+    useVirtualizer<HTMLElement, Element>({
+      count: 10,
+      getScrollElement: () => document.body,
+      estimateSize: () => 50,
+      observeElementRect: (_, cb) => cb({ width: 100, height: 200 }),
+      observeElementOffset,
+      scrollToFn: () => {},
+    }),
+  )!
+  scope.stop()
+  observeElementOffset.mockClear()
+
+  virtualizer.value.scrollToOffset(100)
+
+  expect(observeElementOffset).not.toHaveBeenCalled()
+})
+
 test('useWindowVirtualizer seeds a horizontal list from window.scrollX', () => {
   Object.defineProperties(window, {
     scrollX: { configurable: true, value: 300 },

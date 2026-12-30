@@ -98,7 +98,10 @@ function useVirtualizerBase<
     },
   )
 
-  onScopeDispose(cleanup)
+  onScopeDispose(() => {
+    updatePending = false
+    cleanup()
+  })
 
   return state
 }
