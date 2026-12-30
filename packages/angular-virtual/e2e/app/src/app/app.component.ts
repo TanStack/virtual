@@ -17,6 +17,10 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router'
       >
       |
       <a routerLink="/stale-index" routerLinkActive="active">Stale index</a>
+      |
+      <a routerLink="/computed-count" routerLinkActive="active"
+        >Computed count</a
+      >
     </nav>
 
     <router-outlet />

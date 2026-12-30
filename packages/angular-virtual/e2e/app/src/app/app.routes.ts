@@ -3,6 +3,7 @@ import { MeasureElementComponent } from './measure-element.component'
 import { SmoothScrollComponent } from './smooth-scroll.component'
 import { ScrollComponent } from './scroll.component'
 import { StaleIndexComponent } from './stale-index.component'
+import { ComputedCountComponent } from './computed-count.component'
 
 export const routes: Routes = [
   {
@@ -25,5 +26,9 @@ export const routes: Routes = [
   {
     path: 'stale-index',
     component: StaleIndexComponent,
+  },
+  {
+    path: 'computed-count',
+    component: ComputedCountComponent,
   },
 ]
