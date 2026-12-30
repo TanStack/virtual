@@ -77,3 +77,18 @@ test('does not read the scroll element of a disabled list', async () => {
   expect(getScrollElement).not.toHaveBeenCalled()
   unsubscribe()
 })
+
+test('lets go of a scroll element that is gone by the first render', async () => {
+  let element: HTMLDivElement | null = document.createElement('div')
+  const store = createVirtualizer<HTMLDivElement, Element>({
+    count: 10,
+    estimateSize: () => 50,
+    getScrollElement: () => element,
+  })
+  const unsubscribe = store.subscribe(() => {})
+  element = null
+  await tick()
+
+  expect(get(store).scrollElement).toBeNull()
+  unsubscribe()
+})
