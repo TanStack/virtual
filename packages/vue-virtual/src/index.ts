@@ -59,11 +59,22 @@ function useVirtualizerBase<
         },
       })
 
-      virtualizer._willUpdate()
       triggerRef(state)
     },
     {
       immediate: true,
+    },
+  )
+
+  // After the render: a scroll write made before it is clamped to the old
+  // height of the list.
+  watch(
+    state,
+    () => {
+      virtualizer._willUpdate()
+    },
+    {
+      flush: 'post',
     },
   )
 
