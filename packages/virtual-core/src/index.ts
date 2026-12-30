@@ -1923,6 +1923,9 @@ export class Virtualizer<
         this._wheelReaimOwed = true
         this._wheelReaimSent = true
         if (needsSmoothWrite) {
+          state.lastTargetOffset = target
+          state.targetClamped = this._isShortOfLayout(state, target)
+          state.stableFrames = 0
           this._clampedAdjustment = null
           this._scrollToOffset(elementTarget + prevHold, {
             behavior: 'smooth',
