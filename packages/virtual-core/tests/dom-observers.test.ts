@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest'
 import {
   Virtualizer,
   elementScroll,
+  measureElement,
   observeElementOffset,
   observeElementRect,
   observeWindowOffset,
@@ -468,3 +469,384 @@ test('observeWindowOffset: reads scrollX + applies isRtl when horizontal', () =>
   listeners.get('scroll')!({} as Event)
   expect(cb).toHaveBeenCalledWith(75, true)
 })
+
+// ─── measureElement ──────────────────────────────────────────────────────────
+
+function makeMeasureInstance(
+  opts: {
+    horizontal?: boolean
+    useCachedMeasurements?: boolean
+    cachedSize?: number
+    estimate?: number
+  } = {},
+) {
+  const itemSizeCache = new Map<number, number>()
+  if (opts.cachedSize !== undefined) {
+    itemSizeCache.set(3, opts.cachedSize)
+  }
+  return {
+    options: {
+      horizontal: opts.horizontal ?? false,
+      useCachedMeasurements: opts.useCachedMeasurements ?? false,
+      getItemKey: (index: number) => index,
+      estimateSize: () => opts.estimate ?? 50,
+    },
+    itemSizeCache,
+    indexFromElement: () => 3,
+  } as any
+}
+
+test('measureElement: uses offsetHeight/offsetWidth for HTMLElement without reading bounding rect', () => {
+  const getBoundingClientRect = vi.fn(() => ({ width: 999, height: 999 }))
+  const el = {
+    offsetWidth: 120,
+    offsetHeight: 80,
+    getBoundingClientRect,
+  } as unknown as HTMLElement
+
+  expect(measureElement(el, undefined, makeMeasureInstance())).toBe(80)
+  expect(
+    measureElement(el, undefined, makeMeasureInstance({ horizontal: true })),
+  ).toBe(120)
+  expect(getBoundingClientRect).not.toHaveBeenCalled()
+})
+
+test('measureElement: falls back to rounded getBoundingClientRect when offset size is missing', () => {
+  const svgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  svgRect.getBoundingClientRect = () =>
+    ({ width: 120.6, height: 80.4 }) as DOMRect
+
+  expect(
+    (svgRect as unknown as Partial<HTMLElement>).offsetHeight,
+  ).toBeUndefined()
+  expect(
+    (svgRect as unknown as Partial<HTMLElement>).offsetWidth,
+  ).toBeUndefined()
+  expect(measureElement(svgRect, undefined, makeMeasureInstance())).toBe(80)
+  expect(
+    measureElement(
+      svgRect,
+      undefined,
+      makeMeasureInstance({ horizontal: true }),
+    ),
+  ).toBe(121)
+})
+
+test('measureElement: falls back to getBoundingClientRect when ResizeObserverEntry has no borderBoxSize on SVGElement', () => {
+  const svgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  const getBoundingClientRect = vi.fn(
+    () => ({ width: 140.4, height: 64.6 }) as DOMRect,
+  )
+  svgRect.getBoundingClientRect = getBoundingClientRect
+
+  const entryWithoutBox = { target: svgRect } as unknown as ResizeObserverEntry
+  const entryWithEmptyBox = {
+    target: svgRect,
+    borderBoxSize: [],
+  } as unknown as ResizeObserverEntry
+  const entryWithBox = {
+    target: svgRect,
+    borderBoxSize: [{ inlineSize: 200.4, blockSize: 90.6 }],
+  } as unknown as ResizeObserverEntry
+
+  expect(measureElement(svgRect, entryWithoutBox, makeMeasureInstance())).toBe(
+    65,
+  )
+  expect(
+    measureElement(
+      svgRect,
+      entryWithEmptyBox,
+      makeMeasureInstance({ horizontal: true }),
+    ),
+  ).toBe(140)
+  expect(getBoundingClientRect).toHaveBeenCalledTimes(2)
+
+  expect(measureElement(svgRect, entryWithBox, makeMeasureInstance())).toBe(91)
+  expect(
+    measureElement(
+      svgRect,
+      entryWithBox,
+      makeMeasureInstance({ horizontal: true }),
+    ),
+  ).toBe(200)
+  expect(getBoundingClientRect).toHaveBeenCalledTimes(2)
+})
+
+test('measureElement: preserves cached and useCachedMeasurements paths for non-HTMLElement', () => {
+  const svgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  const getBoundingClientRect = vi.fn(
+    () => ({ width: 200, height: 100 }) as DOMRect,
+  )
+  svgRect.getBoundingClientRect = getBoundingClientRect
+
+  expect(
+    measureElement(svgRect, undefined, makeMeasureInstance({ cachedSize: 72 })),
+  ).toBe(72)
+  expect(
+    measureElement(
+      svgRect,
+      undefined,
+      makeMeasureInstance({ useCachedMeasurements: true, estimate: 55 }),
+    ),
+  ).toBe(55)
+  expect(getBoundingClientRect).not.toHaveBeenCalled()
+})
+
+function makeSvgMeasureVirtualizer(
+  opts: {
+    horizontal?: boolean
+    initialOffset?: number
+    estimate?: number
+    measureElement?: (
+      element: Element,
+      entry: ResizeObserverEntry | undefined,
+      instance: Virtualizer<HTMLDivElement, Element>,
+    ) => number
+    useCachedMeasurements?: boolean
+  } = {},
+) {
+  const horizontal = opts.horizontal ?? false
+  const initialOffset = opts.initialOffset ?? 500
+  let roCallback: ResizeObserverCallback | null = null
+  const observed = new Set<Element>()
+  const MockResizeObserver = vi.fn(function (cb: ResizeObserverCallback) {
+    roCallback = cb
+    return {
+      observe: vi.fn((el: Element) => {
+        observed.add(el)
+      }),
+      unobserve: vi.fn((el: Element) => {
+        observed.delete(el)
+      }),
+      disconnect: vi.fn(() => {
+        observed.clear()
+      }),
+    }
+  })
+  const mockWindow = {
+    requestAnimationFrame: vi.fn(),
+    cancelAnimationFrame: vi.fn(),
+    performance: { now: () => Date.now() },
+    ResizeObserver: MockResizeObserver,
+  }
+  const scrollEl = {
+    scrollTop: horizontal ? 0 : initialOffset,
+    scrollLeft: horizontal ? initialOffset : 0,
+    scrollWidth: horizontal ? 5000 : 400,
+    scrollHeight: horizontal ? 400 : 5000,
+    clientWidth: 400,
+    clientHeight: 300,
+    ownerDocument: { defaultView: mockWindow },
+  } as unknown as HTMLDivElement
+
+  const writes: Array<number> = []
+  const virtualizer = new Virtualizer<HTMLDivElement, Element>({
+    count: 100,
+    horizontal,
+    estimateSize: () => opts.estimate ?? 50,
+    measureElement: opts.measureElement,
+    useCachedMeasurements: opts.useCachedMeasurements,
+    getScrollElement: () => scrollEl,
+    scrollToFn: (offset, { adjustments = 0 }) => {
+      writes.push(offset + adjustments)
+      if (horizontal) {
+        scrollEl.scrollLeft = offset + adjustments
+      } else {
+        scrollEl.scrollTop = offset + adjustments
+      }
+    },
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 300 })
+      return () => {}
+    },
+    observeElementOffset: (_inst, cb) => {
+      cb(initialOffset, false)
+      return () => {}
+    },
+  })
+  virtualizer._willUpdate()
+  writes.length = 0
+
+  const fireResize = (entries: Array<Partial<ResizeObserverEntry>>) => {
+    roCallback!(entries as Array<ResizeObserverEntry>, {} as ResizeObserver)
+  }
+
+  return { virtualizer, scrollEl, writes, observed, fireResize }
+}
+
+test.each([
+  { horizontal: false, rect: { width: 400, height: 80.4 } },
+  { horizontal: true, rect: { width: 80.4, height: 400 } },
+])(
+  'Virtualizer.measureElement: skips sync measure for SVG/MathML and applies first size from ResizeObserver (horizontal: $horizontal)',
+  ({ horizontal, rect }) => {
+    const { virtualizer, writes, observed, fireResize } =
+      makeSvgMeasureVirtualizer({ horizontal })
+
+    const svgRect = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'rect',
+    )
+    svgRect.setAttribute('data-index', '9')
+    svgRect.getBoundingClientRect = () => rect as DOMRect
+    Object.defineProperty(svgRect, 'isConnected', {
+      value: true,
+      configurable: true,
+    })
+
+    virtualizer.measureElement(svgRect)
+
+    // Sync measure is skipped for SVGElement: scroll and cache stay untouched.
+    expect(observed.has(svgRect)).toBe(true)
+    expect(virtualizer.itemSizeCache.has(9)).toBe(false)
+    expect(virtualizer.scrollOffset).toBe(500)
+    expect(writes).toEqual([])
+
+    // ResizeObserver delivers the first size in layout pixels.
+    fireResize([
+      {
+        target: svgRect,
+        borderBoxSize: [
+          {
+            inlineSize: rect.width,
+            blockSize: rect.height,
+          } as ResizeObserverSize,
+        ],
+      },
+    ])
+
+    expect(virtualizer.itemSizeCache.get(9)).toBe(80)
+    expect(virtualizer.scrollOffset).toBe(530)
+    expect(writes).toEqual([530])
+
+    // MathMLElement also skips sync measure and falls back to getBoundingClientRect
+    // when a ResizeObserverEntry omits borderBoxSize.
+    const mathRow = document.createElementNS(
+      'http://www.w3.org/1998/Math/MathML',
+      'mrow',
+    )
+    mathRow.setAttribute('data-index', '8')
+    mathRow.getBoundingClientRect = () =>
+      (horizontal
+        ? { width: 64.6, height: 400 }
+        : { width: 400, height: 64.6 }) as DOMRect
+    Object.defineProperty(mathRow, 'isConnected', {
+      value: true,
+      configurable: true,
+    })
+
+    virtualizer.measureElement(mathRow)
+    expect(observed.has(mathRow)).toBe(true)
+    expect(virtualizer.itemSizeCache.has(8)).toBe(false)
+
+    fireResize([{ target: mathRow }])
+    expect(virtualizer.itemSizeCache.get(8)).toBe(65)
+    expect(virtualizer.scrollOffset).toBe(545)
+    expect(writes).toEqual([530, 545])
+
+    // A detached SVGElement must still skip caching 0, matching HTMLElement.
+    const detachedSvg = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'rect',
+    )
+    detachedSvg.setAttribute('data-index', '7')
+    detachedSvg.getBoundingClientRect = () =>
+      ({ width: 0, height: 0 }) as DOMRect
+    virtualizer.measureElement(detachedSvg)
+    expect(virtualizer.itemSizeCache.has(7)).toBe(false)
+    expect(virtualizer.elementsCache.get(7)).toBe(detachedSvg)
+  },
+)
+
+test('Virtualizer.measureElement: CSS-scaled SVG row crossing top edge uses RO layout size as first measure', () => {
+  // Row 9 starts at 450 (estimate 50) and crosses the top edge at offset 470.
+  // Inside a scale(0.5) parent, getBoundingClientRect reports 40 screen px
+  // while ResizeObserver borderBoxSize reports 80 layout px.
+  const { virtualizer, writes, fireResize } = makeSvgMeasureVirtualizer({
+    horizontal: false,
+    initialOffset: 470,
+    estimate: 50,
+  })
+
+  const svgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  svgRect.setAttribute('data-index', '9')
+  svgRect.getBoundingClientRect = () => ({ width: 200, height: 40 }) as DOMRect
+  Object.defineProperty(svgRect, 'isConnected', {
+    value: true,
+    configurable: true,
+  })
+
+  virtualizer.measureElement(svgRect)
+
+  // Must not record the scaled 40px rect as the first measure.
+  expect(virtualizer.itemSizeCache.has(9)).toBe(false)
+  expect(virtualizer.scrollOffset).toBe(470)
+  expect(writes).toEqual([])
+
+  // RO delivers the unscaled 80px layout size as the first measure, shifting
+  // scrollOffset from 470 by +30 to 500 (instead of getting stuck at 460).
+  fireResize([
+    {
+      target: svgRect,
+      borderBoxSize: [{ inlineSize: 400, blockSize: 80 } as ResizeObserverSize],
+    },
+  ])
+
+  expect(virtualizer.itemSizeCache.get(9)).toBe(80)
+  expect(virtualizer.scrollOffset).toBe(500)
+  expect(writes).toEqual([500])
+})
+
+test('Virtualizer.measureElement: custom measureElement still measures SVGElement synchronously', () => {
+  const customMeasure = vi.fn(() => 80)
+  const { virtualizer, writes } = makeSvgMeasureVirtualizer({
+    measureElement: customMeasure,
+  })
+
+  const svgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  svgRect.setAttribute('data-index', '9')
+  Object.defineProperty(svgRect, 'isConnected', {
+    value: true,
+    configurable: true,
+  })
+
+  virtualizer.measureElement(svgRect)
+
+  expect(customMeasure).toHaveBeenCalledTimes(1)
+  expect(customMeasure).toHaveBeenCalledWith(svgRect, undefined, virtualizer)
+  expect(virtualizer.itemSizeCache.get(9)).toBe(80)
+  expect(virtualizer.scrollOffset).toBe(530)
+  expect(writes).toEqual([530])
+})
+
+test.each([{ horizontal: false }, { horizontal: true }])(
+  'Virtualizer.measureElement: useCachedMeasurements does not read offset size on HTMLElement (horizontal: $horizontal)',
+  ({ horizontal }) => {
+    const { virtualizer } = makeSvgMeasureVirtualizer({
+      horizontal,
+      useCachedMeasurements: true,
+    })
+
+    const el = document.createElement('div')
+    el.setAttribute('data-index', '9')
+    const offsetHeightSpy = vi.fn(() => 80)
+    const offsetWidthSpy = vi.fn(() => 120)
+    Object.defineProperty(el, 'offsetHeight', {
+      get: offsetHeightSpy,
+      configurable: true,
+    })
+    Object.defineProperty(el, 'offsetWidth', {
+      get: offsetWidthSpy,
+      configurable: true,
+    })
+    Object.defineProperty(el, 'isConnected', {
+      value: true,
+      configurable: true,
+    })
+
+    virtualizer.measureElement(el)
+
+    expect(offsetHeightSpy).not.toHaveBeenCalled()
+    expect(offsetWidthSpy).not.toHaveBeenCalled()
+  },
+)

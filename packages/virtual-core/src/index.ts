@@ -310,9 +310,18 @@ export const measureElement = <TItemElement extends Element>(
     }
   }
 
-  return (element as unknown as HTMLElement)[
+  const offsetSize = (element as unknown as Partial<HTMLElement>)[
     instance.options.horizontal ? 'offsetWidth' : 'offsetHeight'
   ]
+  if (typeof offsetSize === 'number') {
+    return offsetSize
+  }
+
+  return Math.round(
+    element.getBoundingClientRect()[
+      instance.options.horizontal ? 'width' : 'height'
+    ],
+  )
 }
 
 const scrollWithAdjustments = <
@@ -2681,7 +2690,10 @@ export class Virtualizer<
     if (
       node.isConnected &&
       (!this.isScrolling || this.scrollState) &&
-      this.shouldMeasureDuringScroll(index)
+      this.shouldMeasureDuringScroll(index) &&
+      // SVG and MathML have no offset size. Let the RO give the first size.
+      (this.options.measureElement !== measureElement ||
+        (this.options.horizontal ? 'offsetWidth' : 'offsetHeight') in node)
     ) {
       this.resizeItem(index, this.options.measureElement(node, undefined, this))
     }
