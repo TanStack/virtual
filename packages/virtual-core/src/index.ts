@@ -537,6 +537,9 @@ export class Virtualizer<
   private set scrollState(next: ScrollState | null) {
     const prev = this._scrollState
     this._scrollState = next
+    if (prev !== next) {
+      this._wheelReaimOwed = false
+    }
     if (prev?.phase === 'smooth' && next?.phase !== 'smooth') {
       this.remeasureMountedRows()
     }
@@ -614,6 +617,9 @@ export class Virtualizer<
   private _wheelTimer: number | null = null
   // The frame a hold at the top is written in (`_flushHoldAtTop`).
   private _edgeFlushFrame: number | null = null
+  // Set when the wheel hold ends while a smooth scroll travels and a write
+  // cannot yet run (e.g. a top bounce), so the next writable flush re-aims.
+  private _wheelReaimOwed = false
   // Whether the element's last scroll event reported a position past either
   // edge (the rubber-band bounce). Judged at report time against the
   // element's own max, with a 1px tolerance for a fractional scrollTop: a
@@ -1295,6 +1301,7 @@ export class Virtualizer<
     }
     this._wheelTimer = null
     this._edgeFlushFrame = null
+    this._wheelReaimOwed = false
     this._reportedOverscroll = false
     this._trailing = 0
     // (The gesture was ended with its listeners, in the unsubs above.)
@@ -1546,9 +1553,10 @@ export class Virtualizer<
             const win = this.targetWindow
             if (win === null) return
             if (this._wheelTimer !== null) win.clearTimeout(this._wheelTimer)
+            this._wheelReaimOwed = false
             this._wheelTimer = win.setTimeout(() => {
               this._wheelTimer = null
-              this._flushHoldIfReady(true)
+              this._flushHoldIfReady(true, true)
               this._retryClampedAdjustment()
             }, 150)
             // At the top the element stops moving, so no scroll event comes.
@@ -1855,7 +1863,7 @@ export class Virtualizer<
         if (this._wheelTimer === null || !this._holdAtTop()) return
         win.clearTimeout(this._wheelTimer)
         this._wheelTimer = null
-        this._flushHoldIfReady(true)
+        this._flushHoldIfReady(true, true)
         this._retryClampedAdjustment()
       })
     })
@@ -1871,13 +1879,48 @@ export class Virtualizer<
   // (`_willUpdate`), where an update it schedules commits before paint
   // anyway. A command's start passes true, although `_willUpdate` can reach
   // it too (a follow on append).
-  private _flushHoldIfReady = (sync: boolean) => {
-    if (this._holdOffset === 0) return
+  private _flushHoldIfReady = (sync: boolean, wheelEnded = false) => {
+    if (this._holdOffset === 0) {
+      this._wheelReaimOwed = false
+      return
+    }
     if (!this.scrollElement || !this.options.enabled) return
-    if (!this._canWriteScroll()) return
-    // Let a travelling smooth scroll land first (see `_willUpdate`).
-    if (this.scrollState?.phase === 'smooth') return
+    if (!this._canWriteScroll()) {
+      if (wheelEnded && this.scrollState?.phase === 'smooth') {
+        this._wheelReaimOwed = true
+      }
+      return
+    }
+    const reaim = wheelEnded || this._wheelReaimOwed
+    this._wheelReaimOwed = false
+    // Let a travelling smooth scroll land first (see `_willUpdate`), unless
+    // the wheel hold that held this correction has ended.
+    const state = this.scrollState
+    if (state?.phase === 'smooth' && !reaim) return
+    const prevHold = this._holdOffset
     this._holdOffset = 0
+    if (state?.phase === 'smooth' && state.index != null) {
+      if (this.scrollOffset !== null) {
+        this.scrollOffset = Math.max(this.scrollOffset - prevHold, 0)
+      }
+      this.notify(sync)
+      if (this.scrollState === state) {
+        this.getMeasurements()
+        const target = this.getScrollStateTarget(state)
+        const viewport = this.getSize() || 600
+        const keepSmooth = Math.abs(target - this.getScrollOffset()) > viewport
+        state.lastTargetOffset = target
+        state.targetClamped = this._isShortOfLayout(state, target)
+        state.stableFrames = 0
+        state.phase = keepSmooth ? 'smooth' : 'smoothFinishing'
+        if (!keepSmooth) this.remeasureMountedRows()
+        this._clampedAdjustment = null
+        this._scrollToOffset(target, {
+          behavior: keepSmooth ? 'smooth' : 'auto',
+        })
+      }
+      return
+    }
     // A held shrink can leave the layout position above the top; the
     // element clamps that to 0 without an event to say so (#1229).
     if (this.scrollOffset !== null && this.scrollOffset < 0) {

@@ -229,6 +229,93 @@ for (const behavior of ['auto', 'smooth'] as const) {
   })
 }
 
+function smoothScrollHeldInBounce(bounce = true) {
+  const h = endAnchoredAt2000()
+  h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+  h.scroll(true, 500)
+  h.el._dispatch('wheel')
+  prepend(h)
+  expect(h.v['_holdOffset']).toBe(600)
+  h.writes.length = 0
+  if (bounce) {
+    h.scroll(true, -20)
+    expect(h.v['_reportedOverscroll']).toBe(true)
+  }
+  return h
+}
+
+function expectLandedAtTop(h: ReturnType<typeof endAnchoredAt2000>) {
+  expect(h.writes).toEqual([0])
+  expect(h.v['_holdOffset']).toBe(0)
+  expect(h.el.scrollTop).toBe(0)
+  expect(h.rowTop(0)).toBe(0)
+  h.frame()
+  h.frame()
+  expect(h.v.scrollState).toBeNull()
+}
+
+for (const endHold of ['timer', 'top frames'] as const) {
+  test(`WebKit (#1410): a wheel hold ending (${endHold}) during a top bounce still re-aims a smooth scroll once it settles`, () => {
+    withUserAgent(SAFARI, () => {
+      const h = smoothScrollHeldInBounce()
+      if (endHold === 'timer') h.expireTail()
+      else {
+        h.frame()
+        h.frame()
+      }
+      expect(h.v['_wheelTimer']).toBeNull()
+      expect(h.writes).toEqual([])
+      expect(h.v['_holdOffset']).toBe(600)
+      h.scroll(true, 0)
+      expectLandedAtTop(h)
+    })
+  })
+}
+
+test('WebKit (#1410): a wheel hold ending at the top (no bounce) re-aims a travelling smooth scroll', () => {
+  withUserAgent(SAFARI, () => {
+    const h = smoothScrollHeldInBounce(false)
+    h.scroll(true, 0)
+    expect(h.writes).toEqual([])
+    h.frame()
+    h.frame()
+    expectLandedAtTop(h)
+  })
+})
+
+test('WebKit (#1410): a new wheel event during the bounce clears the owed re-aim until the new hold ends', () => {
+  withUserAgent(SAFARI, () => {
+    const h = smoothScrollHeldInBounce()
+    h.expireTail()
+    h.el._dispatch('wheel')
+    h.scroll(true, 0)
+    expect(h.writes).toEqual([])
+    expect(h.v['_holdOffset']).toBe(600)
+    h.expireTail()
+    expectLandedAtTop(h)
+  })
+})
+
+test('WebKit (#1410): cancelling, clearing the hold, or cleanup drops an owed re-aim', () => {
+  withUserAgent(SAFARI, () => {
+    for (const drop of ['cancel', 'disable', 'clear'] as const) {
+      const h = smoothScrollHeldInBounce()
+      h.expireTail()
+      expect(h.v['_wheelReaimOwed']).toBe(true)
+      if (drop === 'cancel') h.v.cancelScroll()
+      else if (drop === 'disable') {
+        h.v.setOptions({ ...h.v.options, enabled: false })
+        h.v._willUpdate()
+      } else {
+        h.v['_holdOffset'] = 0
+        h.scroll(true, 0)
+        expect(h.writes).toEqual([])
+      }
+      expect(h.v['_wheelReaimOwed']).toBe(false)
+    }
+  })
+})
+
 test('WebKit: a correction with no wheel input is written at once', () => {
   withUserAgent(SAFARI, () => {
     const h = endAnchoredAt2000()
