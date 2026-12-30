@@ -54,7 +54,8 @@ function createVirtualizerBase<
     // element only then, and a scroll write made before it is clamped to the
     // old height of the list.
     tick().then(() => {
-      if (subscribed && virtualizer.options.getScrollElement()) {
+      const { options } = virtualizer
+      if (subscribed && options.enabled && options.getScrollElement()) {
         virtualizer._willUpdate()
       }
     })

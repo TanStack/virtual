@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { tick } from 'svelte'
 import { get } from 'svelte/store'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { createVirtualizer } from '../src'
 
 // Ten 50px rows in a 200px element, scrolled to the end.
@@ -61,4 +61,19 @@ test('stays at the end when the last item grows above paddingEnd', async () => {
 
   expect(element.scrollTop).toBe(550)
   unmount()
+})
+
+test('does not read the scroll element of a disabled list', async () => {
+  const getScrollElement = vi.fn(() => null)
+  const store = createVirtualizer<HTMLDivElement, Element>({
+    count: 10,
+    enabled: false,
+    estimateSize: () => 50,
+    getScrollElement,
+  })
+  const unsubscribe = store.subscribe(() => {})
+  await tick()
+
+  expect(getScrollElement).not.toHaveBeenCalled()
+  unsubscribe()
 })
