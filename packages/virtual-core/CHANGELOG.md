@@ -1,5 +1,11 @@
 # @tanstack/virtual-core
 
+## 3.22.4
+
+### Patch Changes
+
+- [#1519](https://github.com/TanStack/virtual/pull/1519) [`d334b25`](https://github.com/TanStack/virtual/commit/d334b2596230ce3660516fed3cd0bd32880fe50b) - Check scrollend support on the scroll target so that targets without native support still reset isScrolling after the configured delay.
+
 ## 3.22.3
 
 ### Patch Changes
