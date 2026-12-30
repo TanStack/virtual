@@ -1954,6 +1954,11 @@ export class Virtualizer<
         this.remeasureMountedRows()
         this._clampedAdjustment = null
         this._scrollToOffset(freshTarget, { behavior: 'auto' })
+      } else if (prevHold !== 0) {
+        this._holdOffset = prevHold
+        if (this.scrollOffset !== null) {
+          this.scrollOffset = unheldOffset + prevHold
+        }
       }
       return
     }
