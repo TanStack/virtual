@@ -197,9 +197,6 @@ export const observeWindowRect = (
   }
 }
 
-const supportsScrollend =
-  typeof window == 'undefined' ? true : 'onscrollend' in window
-
 type ObserveOffsetCallBack = (offset: number, isScrolling: boolean) => void
 
 // Shared core: both element and window variants attach scroll/scrollend
@@ -220,7 +217,7 @@ const observeOffset = <T extends Element | Window>(
   }
 
   const registerScrollendEvent =
-    instance.options.useScrollendEvent && supportsScrollend
+    instance.options.useScrollendEvent && 'onscrollend' in element
 
   let offset = 0
   const fallback = registerScrollendEvent
