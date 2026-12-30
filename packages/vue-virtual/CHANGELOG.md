@@ -1,5 +1,14 @@
 # @tanstack/vue-virtual
 
+## 3.14.6
+
+### Patch Changes
+
+- [#1517](https://github.com/TanStack/virtual/pull/1517) [`14e885a`](https://github.com/TanStack/virtual/commit/14e885a82dab3ab6bba7e062c08b6d57a50db6ba) - Fix blank Vue lists after older items are prepended to an `anchorTo: 'end'` list, and after a `<KeepAlive>` shows a scrolled list again
+
+- Updated dependencies [[`d334b25`](https://github.com/TanStack/virtual/commit/d334b2596230ce3660516fed3cd0bd32880fe50b)]:
+  - @tanstack/virtual-core@3.22.4
+
 ## 3.14.5
 
 ### Patch Changes

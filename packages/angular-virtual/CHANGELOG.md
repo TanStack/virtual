@@ -1,5 +1,14 @@
 # @tanstack/angular-virtual
 
+## 6.2.6
+
+### Patch Changes
+
+- [#1503](https://github.com/TanStack/virtual/pull/1503) [`f32e3ae`](https://github.com/TanStack/virtual/commit/f32e3ae7d0a08e375faf7699c36f94282996f708) - Allow assigning `shouldAdjustScrollPositionOnItemSizeChange` on an Angular virtualizer, as the docs show. It threw a `TypeError` before. An assignment made before the instance exists, such as in a constructor whose options read a required input, is applied when the instance is created.
+
+- Updated dependencies [[`d334b25`](https://github.com/TanStack/virtual/commit/d334b2596230ce3660516fed3cd0bd32880fe50b)]:
+  - @tanstack/virtual-core@3.22.4
+
 ## 6.2.5
 
 ### Patch Changes
