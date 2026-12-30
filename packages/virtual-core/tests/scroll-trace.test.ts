@@ -43,7 +43,9 @@ type ScrollAlignment = NonNullable<ScrollToOptions['align']>
 // - a smooth scroll carries on under it (Playwright WebKit, #1408; not
 //   checked with a real trackpad).
 // The end is taken to work like the top. Not simulated: WebKit undoing a
-// prepend's write whole (#1398), which came in some runs and not in others.
+// prepend's write whole (#1398), which came in some runs and not in others,
+// and WebKit 26.0 applying a write about two frames late while the element
+// still moves (#1400; not seen in 27.2).
 // Its traces also have whether the render before a write was synchronous, and
 // the listeners on the element, which the older snapshots leave out.
 
