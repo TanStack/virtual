@@ -133,6 +133,7 @@ describe('updates after a render', () => {
   // Ten 50px rows in a 200px element, scrolled to the end.
   function mountList(
     listOptions: Partial<VirtualizerOptions<HTMLElement, Element>> = {},
+    onSetup = () => {},
   ) {
     const items = shallowRef(Array.from({ length: 10 }, (_, i) => i))
     const scrollElement = shallowRef<HTMLElement | null>(null)
@@ -157,6 +158,7 @@ describe('updates after a render', () => {
             }
           }),
         )
+        onSetup()
         return () =>
           h('div', { ref: scrollElement }, [
             h('div', {
@@ -186,6 +188,29 @@ describe('updates after a render', () => {
       },
     }
   }
+
+  test('scrolls in a watcher that enables a list with an initialOffset', async () => {
+    const enabled = shallowRef(false)
+    const { element, virtualizer } = mountList(
+      {
+        get enabled() {
+          return enabled.value
+        },
+        initialOffset: 100,
+        scrollToFn: (offset) => {
+          const max = element.scrollHeight - element.clientHeight
+          element.scrollTop = Math.min(offset, max)
+        },
+      },
+      () => watch(enabled, () => virtualizer.value.scrollToOffset(250)),
+    )
+    await nextTick()
+
+    enabled.value = true
+    await nextTick()
+
+    expect(element.scrollTop).toBe(250)
+  })
 
   test('writes the offset of a prepend once the list has its new height', async () => {
     const writes: Array<{ offset: number; max: number }> = []

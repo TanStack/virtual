@@ -37,9 +37,10 @@ function useVirtualizerBase<
   const state = shallowRef(virtualizer)
 
   let updatePending = false
+  let pendingScrolls: Array<() => void> = []
 
-  // A watcher of the app can run before the one below that attaches the scroll
-  // element.
+  // A watcher of the app can scroll before the render. A list without a scroll
+  // element is not drawn yet, so the scroll waits.
   const methods = [
     'scrollToIndex',
     'scrollToOffset',
@@ -49,8 +50,13 @@ function useVirtualizerBase<
   for (const method of methods) {
     const scroll = virtualizer[method] as (...args: Array<any>) => void
     virtualizer[method] = (...args: Array<any>) => {
+      if (updatePending && !virtualizer.scrollElement) {
+        pendingScrolls.push(() => scroll(...args))
+        triggerRef(state)
+        return
+      }
       if (updatePending) virtualizer._willUpdate()
-      return scroll(...args)
+      scroll(...args)
     }
   }
 
@@ -92,6 +98,9 @@ function useVirtualizerBase<
     () => {
       updatePending = false
       virtualizer._willUpdate()
+      const scrolls = pendingScrolls
+      pendingScrolls = []
+      scrolls.forEach((scroll) => scroll())
     },
     {
       flush: 'post',
