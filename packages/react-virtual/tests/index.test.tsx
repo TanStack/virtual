@@ -311,6 +311,51 @@ const DirectRows = React.memo(function DirectRows({
   )
 })
 
+test.each(['transform', 'position'] as const)(
+  'directDomUpdates positions horizontal RTL items from the right in %s mode',
+  (mode) => {
+    function List({ count }: { count: number }) {
+      const ref = React.useRef<HTMLDivElement>(null)
+      const virtualizer = useVirtualizer({
+        count,
+        horizontal: true,
+        isRtl: true,
+        directDomUpdates: true,
+        directDomUpdatesMode: mode,
+        scrollMargin: 10,
+        getScrollElement: () => ref.current,
+        observeElementRect: (_, cb) => cb({ width: 200, height: 50 }),
+        estimateSize: () => 50,
+        measureElement: () => 50,
+      })
+
+      return (
+        <div dir="rtl" ref={ref}>
+          <div ref={virtualizer.containerRef}>
+            {virtualizer.getVirtualItems().map((item) => (
+              <div
+                key={item.key}
+                data-index={item.index}
+                data-testid={`item-${item.index}`}
+                ref={virtualizer.measureElement}
+              />
+            ))}
+          </div>
+        </div>
+      )
+    }
+
+    const position = (x: number) =>
+      mode === 'position'
+        ? { left: `${x}px` }
+        : { transform: `translate3d(${x}px, 0, 0)` }
+    const { rerender } = render(<List count={10} />)
+    expect(screen.getByTestId('item-1')).toHaveStyle(position(400))
+    rerender(<List count={12} />)
+    expect(screen.getByTestId('item-1')).toHaveStyle(position(500))
+  },
+)
+
 test('directDomUpdates positions a row a child mounts without the owner', () => {
   let setVisible: (visible: boolean) => void = () => {}
 

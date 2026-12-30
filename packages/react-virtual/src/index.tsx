@@ -152,7 +152,14 @@ function useVirtualizerBase<
   ) => {
     const state = directRef.current
     const horizontal = !!instance.options.horizontal
-    const next = item.start - instance.options.scrollMargin
+    // Both modes position from the left. RTL offsets start at the right,
+    // so the item's end gives its left edge relative to the container.
+    const { isRtl, scrollMargin } = instance.options
+    const next =
+      horizontal && isRtl
+        ? (state.lastSize ?? instance.getTotalSize()) -
+          (item.end - scrollMargin)
+        : item.start - scrollMargin
     if (state.lastPositions.get(el) === next) return
     state.lastPositions.set(el, next)
     if (state.mode === 'transform') {
