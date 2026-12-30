@@ -383,6 +383,9 @@ describe('multi-lane lazy layout', () => {
     v.resizeItem(5000, 300)
     v.getTotalSize()
     expect(v.takeSnapshot()).toHaveLength(1)
+    v.scrollRect = { width: 400, height: 400 }
+    v.scrollOffset = 50_000
+    expect(v.calculateRange()).not.toBe(null)
     expect(builtCount(v)).toBe(0)
 
     expect(v['getMeasurements']()[5000]).toMatchObject({

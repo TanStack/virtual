@@ -1,6 +1,7 @@
 import {
   createLazyMeasurementsView,
   getMeasurementKey,
+  readMeasurement,
 } from './lazy-measurements'
 import { approxEqual, debounce, memo, notUndefined } from './utils'
 import {
@@ -2551,16 +2552,16 @@ export class Virtualizer<
       // past the list where other content follows it, and an offset up to
       // there is where the element is.
       const maxScrollOffset = Math.max(listEnd + trailing - outerSize, 0)
+      // Pass the typed arrays so binary search + lane walks can read
+      // start/end/lane directly from them, skipping the Proxy traps.
+      const multiLane = this._multiLaneMeasurements
       this.range = calculateRangeImpl(
-        measurements,
+        measurements.length,
         outerSize,
         Math.min(scrollOffset, maxScrollOffset),
         lanes,
-        // Pass the typed array so binary search + forward-walk can read
-        // start/end directly from Float64Array, skipping the Proxy traps.
-        lanes === 1 && this._singleLaneMeasurements !== null
-          ? this._singleLaneMeasurements.flat
-          : null,
+        (this._singleLaneMeasurements ?? multiLane)!.flat,
+        multiLane && multiLane.lanes,
         this.laneLastIndex,
       )
       return this.range
@@ -2981,12 +2982,23 @@ export class Virtualizer<
 
   getVirtualItems = memo(
     () => [this.getVirtualIndexes(), this.getMeasurements(), this._holdOffset],
-    (indexes, measurements, hold) => {
+    (indexes, _measurements, hold) => {
       const virtualItems: Array<VirtualItem<TKey>> = []
+      const multiLane = this._multiLaneMeasurements
+      const backing = this._singleLaneMeasurements ?? multiLane
+      if (!backing) return virtualItems
+      const { items, flat, built } = backing
+      const itemLanes = multiLane?.lanes
 
       for (let k = 0, len = indexes.length; k < len; k++) {
-        const i = indexes[k]!
-        const measurement = measurements[i]!
+        // Read the backing directly, skipping the Proxy traps of the view.
+        const measurement = readMeasurement(
+          items,
+          flat,
+          built,
+          itemLanes,
+          indexes[k]!,
+        )!
 
         // A held correction is exposed as a shift of every row (see
         // `_holdOffset`); the layout itself is untouched.
@@ -3913,29 +3925,26 @@ function findNearestBinarySearchFlat(
 }
 
 function calculateRangeImpl(
-  measurements: Array<VirtualItem>,
+  count: number,
   outerSize: number,
   scrollOffset: number,
   lanes: number,
-  flat: Float64Array | null,
+  flat: Float64Array,
+  itemLanes: Int32Array | null,
   laneLastIndex: Array<number | undefined>,
 ) {
-  const lastIndex = measurements.length - 1
+  const lastIndex = count - 1
 
   // handle case when item count is less than or equal to lanes
-  if (measurements.length <= lanes) {
+  if (count <= lanes) {
     return { startIndex: 0, endIndex: lastIndex }
   }
 
-  if (lanes === 1 && flat !== null) {
-    // Hot single-lane path: typed-array reads, no closures, no Proxy traps.
-    const startIndex = findNearestBinarySearchFlat(
-      flat,
-      lastIndex,
-      scrollOffset,
-    )
-    let endIndex = startIndex
-    const limit = scrollOffset + outerSize
+  let startIndex = findNearestBinarySearchFlat(flat, lastIndex, scrollOffset)
+  let endIndex = startIndex
+  const limit = scrollOffset + outerSize
+
+  if (itemLanes === null) {
     while (
       endIndex < lastIndex &&
       flat[endIndex * 2]! + flat[endIndex * 2 + 1]! < limit
@@ -3945,50 +3954,45 @@ function calculateRangeImpl(
     return { startIndex, endIndex }
   }
 
-  // Fallback (lanes > 1 or no flat array): closure-based reads.
-  const getStart = (index: number) => measurements[index]!.start
-  let startIndex = findNearestBinarySearch(0, lastIndex, getStart, scrollOffset)
-  let endIndex = startIndex
-
-  if (lanes === 1) {
-    while (
-      endIndex < lastIndex &&
-      measurements[endIndex]!.end < scrollOffset + outerSize
-    ) {
-      endIndex++
-    }
-  } else if (lanes > 1) {
-    // Expand forward until we include the visible items from all lanes
-    // which are closer to the end of the virtualizer window. A lane whose
-    // last item is behind endIndex has nothing more to add.
-    const endPerLane = Array(lanes).fill(0)
-    while (
-      endIndex < lastIndex &&
-      endPerLane.some(
-        (pos, lane) =>
-          pos < scrollOffset + outerSize &&
-          (laneLastIndex[lane] ?? -1) >= endIndex,
-      )
-    ) {
-      const item = measurements[endIndex]!
-      endPerLane[item.lane] = item.end
-      endIndex++
-    }
-
-    // Expand backward until we include all lanes' visible items
-    // closer to the top
-    const startPerLane = Array(lanes).fill(scrollOffset + outerSize)
-    while (startIndex >= 0 && startPerLane.some((pos) => pos >= scrollOffset)) {
-      const item = measurements[startIndex]!
-      startPerLane[item.lane] = item.start
-      startIndex--
-    }
-
-    // Align startIndex to the beginning of its lane
-    startIndex = Math.max(0, startIndex - (startIndex % lanes))
-    // Align endIndex to the end of its lane
-    endIndex = Math.min(lastIndex, endIndex + (lanes - 1 - (endIndex % lanes)))
+  // Expand forward until we include the visible items from all lanes
+  // which are closer to the end of the virtualizer window. A lane whose
+  // last item is behind endIndex has nothing more to add. An item only
+  // opens or closes its own lane, so count the open ones.
+  const open: Array<boolean> = []
+  let openLanes = 0
+  for (let lane = 0; lane < lanes; lane++) {
+    open[lane] = limit > 0 && (laneLastIndex[lane] ?? -1) >= endIndex
+    if (open[lane]) openLanes++
   }
+  while (endIndex < lastIndex && openLanes > 0) {
+    const lane = itemLanes[endIndex]!
+    const end = flat[endIndex * 2]! + flat[endIndex * 2 + 1]!
+    const isOpen = end < limit && laneLastIndex[lane]! > endIndex
+    if (isOpen !== open[lane]) {
+      open[lane] = isOpen
+      openLanes += isOpen ? 1 : -1
+    }
+    endIndex++
+  }
+
+  // Expand backward until we include all lanes' visible items
+  // closer to the top
+  open.fill(true)
+  openLanes = lanes
+  while (startIndex >= 0 && openLanes > 0) {
+    const lane = itemLanes[startIndex]!
+    const isOpen = flat[startIndex * 2]! >= scrollOffset
+    if (isOpen !== open[lane]) {
+      open[lane] = isOpen
+      openLanes += isOpen ? 1 : -1
+    }
+    startIndex--
+  }
+
+  // Align startIndex to the beginning of its lane
+  startIndex = Math.max(0, startIndex - (startIndex % lanes))
+  // Align endIndex to the end of its lane
+  endIndex = Math.min(lastIndex, endIndex + (lanes - 1 - (endIndex % lanes)))
 
   return { startIndex, endIndex }
 }
