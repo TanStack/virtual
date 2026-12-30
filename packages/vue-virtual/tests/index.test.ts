@@ -264,9 +264,13 @@ test.each([
             },
           })),
         )
-        watch(enabled, () => {
-          ;(virtualizer.value[method] as (...a: any) => void)(...args)
-        })
+        watch(
+          enabled,
+          () => {
+            ;(virtualizer.value[method] as (...a: any) => void)(...args)
+          },
+          { flush: 'post' },
+        )
       })
 
       enabled.value = true
