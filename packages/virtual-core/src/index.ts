@@ -2325,19 +2325,14 @@ export class Virtualizer<
         // Reuse flat backing if large enough; else grow (preserving data
         // before `min` to mirror the slice-and-rebuild contract).
         const need = count * 2
-        const prev = this._singleLaneMeasurements
-        let offsets = prev?.offsets
+        let offsets = this._singleLaneMeasurements?.offsets
         // Rows this build has not written yet, or never writes, must keep their
         // shifts: `estimateSize` and views kept from before can still read them.
-        if (offsets) flattenOffsets(offsets, prev!.items.length)
+        if (offsets) flattenOffsets(offsets)
         if (!offsets || offsets.flat.length < need) {
           const next = new Float64Array(need)
           if (offsets && min > 0) next.set(offsets.flat.subarray(0, min * 2))
           offsets = createOffsets(next)
-        } else if (min === 0) {
-          // Fresh wrapper on a full rebuild so a saved view from a longer list
-          // never sees block shifts allocated for a later shrunk build.
-          offsets = createOffsets(offsets.flat)
         } else {
           offsets.walked = 0
           offsets.reach = -1

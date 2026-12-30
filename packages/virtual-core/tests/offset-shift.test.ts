@@ -322,16 +322,47 @@ describe('shifting built offsets after resizes', () => {
     v.resizeItem(0, 30)
     v.getTotalSize()
     expect(v['_singleLaneMeasurements']!.offsets.shifts).not.toBeNull()
+    // Unread rows inside the retained prefix [0, 100) share the active block shifts.
+    expect(saved[80]).toMatchObject({ start: 820, end: 830 })
     // Row 110 sits inside [100, 127], which is the partial last block of count=100.
     expect(saved[110]).toMatchObject({ start: 1100, end: 1110 })
     expect(saved[150]).toMatchObject({ start: 1500, end: 1510 })
 
-    // Flattening the shrunk list via a fractional resize must not touch saved rows >= 100.
-    v.resizeItem(0, 30.5)
+    // Growing back within the shared flat buffer updates [0, 150) while leaving >= 150 untouched.
+    setLayout(v, { ...plain, count: 150 })
+    v.getTotalSize()
+    v.resizeItem(0, 40)
+    v.getTotalSize()
+    v.resizeItem(0, 50)
+    v.getTotalSize()
+    expect(v['_singleLaneMeasurements']!.offsets.shifts).not.toBeNull()
+    expect(saved[81]).toMatchObject({ start: 850, end: 860 })
+    expect(saved[120]).toMatchObject({ start: 1240, end: 1250 })
+    expect(saved[180]).toMatchObject({ start: 1800, end: 1810 })
+
+    // Flattening via a fractional resize must not touch saved rows >= 150.
+    v.resizeItem(0, 50.5)
     v.getTotalSize()
     expect(v['_singleLaneMeasurements']!.offsets.shifts).toBeNull()
-    expect(saved[111]).toMatchObject({ start: 1110, end: 1120 })
-    expect(saved[151]).toMatchObject({ start: 1510, end: 1520 })
+    expect(saved[82]).toMatchObject({ start: 860.5, end: 870.5 })
+    expect(saved[181]).toMatchObject({ start: 1810, end: 1820 })
+  })
+
+  it('keeps unread saved-view rows aligned across measure() rebuilds', () => {
+    for (const keepMeasured of [true, false]) {
+      const v = create({ ...plain, count: 128 }, () => 10)
+      v.getTotalSize()
+      const saved = v.measurementsCache
+
+      v.measure({ keepMeasured })
+      v.getTotalSize()
+      v.resizeItem(0, 20)
+      v.getTotalSize()
+      v.resizeItem(0, 30)
+      v.getTotalSize()
+      expect(v['_singleLaneMeasurements']!.offsets.shifts).not.toBeNull()
+      expect(saved[80]).toMatchObject({ start: 820, end: 830 })
+    }
   })
 
   it('lets estimateSize read the previous offsets during a rebuild', () => {

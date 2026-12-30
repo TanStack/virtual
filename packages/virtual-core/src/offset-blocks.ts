@@ -14,6 +14,8 @@ export type SingleLaneOffsets = {
   // while `flat` alone holds all starts.
   shifts: Float64Array | null
   blockBits: number
+  // Number of leading rows in `flat` covered by `shifts`.
+  count: number
   // Number of starts rewritten in `flat` by linear walks since last build.
   walked: number
   // Upper bound on |start| + sum(|deltas|), -1 until first check, Infinity if
@@ -25,25 +27,25 @@ export const createOffsets = (flat: Float64Array): SingleLaneOffsets => ({
   flat,
   shifts: null,
   blockBits: 0,
+  count: 0,
   walked: 0,
   reach: -1,
 })
 
 export function getItemStart(
-  { flat, shifts, blockBits }: SingleLaneOffsets,
+  { flat, shifts, blockBits, count }: SingleLaneOffsets,
   index: number,
 ) {
   let start = flat[index * 2]!
-  if (shifts !== null) {
-    const block = index >>> blockBits
-    if (block < shifts.length) start += shifts[block]!
+  if (shifts !== null && index < count) {
+    start += shifts[index >>> blockBits]!
   }
   return start
 }
 
 // Writes active block shifts back into `flat` for indices [0, count), in O(n).
-export function flattenOffsets(offsets: SingleLaneOffsets, count: number) {
-  const { flat, shifts, blockBits } = offsets
+export function flattenOffsets(offsets: SingleLaneOffsets) {
+  const { flat, shifts, blockBits, count } = offsets
   if (shifts === null) return
   const blockSize = 1 << blockBits
   for (let b = 1; b < shifts.length; b++) {
@@ -99,12 +101,13 @@ export function shiftInBlocks(
     offsets.reach > Number.MAX_SAFE_INTEGER ||
     blocks * blockSize + numBlocks >= count
   ) {
-    flattenOffsets(offsets, count)
+    flattenOffsets(offsets)
     return false
   }
 
   const shifts = (offsets.shifts ??= new Float64Array(numBlocks))
   offsets.blockBits = bits
+  offsets.count = count
 
   let carry = 0
   let nextBlock = 1
