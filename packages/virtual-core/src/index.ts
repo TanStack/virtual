@@ -1814,7 +1814,9 @@ export class Virtualizer<
       }
       // Defer to the next frame so a real scroll event from `scrollTo(0, 0)`
       // in the same turn arrives first and wins, while a silent DOM-move reset
-      // is still restored before paint.
+      // is still restored before paint. Trust the schedule-time `isAtEnd()`
+      // check so a `scrollHeight` growth before the frame runs still restores
+      // to the new end.
       this._endRestoreFrame = win.requestAnimationFrame(() => {
         this._endRestoreFrame = null
         if (
@@ -1827,7 +1829,6 @@ export class Virtualizer<
           (this._lastSeenOffset ?? 0) <= 1 ||
           this._readElementOffset() !== 0 ||
           (this._elementMaxScrollOffset() ?? 0) <= 0 ||
-          !this.isAtEnd() ||
           !this._canWriteScroll()
         ) {
           return

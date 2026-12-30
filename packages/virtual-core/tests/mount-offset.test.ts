@@ -483,6 +483,25 @@ describe('an attached element reset to 0 without a scroll event', () => {
     }
   })
 
+  test('restores an end-anchored list to the new end when scrollHeight grows before the frame runs', () => {
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
+      el.scrollTop = 0
+      v._willUpdate()
+      expect(raf.pending.size).toBe(1)
+
+      setScrollHeight(el, 5100)
+      raf.flush()
+
+      expect(el.scrollTop).toBe(4700)
+      expect(writes().at(-1)).toBe(4700)
+      expect(v['_lastSeenOffset']).toBe(4700)
+    } finally {
+      raf.restore()
+    }
+  })
+
   test('starts an end-anchored list from 0 when reading history', () => {
     const onChange = vi.fn()
     const { el, v, writes } = mountAt(1000, {
