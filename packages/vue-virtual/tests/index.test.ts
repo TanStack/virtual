@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { computed, createApp, effectScope, h, nextTick, shallowRef } from 'vue'
+import {
+  computed,
+  createApp,
+  effectScope,
+  h,
+  nextTick,
+  shallowRef,
+  watch,
+} from 'vue'
 import { useVirtualizer, useWindowVirtualizer } from '../src'
 import type { EffectScope } from 'vue'
 import type { Rect, VirtualizerOptions } from '../src'
@@ -225,6 +233,51 @@ describe('updates after a render', () => {
     }
   })
 })
+
+test.each([
+  ['scrollToIndex', [5, { align: 'start' }], 250],
+  ['scrollToOffset', [250], 250],
+  ['scrollToEnd', [], 300],
+  ['scrollBy', [250], 250],
+] as const)(
+  '%s works in a watcher on the change that enables the list',
+  async (method, args, offset) => {
+    const enabled = shallowRef(false)
+    const element = document.createElement('div')
+    Object.defineProperties(element, {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 500 },
+    })
+    const scope = effectScope()
+
+    try {
+      scope.run(() => {
+        const virtualizer = useVirtualizer<HTMLElement, Element>(
+          computed(() => ({
+            count: 10,
+            enabled: enabled.value,
+            getScrollElement: () => element,
+            estimateSize: () => 50,
+            observeElementRect: (_, cb) => cb({ width: 100, height: 200 }),
+            scrollToFn: (top) => {
+              element.scrollTop = top
+            },
+          })),
+        )
+        watch(enabled, () => {
+          ;(virtualizer.value[method] as (...a: any) => void)(...args)
+        })
+      })
+
+      enabled.value = true
+      await nextTick()
+
+      expect(element.scrollTop).toBe(offset)
+    } finally {
+      scope.stop()
+    }
+  },
+)
 
 test('useWindowVirtualizer seeds a horizontal list from window.scrollX', () => {
   Object.defineProperties(window, {

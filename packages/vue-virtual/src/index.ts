@@ -36,6 +36,24 @@ function useVirtualizerBase<
   const virtualizer = new Virtualizer(unref(options))
   const state = shallowRef(virtualizer)
 
+  let updatePending = false
+
+  // A watcher of the app can run before the one below that attaches the scroll
+  // element.
+  const methods = [
+    'scrollToIndex',
+    'scrollToOffset',
+    'scrollToEnd',
+    'scrollBy',
+  ] as const
+  for (const method of methods) {
+    const scroll = virtualizer[method] as (...args: Array<any>) => void
+    virtualizer[method] = (...args: Array<any>) => {
+      if (updatePending) virtualizer._willUpdate()
+      return scroll(...args)
+    }
+  }
+
   const cleanup = virtualizer._didMount()
 
   watch(
@@ -59,6 +77,7 @@ function useVirtualizerBase<
         },
       })
 
+      updatePending = true
       triggerRef(state)
     },
     {
@@ -71,6 +90,7 @@ function useVirtualizerBase<
   watch(
     state,
     () => {
+      updatePending = false
       virtualizer._willUpdate()
     },
     {
