@@ -1885,26 +1885,31 @@ export class Virtualizer<
       return
     }
     if (!this.scrollElement || !this.options.enabled) return
+    const state = this.scrollState
+    const isSmoothIndex = state?.phase === 'smooth' && state.index != null
     if (!this._canWriteScroll()) {
-      if (wheelEnded && this.scrollState?.phase === 'smooth') {
-        this._wheelReaimOwed = true
-      }
+      if (wheelEnded && isSmoothIndex) this._wheelReaimOwed = true
       return
     }
-    const reaim = wheelEnded || this._wheelReaimOwed
+    const reaim = (wheelEnded || this._wheelReaimOwed) && isSmoothIndex
     this._wheelReaimOwed = false
     // Let a travelling smooth scroll land first (see `_willUpdate`), unless
-    // the wheel hold that held this correction has ended.
-    const state = this.scrollState
+    // the wheel hold that held this correction has ended for an index command.
     if (state?.phase === 'smooth' && !reaim) return
     const prevHold = this._holdOffset
     this._holdOffset = 0
-    if (state?.phase === 'smooth' && state.index != null) {
+    if (reaim) {
       if (this.scrollOffset !== null) {
         this.scrollOffset = Math.max(this.scrollOffset - prevHold, 0)
       }
       this.notify(sync)
-      if (this.scrollState === state) {
+      if (
+        this.scrollState === state &&
+        state.phase === 'smooth' &&
+        this.scrollElement &&
+        this.options.enabled &&
+        this._canWriteScroll()
+      ) {
         this.getMeasurements()
         const target = this.getScrollStateTarget(state)
         const viewport = this.getSize() || 600

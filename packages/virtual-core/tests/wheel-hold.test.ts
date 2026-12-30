@@ -243,36 +243,28 @@ function smoothScrollHeldInBounce(bounce = true) {
   }
   return h
 }
-
+const snap = (h: ReturnType<typeof endAnchoredAt2000>) => [
+  h.writes,
+  h.v['_holdOffset'],
+]
 function expectLandedAtTop(h: ReturnType<typeof endAnchoredAt2000>) {
-  expect(h.writes).toEqual([0])
-  expect(h.v['_holdOffset']).toBe(0)
-  expect(h.el.scrollTop).toBe(0)
-  expect(h.rowTop(0)).toBe(0)
+  expect([...snap(h), h.el.scrollTop, h.rowTop(0)]).toEqual([[0], 0, 0, 0])
   h.frame()
   h.frame()
   expect(h.v.scrollState).toBeNull()
 }
-
-for (const endHold of ['timer', 'top frames'] as const) {
-  test(`WebKit (#1410): a wheel hold ending (${endHold}) during a top bounce still re-aims a smooth scroll once it settles`, () => {
+test.each(['timer', 'top frames'] as const)(
+  'WebKit (#1410): wheel hold ending (%s) in top bounce re-aims after settle',
+  (endHold) =>
     withUserAgent(SAFARI, () => {
       const h = smoothScrollHeldInBounce()
-      if (endHold === 'timer') h.expireTail()
-      else {
-        h.frame()
-        h.frame()
-      }
-      expect(h.v['_wheelTimer']).toBeNull()
-      expect(h.writes).toEqual([])
-      expect(h.v['_holdOffset']).toBe(600)
+      endHold === 'timer' ? h.expireTail() : (h.frame(), h.frame())
+      expect([h.v['_wheelTimer'], ...snap(h)]).toEqual([null, [], 600])
       h.scroll(true, 0)
       expectLandedAtTop(h)
-    })
-  })
-}
-
-test('WebKit (#1410): a wheel hold ending at the top (no bounce) re-aims a travelling smooth scroll', () => {
+    }),
+)
+test('WebKit (#1410): wheel hold ending at top (no bounce) re-aims smooth scroll', () =>
   withUserAgent(SAFARI, () => {
     const h = smoothScrollHeldInBounce(false)
     h.scroll(true, 0)
@@ -280,23 +272,28 @@ test('WebKit (#1410): a wheel hold ending at the top (no bounce) re-aims a trave
     h.frame()
     h.frame()
     expectLandedAtTop(h)
-  })
-})
-
-test('WebKit (#1410): a new wheel event during the bounce clears the owed re-aim until the new hold ends', () => {
+  }))
+test('WebKit (#1410): wheel hold ending during smooth offset scroll leaves it alone', () =>
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    h.v.scrollToOffset(0, { behavior: 'smooth' })
+    h.writes.length = 0
+    h.el._dispatch('wheel')
+    prepend(h)
+    h.expireTail()
+    expect([h.writes, h.v['_wheelReaimOwed']]).toEqual([[], false])
+  }))
+test('WebKit (#1410): new wheel event in bounce clears owed re-aim until next end', () =>
   withUserAgent(SAFARI, () => {
     const h = smoothScrollHeldInBounce()
     h.expireTail()
     h.el._dispatch('wheel')
     h.scroll(true, 0)
-    expect(h.writes).toEqual([])
-    expect(h.v['_holdOffset']).toBe(600)
+    expect([h.writes, h.v['_holdOffset']]).toEqual([[], 600])
     h.expireTail()
     expectLandedAtTop(h)
-  })
-})
-
-test('WebKit (#1410): cancelling, clearing the hold, or cleanup drops an owed re-aim', () => {
+  }))
+test('WebKit (#1410): cancel, disable, or clearing hold drops owed re-aim', () =>
   withUserAgent(SAFARI, () => {
     for (const drop of ['cancel', 'disable', 'clear'] as const) {
       const h = smoothScrollHeldInBounce()
@@ -313,8 +310,7 @@ test('WebKit (#1410): cancelling, clearing the hold, or cleanup drops an owed re
       }
       expect(h.v['_wheelReaimOwed']).toBe(false)
     }
-  })
-})
+  }))
 
 test('WebKit: a correction with no wheel input is written at once', () => {
   withUserAgent(SAFARI, () => {
