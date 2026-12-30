@@ -5,12 +5,19 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 // Two lists side by side, keyed by name. Swapping them makes React move the
 // DOM node of one, and the browser puts a moved scroll element back at 0
 // without a scroll event.
-function List({ name }: { name: string }) {
+function List({
+  name,
+  anchorTo,
+}: {
+  name: string
+  anchorTo?: 'start' | 'end'
+}) {
   const parentRef = React.useRef<HTMLDivElement>(null)
   const virtualizer = useVirtualizer({
     count: 1000,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 40,
+    anchorTo,
   })
 
   return (
@@ -41,6 +48,10 @@ function List({ name }: { name: string }) {
 
 function App() {
   const [names, setNames] = React.useState(['a', 'b'])
+  const anchorTo =
+    new URLSearchParams(window.location.search).get('anchorTo') === 'end'
+      ? 'end'
+      : undefined
   return (
     <>
       <button
@@ -51,7 +62,7 @@ function App() {
       </button>
       <div style={{ display: 'flex' }}>
         {names.map((name) => (
-          <List key={name} name={name} />
+          <List key={name} name={name} anchorTo={anchorTo} />
         ))}
       </div>
     </>

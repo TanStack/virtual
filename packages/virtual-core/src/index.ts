@@ -611,7 +611,7 @@ export class Virtualizer<
   // `_flushHoldIfReady`: the rows re-render in layout coordinates and the
   // element moves by the same amount in one paint.
   private _holdOffset = 0
-  private _pendingEndRestore = false
+  private _endRestoreFrame: number | null = null
   // Set in WebKit from a wheel event until 150ms pass without one, whether
   // or not that event scrolled this element. Corrections are held meanwhile
   // (see `_canWriteScroll`).
@@ -688,6 +688,9 @@ export class Virtualizer<
       // A clamped write the touch held back; a command written above has
       // cleared it.
       this._retryClampedAdjustment()
+      if (!this.isScrolling && this.pendingScrollAnchor === null) {
+        this._adoptSilentReset()
+      }
     },
   })
   // The last position the scroll handler was given, in the element's own
@@ -1289,7 +1292,7 @@ export class Virtualizer<
     // just removed), deferring every adjustment on the new element until
     // its next touch cycle.
     this._holdOffset = 0
-    this._pendingEndRestore = false
+    this._cancelEndRestore()
     if (this.targetWindow) {
       if (this._wheelTimer !== null) {
         this.targetWindow.clearTimeout(this._wheelTimer)
@@ -1555,16 +1558,8 @@ export class Virtualizer<
               this._wheelTimer = null
               this._flushHoldIfReady(true)
               this._retryClampedAdjustment()
-              if (this._pendingEndRestore) {
-                this._pendingEndRestore = false
-                if (
-                  this._readElementOffset() === 0 &&
-                  this.options.anchorTo === 'end' &&
-                  this.isAtEnd() &&
-                  this._canWriteScroll()
-                ) {
-                  this.scrollToEnd({ behavior: 'auto' })
-                }
+              if (!this.isScrolling && this.pendingScrollAnchor === null) {
+                this._adoptSilentReset()
               }
             }, 150)
             // At the top the element stops moving, so no scroll event comes.
@@ -1791,6 +1786,13 @@ export class Virtualizer<
   // end-anchored list that was at the end back there so it keeps following
   // appends. With no room to scroll, it is clamped and reports that itself,
   // or it is hidden and gets its position back when it shows.
+  private _cancelEndRestore = () => {
+    if (this._endRestoreFrame !== null && this.targetWindow) {
+      this.targetWindow.cancelAnimationFrame(this._endRestoreFrame)
+    }
+    this._endRestoreFrame = null
+  }
+
   private _adoptSilentReset = () => {
     if (
       (this._lastSeenOffset ?? 0) <= 1 ||
@@ -1803,12 +1805,35 @@ export class Virtualizer<
       return
     }
     if (this.options.anchorTo === 'end' && this.isAtEnd()) {
-      if (this._canWriteScroll()) {
-        this._pendingEndRestore = false
-        this.scrollToEnd({ behavior: 'auto' })
-      } else {
-        this._pendingEndRestore = true
+      if (!this._canWriteScroll() || this._endRestoreFrame !== null) {
+        return
       }
+      const win = this.targetWindow
+      if (win === null) {
+        return
+      }
+      // Defer to the next frame so a real scroll event from `scrollTo(0, 0)`
+      // in the same turn arrives first and wins, while a silent DOM-move reset
+      // is still restored before paint.
+      this._endRestoreFrame = win.requestAnimationFrame(() => {
+        this._endRestoreFrame = null
+        if (
+          !this.scrollElement ||
+          !this.options.enabled ||
+          this.isScrolling ||
+          this.pendingScrollAnchor !== null ||
+          this.options.anchorTo !== 'end' ||
+          this._holdOffset !== 0 ||
+          (this._lastSeenOffset ?? 0) <= 1 ||
+          this._readElementOffset() !== 0 ||
+          (this._elementMaxScrollOffset() ?? 0) <= 0 ||
+          !this.isAtEnd() ||
+          !this._canWriteScroll()
+        ) {
+          return
+        }
+        this.scrollToEnd({ behavior: 'auto' })
+      })
       return
     }
     this._lastSeenOffset = 0
@@ -1906,7 +1931,7 @@ export class Virtualizer<
     // Let a travelling smooth scroll land first (see `_willUpdate`).
     if (this.scrollState?.phase === 'smooth') return
     this._holdOffset = 0
-    this._pendingEndRestore = false
+    this._cancelEndRestore()
     // A held shrink can leave the layout position above the top; the
     // element clamps that to 0 without an event to say so (#1229).
     if (this.scrollOffset !== null && this.scrollOffset < 0) {
@@ -3473,7 +3498,7 @@ export class Virtualizer<
     // overwrite the user's newer scroll intent.
     this.pendingScrollAnchor = null
     this._clampedAdjustment = null
-    this._pendingEndRestore = false
+    this._cancelEndRestore()
 
     const tail = this._iosGesture.tail()
     if (kind === 'absolute' && tail !== null) {
