@@ -3,6 +3,8 @@
 // first indexed read, replacing the stored key. Saves the per-item object
 // allocation at large list counts where most items are never visible.
 
+import { getItemStart } from './offset-tree'
+import type { SingleLaneOffsets } from './offset-tree'
 import type { Key, VirtualItem } from './index'
 
 export function getMeasurementKey<TKey extends Key>(
@@ -15,7 +17,7 @@ export function getMeasurementKey<TKey extends Key>(
 // later shift of the offsets can refresh just those.
 export function createLazyMeasurementsView<TKey extends Key>(
   cache: Array<VirtualItem<TKey> | TKey>,
-  flat: Float64Array,
+  offsets: SingleLaneOffsets,
   built: Array<number>,
 ): Array<VirtualItem<TKey>> {
   const count = cache.length
@@ -29,13 +31,14 @@ export function createLazyMeasurementsView<TKey extends Key>(
           if (Number.isInteger(i) && i >= 0 && i < count) {
             let v = target[i]!
             if (typeof v !== 'object') {
-              const s = flat[i * 2]!
+              const s = getItemStart(offsets, i)
+              const size = offsets.flat[i * 2 + 1]!
               v = target[i] = {
                 index: i,
                 key: v,
                 start: s,
-                size: flat[i * 2 + 1]!,
-                end: s + flat[i * 2 + 1]!,
+                size,
+                end: s + size,
                 lane: 0,
               }
               built.push(i)

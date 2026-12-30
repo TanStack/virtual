@@ -2997,6 +2997,62 @@ test.each([
   },
 )
 
+test('onSettled: a prepend counts a max one pixel short of fractional rows as arrival', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    count: 10,
+    estimateSize: () => 14.3,
+    getItemKey: (i) => i,
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 100 })
+      return () => {}
+    },
+  })
+  // The rows end at 143, so the target is 43, give or take rounding. A DOM
+  // that rounds its height down stops the write a whole pixel before it.
+  el.clientHeight = 100
+  el.scrollHeight = 142
+
+  v.scrollToIndex(9, { align: 'end', onSettled })
+  expect(el.scrollTop).toBe(42)
+  scroll(42, true)
+
+  // The prepend ends the command before reconcile sees it at rest.
+  el.scrollHeight = 286
+  v.setOptions({ ...v.options, count: 20, getItemKey: (i) => i - 10 })
+  v._willUpdate()
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('onSettled: a prepend counts a max more than one pixel short as not reached, however little more', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll } = setupHandDrivenScroll({
+    anchorTo: 'end',
+    count: 90_000,
+    paddingStart: Math.fround(0.2),
+    scrollMargin: Math.fround(0.8),
+    getItemKey: (i) => i,
+  })
+  // The target is 4499801 and 1.5e-8 px.
+  el.scrollHeight = 4_500_000
+
+  v.scrollToIndex(89_999, { align: 'end', onSettled })
+  expect(el.scrollTop).toBe(4_499_800)
+  scroll(4_499_800, true)
+
+  el.scrollHeight = 4_500_500
+  v.setOptions({ ...v.options, count: 90_010, getItemKey: (i) => i - 10 })
+  v._willUpdate()
+  await microtasks()
+
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+})
+
 test('onSettled: a command to where the list already is reports true without a scroll event', async () => {
   const onSettled = vi.fn()
   const { v, el, scroll, frame } = setupHandDrivenScroll()

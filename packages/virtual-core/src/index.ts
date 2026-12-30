@@ -2,6 +2,12 @@ import {
   createLazyMeasurementsView,
   getMeasurementKey,
 } from './lazy-measurements'
+import {
+  createOffsets,
+  flattenOffsets,
+  getItemStart,
+  shiftInTree,
+} from './offset-tree'
 import { approxEqual, debounce, memo, notUndefined } from './utils'
 import {
   classifyScrollEvent,
@@ -15,6 +21,7 @@ import {
   isWebKit,
   momentumOverridesWrites,
 } from './ios-gesture'
+import type { SingleLaneOffsets } from './offset-tree'
 import type { ScrollPhase, ScrollSample } from './scroll-classifier'
 
 export { _resetIOSDetectionForTests } from './ios-gesture'
@@ -556,9 +563,9 @@ export class Virtualizer<
   }
   measurementsCache: Array<VirtualItem<TKey>> = []
   // Keys belong to the layout build, even when VirtualItems are read later.
-  // The flat [start, size, ...] buffer is reused across builds.
+  // The offsets and their buffer are reused across builds.
   private _singleLaneMeasurements: {
-    flat: Float64Array
+    offsets: SingleLaneOffsets
     items: Array<TKey | VirtualItem<TKey>>
     // Indices of `items` holding a VirtualItem instead of a key.
     built: Array<number>
@@ -2271,7 +2278,8 @@ export class Virtualizer<
       // into a Float64Array and return a Proxy that builds VirtualItem
       // objects on demand (only the indices a consumer actually reads).
       if (lanes === 1 && shiftResizes) {
-        const { flat, items, built } = this._singleLaneMeasurements!
+        const { offsets, items, built } = this._singleLaneMeasurements!
+        const { flat } = offsets
         // Read each resized size the way the rebuild below does, so a size
         // the cache can't use falls back to the estimate there too.
         const indices = Array.from(
@@ -2288,12 +2296,15 @@ export class Virtualizer<
           return delta
         })
         // A start moves by the deltas of the resized items before it.
-        let shift = 0
-        for (let k = 0; k < indices.length; k++) {
-          shift += deltas[k]!
-          if (shift === 0) continue
-          const end = k + 1 < indices.length ? indices[k + 1]! + 1 : count
-          for (let i = indices[k]! + 1; i < end; i++) flat[i * 2]! += shift
+        if (!shiftInTree(offsets, indices, deltas, count)) {
+          let shift = 0
+          for (let k = 0; k < indices.length; k++) {
+            shift += deltas[k]!
+            if (shift === 0) continue
+            const end = k + 1 < indices.length ? indices[k + 1]! + 1 : count
+            for (let i = indices[k]! + 1; i < end; i++) flat[i * 2]! += shift
+            offsets.walked += end - indices[k]! - 1
+          }
         }
         // VirtualItems built from the old offsets go back to their keys. Every
         // view over `items`, the previous ones too, records into `built`.
@@ -2304,8 +2315,8 @@ export class Virtualizer<
         }
         built.length = kept
 
-        this._singleLaneMeasurements = { flat, items, built }
-        const view = createLazyMeasurementsView(items, flat, built)
+        this._singleLaneMeasurements = { offsets, items, built }
+        const view = createLazyMeasurementsView(items, offsets, built)
         this.measurementsCache = view
         return view
       }
@@ -2314,12 +2325,18 @@ export class Virtualizer<
         // Reuse flat backing if large enough; else grow (preserving data
         // before `min` to mirror the slice-and-rebuild contract).
         const need = count * 2
-        let flat = this._singleLaneMeasurements?.flat
-        if (!flat || flat.length < need) {
+        let offsets = this._singleLaneMeasurements?.offsets
+        // Rows this build has not written yet, or never writes, must keep their
+        // shifts: `estimateSize` and views kept from before can still read them.
+        if (offsets) flattenOffsets(offsets)
+        if (!offsets || offsets.flat.length < need) {
           const next = new Float64Array(need)
-          if (flat && min > 0) next.set(flat.subarray(0, min * 2))
-          flat = next
+          if (offsets && min > 0) next.set(offsets.flat.subarray(0, min * 2))
+          offsets = createOffsets(next)
         }
+        offsets.walked = 0
+        offsets.reach = -1
+        const { flat } = offsets
 
         const items: Array<TKey | VirtualItem<TKey>> =
           min === 0
@@ -2352,8 +2369,8 @@ export class Virtualizer<
           min === 0
             ? []
             : this._singleLaneMeasurements!.built.filter((index) => index < min)
-        this._singleLaneMeasurements = { flat, items, built }
-        const view = createLazyMeasurementsView(items, flat, built)
+        this._singleLaneMeasurements = { offsets, items, built }
+        const view = createLazyMeasurementsView(items, offsets, built)
         this.measurementsCache = view
         return view
       }
@@ -2500,7 +2517,7 @@ export class Virtualizer<
         // Pass the typed array so binary search + forward-walk can read
         // start/end directly from Float64Array, skipping the Proxy traps.
         lanes === 1 && this._singleLaneMeasurements !== null
-          ? this._singleLaneMeasurements.flat
+          ? this._singleLaneMeasurements.offsets
           : null,
         this.laneLastIndex,
       )
@@ -2787,11 +2804,11 @@ export class Virtualizer<
     let cachedSize: number
     let itemStart: number
     let key: TKey
-    const flat = this._singleLaneMeasurements?.flat
-    if (this.options.lanes === 1 && flat != null) {
+    const offsets = this._singleLaneMeasurements?.offsets
+    if (this.options.lanes === 1 && offsets != null) {
       key = this.options.getItemKey(index)
-      itemStart = flat[index * 2]! + startShift
-      cachedSize = flat[index * 2 + 1]!
+      itemStart = getItemStart(offsets, index) + startShift
+      cachedSize = offsets.flat[index * 2 + 1]!
     } else {
       const item = this.measurementsCache[index]
       if (!item) return
@@ -2957,13 +2974,13 @@ export class Virtualizer<
     // Same fast-path as calculateRange: read start values directly from the
     // typed array during binary search to skip the Proxy.get materialization
     // per probe.
-    const flat = this._singleLaneMeasurements?.flat
-    const useFlat = this.options.lanes === 1 && flat != null
+    const offsets = this._singleLaneMeasurements?.offsets
+    const useOffsets = this.options.lanes === 1 && offsets != null
     const idx = findNearestBinarySearch(
       0,
       measurements.length - 1,
-      useFlat
-        ? (i: number) => flat[i * 2]!
+      useOffsets
+        ? (i: number) => getItemStart(offsets, i)
         : (i: number) => notUndefined(measurements[i]).start,
       offset,
     )
@@ -3567,9 +3584,9 @@ export class Virtualizer<
   // The built single-lane item at `offset` once the pending resizes apply,
   // with its built key, read without rebuilding the layout.
   private pendingItemForOffset = (offset: number) => {
-    const { flat, items } = this._singleLaneMeasurements!
+    const { offsets, items } = this._singleLaneMeasurements!
     const start = (index: number) => {
-      let shifted = flat[index * 2]!
+      let shifted = getItemStart(offsets, index)
       for (const resize of this.pendingResizes) {
         if (resize.index < index) shifted += resize.delta
       }
@@ -3598,11 +3615,11 @@ export class Virtualizer<
   // `_getLayoutTotalSize()` of the built single-lane layout once resizes
   // adding up to `pendingDelta` apply, without rebuilding it.
   private singleLaneTotalSize = (pendingDelta: number) => {
-    const flat = this._singleLaneMeasurements!.flat
+    const { offsets } = this._singleLaneMeasurements!
     const last = this.options.count - 1
     return Math.max(
-      flat[last * 2]! +
-        flat[last * 2 + 1]! +
+      getItemStart(offsets, last) +
+        offsets.flat[last * 2 + 1]! +
         pendingDelta -
         this.options.scrollMargin +
         this.options.paddingEnd,
@@ -3624,9 +3641,9 @@ export class Virtualizer<
       // when available; avoids a Proxy.get + VirtualItem materialization
       // just to call getTotalSize (which React renders trigger every commit).
       const lastIdx = measurements.length - 1
-      const flat = this._singleLaneMeasurements?.flat
-      if (flat != null) {
-        end = flat[lastIdx * 2]! + flat[lastIdx * 2 + 1]!
+      const offsets = this._singleLaneMeasurements?.offsets
+      if (offsets != null) {
+        end = getItemStart(offsets, lastIdx) + offsets.flat[lastIdx * 2 + 1]!
       } else {
         end = measurements[lastIdx]?.end ?? 0
       }
@@ -3818,18 +3835,20 @@ const findNearestBinarySearch = (
   }
 }
 
-// Monomorphic Float64Array variant — reads start values directly at stride
-// 2 instead of through a getter closure. JITs the inner load to a typed-
-// array bounds-check + load with no indirect call.
-function findNearestBinarySearchFlat(
-  flat: Float64Array,
+// Monomorphic variant for the single-lane offsets: until a resize shifts them,
+// reads start values directly from the Float64Array at stride 2 instead of
+// through a getter closure.
+function findNearestBinarySearchOffsets(
+  offsets: SingleLaneOffsets,
   high: number,
   value: number,
 ) {
+  const { flat, shifts } = offsets
   let low = 0
   while (low <= high) {
     const middle = ((low + high) / 2) | 0
-    const currentValue = flat[middle * 2]!
+    const currentValue =
+      shifts === null ? flat[middle * 2]! : getItemStart(offsets, middle)
 
     if (currentValue < value) {
       low = middle + 1
@@ -3847,7 +3866,7 @@ function calculateRangeImpl(
   outerSize: number,
   scrollOffset: number,
   lanes: number,
-  flat: Float64Array | null,
+  offsets: SingleLaneOffsets | null,
   laneLastIndex: Array<number | undefined>,
 ) {
   const lastIndex = measurements.length - 1
@@ -3857,25 +3876,30 @@ function calculateRangeImpl(
     return { startIndex: 0, endIndex: lastIndex }
   }
 
-  if (lanes === 1 && flat !== null) {
+  if (lanes === 1 && offsets !== null) {
     // Hot single-lane path: typed-array reads, no closures, no Proxy traps.
-    const startIndex = findNearestBinarySearchFlat(
-      flat,
+    const startIndex = findNearestBinarySearchOffsets(
+      offsets,
       lastIndex,
       scrollOffset,
     )
+    const { flat, shifts } = offsets
     let endIndex = startIndex
     const limit = scrollOffset + outerSize
     while (
       endIndex < lastIndex &&
-      flat[endIndex * 2]! + flat[endIndex * 2 + 1]! < limit
+      (shifts === null
+        ? flat[endIndex * 2]!
+        : getItemStart(offsets, endIndex)) +
+        flat[endIndex * 2 + 1]! <
+        limit
     ) {
       endIndex++
     }
     return { startIndex, endIndex }
   }
 
-  // Fallback (lanes > 1 or no flat array): closure-based reads.
+  // Fallback (lanes > 1 or no single-lane offsets): closure-based reads.
   const getStart = (index: number) => measurements[index]!.start
   let startIndex = findNearestBinarySearch(0, lastIndex, getStart, scrollOffset)
   let endIndex = startIndex
