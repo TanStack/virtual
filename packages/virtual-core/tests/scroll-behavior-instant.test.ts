@@ -193,7 +193,7 @@ test('internal maintenance writes pass behavior instant to element.scrollTo and 
   expect(hi.scrollToCalls.at(-1)).toEqual({ top: 1240, behavior: 'instant' })
 })
 
-test('reconcileScroll retarget uses behavior instant for built-in scrollToFn', async () => {
+test('reconcileScroll retarget uses behavior instant', async () => {
   const h = makeHarness({ count: 100, viewport: 300, scrollHeight: 6000 })
   const onSettled = vi.fn()
 
@@ -276,30 +276,154 @@ test('reconcileScroll instant off-target correction uses behavior instant', () =
   expect(h.scrollToCalls.at(-1)).toEqual({ top: target, behavior: 'instant' })
 })
 
-test('custom scrollToFn keeps auto on reconcile and undefined on internal maintenance writes', async () => {
+test('custom scrollToFn wrapping elementScroll receives behavior instant on maintenance and reconcile writes', async () => {
+  const scrollToCalls: Array<ScrollToOptions> = []
+  const seenBehaviors: Array<ScrollBehavior | undefined> = []
+  const rafCallbacks: Array<FrameRequestCallback> = []
+  let now = 0
+
+  const mockWindow: any = {
+    requestAnimationFrame: (cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb)
+      return rafCallbacks.length
+    },
+    cancelAnimationFrame: () => {
+      rafCallbacks.length = 0
+    },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    performance: { now: () => now },
+  }
+
+  // Simulate CSS `scroll-behavior: smooth` on the element: only explicit
+  // `behavior: 'instant'` lands immediately; `'auto'` or `undefined` animates
+  // asynchronously and does not land on the write tick.
+  const el = makeMockScrollElement({
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollHeight: 6000,
+    scrollWidth: 400,
+    clientHeight: 300,
+    clientWidth: 400,
+    offsetHeight: 300,
+    offsetWidth: 400,
+    ownerDocument: { defaultView: mockWindow },
+    scrollTo: (opts: ScrollToOptions) => {
+      scrollToCalls.push(opts)
+      if (opts.behavior === 'instant') {
+        const max = Math.max(el.scrollHeight - el.clientHeight, 0)
+        el.scrollTop = Math.max(0, Math.min(max, opts.top ?? 0))
+      }
+    },
+  })
+
+  let emitOffset: ((offset: number, isScrolling: boolean) => void) | null = null
+  const customScrollToFn: Virtualizer<any, any>['options']['scrollToFn'] = (
+    offset,
+    options,
+    instance,
+  ) => {
+    seenBehaviors.push(options.behavior)
+    elementScroll(offset, options, instance)
+  }
+
+  const ids = Array.from({ length: 100 }, (_, i) => `id-${i}`)
+  const v = new Virtualizer<any, any>({
+    count: ids.length,
+    estimateSize: () => 50,
+    initialOffset: 500,
+    anchorTo: 'end',
+    getItemKey: (i) => ids[i]!,
+    getScrollElement: () => el,
+    scrollToFn: customScrollToFn,
+    observeElementRect: (_inst, cb) => {
+      cb({ width: 400, height: 300 })
+      return () => {}
+    },
+    observeElementOffset: (_inst, cb) => {
+      emitOffset = cb
+      return () => {}
+    },
+  })
+  v._willUpdate()
+  v.getMeasurements()
+
+  // Initial mount write lands immediately with behavior: 'instant'
+  expect(seenBehaviors.at(-1)).toBe('instant')
+  expect(scrollToCalls.at(-1)).toEqual({ top: 500, behavior: 'instant' })
+  expect(el.scrollTop).toBe(500)
+  emitOffset!(500, false)
+
+  // Above-viewport resize lands immediately with behavior: 'instant'
+  v.resizeItem(2, 150)
+  expect(seenBehaviors.at(-1)).toBe('instant')
+  expect(scrollToCalls.at(-1)).toEqual({ top: 600, behavior: 'instant' })
+  expect(el.scrollTop).toBe(600)
+  emitOffset!(600, false)
+
+  // Prepend anchor sync lands immediately with behavior: 'instant'
+  const prepended = [...Array.from({ length: 4 }, (_, i) => `pre-${i}`), ...ids]
+  v.setOptions({
+    ...v.options,
+    count: prepended.length,
+    getItemKey: (i) => prepended[i]!,
+  })
+  v._willUpdate()
+  expect(seenBehaviors.at(-1)).toBe('instant')
+  expect(scrollToCalls.at(-1)).toEqual({ top: 800, behavior: 'instant' })
+  expect(el.scrollTop).toBe(800)
+  emitOffset!(800, false)
+
+  // reconcileScroll retarget and final exact landing pass behavior: 'instant'
+  const onSettled = vi.fn()
+  v.scrollToIndex(50, { align: 'start', behavior: 'instant', onSettled })
+  expect(seenBehaviors.at(-1)).toBe('instant')
+  expect(el.scrollTop).toBe(2600)
+  emitOffset!(2600, false)
+
+  v.resizeItem(48, 120)
+  now += 16
+  rafCallbacks.splice(0).forEach((cb) => cb(now))
+  expect(seenBehaviors.at(-1)).toBe('instant')
+  expect(scrollToCalls.at(-1)).toEqual({ top: 2670, behavior: 'instant' })
+  expect(el.scrollTop).toBe(2670)
+
+  // Simulate subpixel rounding drift so final landing snap runs
+  emitOffset!(2669.5, false)
+  emitOffset!(2669.5, false)
+  now += 16
+  rafCallbacks.splice(0).forEach((cb) => cb(now))
+  now += 16
+  rafCallbacks.splice(0).forEach((cb) => cb(now))
+  expect(seenBehaviors.at(-1)).toBe('instant')
+  expect(scrollToCalls.at(-1)).toEqual({ top: 2670, behavior: 'instant' })
+  expect(el.scrollTop).toBe(2670)
+
+  await Promise.resolve()
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
+test('custom standalone scrollToFn receives behavior instant on maintenance and reconcile writes', async () => {
   const h = makeHarness({ count: 100, viewport: 300, scrollHeight: 6000 })
   const seenBehaviors: Array<ScrollBehavior | undefined> = []
   h.v.setOptions({
     ...h.v.options,
-    // Custom scrollToFn handling only the documented 'auto' and 'smooth' branches.
     scrollToFn: (offset, { adjustments = 0, behavior }) => {
       seenBehaviors.push(behavior)
-      if (behavior === 'auto' || behavior === 'smooth' || behavior == null) {
-        const next = Math.max(0, offset + adjustments)
-        h.el.scrollTop = next
-      }
+      h.el.scrollTop = Math.max(0, offset + adjustments)
     },
   })
 
   const onSettled = vi.fn()
   h.v.scrollToIndex(50, { align: 'start', onSettled })
+  expect(seenBehaviors.at(-1)).toBe('auto')
   expect(h.el.scrollTop).toBe(2500)
   h.emitScroll(2500, false)
 
-  // Resize row above target so reconcileScroll retargets
+  // Resize row above target so reconcileScroll retargets with 'instant'
   h.v.resizeItem(48, 120)
   h.frame()
-  expect(seenBehaviors.at(-1)).toBe('auto')
+  expect(seenBehaviors.at(-1)).toBe('instant')
   expect(h.el.scrollTop).toBe(2570)
   h.emitScroll(2570, false)
 
@@ -308,10 +432,10 @@ test('custom scrollToFn keeps auto on reconcile and undefined on internal mainte
   await Promise.resolve()
   expect(onSettled).toHaveBeenCalledWith(true)
 
-  // Internal maintenance write still passes behavior: undefined to custom scrollToFn
+  // Internal maintenance write passes behavior: 'instant'
   seenBehaviors.length = 0
   h.v.resizeItem(5, 250)
-  expect(seenBehaviors.at(-1)).toBeUndefined()
+  expect(seenBehaviors.at(-1)).toBe('instant')
   expect(h.el.scrollTop).toBe(2770)
 })
 
