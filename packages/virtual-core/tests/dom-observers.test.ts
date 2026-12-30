@@ -217,6 +217,37 @@ test('observeElementOffset: attaches scroll listener and fires callback with scr
   expect(listeners.has('scroll')).toBe(false)
 })
 
+test.each([true, false])(
+  'observeElementOffset: uses scrollend only when supported by the target (supported: %s)',
+  (supported) => {
+    vi.useFakeTimers()
+    try {
+      const cb = vi.fn()
+      const el = Object.assign(new EventTarget(), { scrollTop: 50 })
+      if (supported) {
+        Object.assign(el, { onscrollend: null })
+      }
+      const cleanup = observeElementOffset(
+        makeObserveInstance(el, { useScrollendEvent: true }),
+        cb,
+      )
+
+      el.dispatchEvent(new Event('scroll'))
+      expect(cb).toHaveBeenCalledWith(50, true)
+      vi.advanceTimersByTime(150)
+      if (supported) {
+        expect(cb).toHaveBeenCalledTimes(1)
+        el.dispatchEvent(new Event('scrollend'))
+      }
+      expect(cb).toHaveBeenCalledTimes(2)
+      expect(cb).toHaveBeenLastCalledWith(50, false)
+      cleanup?.()
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
 test('observeElementOffset: fallback reads offset after programmatic changes', () => {
   vi.useFakeTimers()
   try {
