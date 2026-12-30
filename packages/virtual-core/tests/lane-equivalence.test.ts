@@ -434,30 +434,75 @@ describe('multi-lane lazy layout', () => {
   )
 
   it("does not lay out every item again after a resize in 'estimate' mode", () => {
-    const getItemKey = vi.fn((i: number) => i)
-    const v = create({ getItemKey })
+    const estimateSize = vi.fn(() => 20)
+    const v = create({ estimateSize })
     v.getTotalSize()
-    getItemKey.mockClear()
+    estimateSize.mockClear()
 
     v.resizeItem(10, 300)
-    v.getTotalSize()
 
-    expect(getItemKey.mock.calls).toEqual([[10]])
+    expect(v['getMeasurements']()[10]!.size).toBe(300)
+    expect(estimateSize).not.toHaveBeenCalled()
   })
 
-  it('lays out again when a resized row has a new key', () => {
-    const keys = Array.from({ length: 12 }, (_, i) => `a${i}`)
-    const v = create({ count: 12, getItemKey: (i) => keys[i]! })
-    v.getTotalSize()
+  describe('with keys that change under the same options', () => {
+    const createKeyed = (keys: Array<string>) =>
+      new Virtualizer<HTMLDivElement, HTMLDivElement, string>({
+        count: keys.length,
+        lanes: 2,
+        estimateSize: () => 20,
+        getItemKey: (i) => keys[i]!,
+        getScrollElement: () => null,
+        scrollToFn: vi.fn(),
+        observeElementRect: vi.fn(),
+        observeElementOffset: vi.fn(),
+        measureElement: () => 80,
+      })
 
-    keys[4] = 'b'
-    v.resizeItem(4, 300)
+    it('keeps the measured size of a replaced row after another row resized', () => {
+      const keys = ['a', 'b', 'c', 'd', 'e', 'f']
+      const v = createKeyed(keys)
+      v['getMeasurements']()
 
-    // The size belongs to the key the row was built with.
-    expect(v['getMeasurements']()[4]).toMatchObject({
-      key: 'b',
-      size: v.options.estimateSize(4),
+      keys[2] = 'new'
+      v.resizeItem(0, 30)
+      v['getMeasurements']()
+      const node = document.createElement('div')
+      node.setAttribute('data-index', '2')
+      document.body.append(node)
+      v.measureElement(node)
+      node.remove()
+
+      expect(v['getMeasurements']()[2]).toMatchObject({ key: 'new', size: 80 })
+      expect(v.getTotalSize()).toBe(130)
+      expect(v.takeSnapshot().map((item) => item.key)).toEqual(['a', 'new'])
     })
+
+    it('gives a size to the row it was measured on when rows were prepended since', () => {
+      const keys = ['a', 'b', 'c', 'd', 'e', 'f']
+      const v = createKeyed(keys)
+      v['getMeasurements']()
+
+      keys.unshift('x')
+      v.resizeItem(2, 80) // still 'c' on screen
+      v.setOptions({ ...v.options, count: 7 })
+
+      expect(v.takeSnapshot()).toMatchObject([{ key: 'c', index: 3, size: 80 }])
+    })
+  })
+
+  it.each([1.5, NaN, -1, 6])('ignores a resize of index %s', (index) => {
+    for (const lanes of [1, 2]) {
+      const untouched = create({ count: 6, lanes })
+      const v = create({ count: 6, lanes })
+      v.getTotalSize()
+
+      v.resizeItem(index, 111)
+
+      expect(v.getTotalSize()).toBe(untouched.getTotalSize())
+      expect(layout(v)).toEqual(layout(untouched))
+      expect(v.takeSnapshot()).toEqual([])
+    }
   })
 
   it("keeps 'estimate' lanes by index when the count changes", () => {

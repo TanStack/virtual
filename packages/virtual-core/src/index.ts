@@ -2166,7 +2166,7 @@ export class Virtualizer<
   )
 
   private isIndexInRange = (index: number): boolean =>
-    index >= 0 && index < this.options.count
+    Number.isInteger(index) && index >= 0 && index < this.options.count
 
   private getMeasurements = memo(
     () => [this.getMeasurementOptions(), this.itemSizeCacheVersion],
@@ -2185,18 +2185,20 @@ export class Virtualizer<
       // lane: the built offsets plus the pending deltas are the new layout, so
       // shift them instead of rebuilding every item after the first resize.
       // resizeItem() caches the size under the current key, so a resized row
-      // whose key changed under the same options needs the rebuild.
-      const builtItems = (
-        lanes === 1 ? this._singleLaneMeasurements : this._multiLaneMeasurements
-      )?.items
+      // whose key changed under the same options needs the rebuild. With lanes,
+      // a rebuild also picks up new keys of the rows after it, so shift only
+      // when the keys are the indexes.
+      const builtItems = this._singleLaneMeasurements?.items
       const shiftResizes =
-        builtItems !== undefined &&
         this.pendingResizes.length > 0 &&
         this.canShiftFromPendingResizes() &&
-        this.pendingResizes.every(
-          ({ index }) =>
-            getMeasurementKey(builtItems[index]!) === getItemKey(index),
-        )
+        (lanes === 1
+          ? this.pendingResizes.every(
+              ({ index }) =>
+                getMeasurementKey(builtItems![index]!) === getItemKey(index),
+            )
+          : this._multiLaneMeasurements !== null &&
+            getItemKey === defaultKeyExtractor)
           ? this.pendingResizes
           : null
       this.builtMeasurementOptions = measurementOptions
