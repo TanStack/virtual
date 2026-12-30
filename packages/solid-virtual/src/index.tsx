@@ -10,6 +10,7 @@ import {
 
 import {
   createComputed,
+  createEffect,
   createSignal,
   mergeProps,
   onCleanup,
@@ -89,9 +90,11 @@ function createVirtualizerBase<
         },
       }),
     )
-    virtualizer._willUpdate()
     setVirtualItems(reconcile(instance.getVirtualItems(), { key: 'index' }))
     setTotalSize(instance.getTotalSize())
+    // After the render: a scroll write made before it is clamped to the old
+    // height of the list.
+    createEffect(() => virtualizer._willUpdate())
   })
 
   return virtualizer
