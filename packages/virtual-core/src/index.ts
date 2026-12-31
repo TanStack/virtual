@@ -15,6 +15,7 @@ import {
   isWebKit,
   momentumOverridesWrites,
 } from './ios-gesture'
+import { WheelHold } from './wheel-hold'
 import type { ScrollPhase, ScrollSample } from './scroll-classifier'
 
 export { _resetIOSDetectionForTests } from './ios-gesture'
@@ -617,12 +618,37 @@ export class Virtualizer<
   // `_flushHoldIfReady`: the rows re-render in layout coordinates and the
   // element moves by the same amount in one paint.
   private _holdOffset = 0
-  // Set in WebKit from a wheel event until 150ms pass without one, whether
-  // or not that event scrolled this element. Corrections are held meanwhile
-  // (see `_canWriteScroll`).
-  private _wheelTimer: number | null = null
-  // The frame a hold at the top is written in (`_flushHoldAtTop`).
-  private _edgeFlushFrame: number | null = null
+  // Whether wheel input in WebKit holds corrections back (see `WheelHold`).
+  private _wheelHold = new WheelHold({
+    getWindow: () => this.targetWindow,
+    // A hold shifts the rows and leaves the element where it is, so the
+    // element reaches its top while the layout has `_holdOffset` further to
+    // go (or, for a negative hold, the layout reaches the top first). The
+    // hold does not end before the top: while the element still moves, WebKit applies the write
+    // about two frames after the rows have gone back to layout coordinates,
+    // and they show `_holdOffset` away for those frames (measured with a
+    // 1200px and a one-viewport margin in Playwright WebKit 26.0; not seen in
+    // 27.2, #1400). The list's top is `scrollMargin` down the element, where
+    // held rows would be drawn over what is above the list; the element still
+    // moves there, so those frames are the lesser evil. Past the top (a
+    // bounce) the write waits: the next wheel or scroll event tries again.
+    // The end needs none of this: the total size is exposed short by the
+    // hold, so the element and the layout reach it together.
+    atTop: () => {
+      if (this._holdOffset === 0) return false
+      const offset = this._readElementOffset()
+      // 1px for a fractional scrollTop.
+      return (
+        offset !== null &&
+        Math.min(offset, offset + this._holdOffset) <
+          this.options.scrollMargin + 1
+      )
+    },
+    onEnded: () => {
+      this._flushHoldIfReady(true)
+      this._retryClampedAdjustment()
+    },
+  })
   // Whether the element's last scroll event reported a position past either
   // edge (the rubber-band bounce). Judged at report time against the
   // element's own max, with a 1px tolerance for a fractional scrollTop: a
@@ -1294,19 +1320,10 @@ export class Virtualizer<
     // just removed), deferring every adjustment on the new element until
     // its next touch cycle.
     this._holdOffset = 0
-    if (this.targetWindow) {
-      if (this._wheelTimer !== null) {
-        this.targetWindow.clearTimeout(this._wheelTimer)
-      }
-      if (this._edgeFlushFrame !== null) {
-        this.targetWindow.cancelAnimationFrame(this._edgeFlushFrame)
-      }
-    }
-    this._wheelTimer = null
-    this._edgeFlushFrame = null
     this._reportedOverscroll = false
     this._trailing = 0
-    // (The gesture was ended with its listeners, in the unsubs above.)
+    // (The gesture and the wheel hold were ended with their listeners, in the
+    // unsubs above.)
     this._clampedAdjustment = null
     // A write to the old element will never be read back.
     this.pendingWrite = null
@@ -1537,7 +1554,7 @@ export class Virtualizer<
 
           // A held correction is written once a write is possible.
           this._flushHoldIfReady(true)
-          this._flushHoldAtTop()
+          this._wheelHold.checkTop()
 
           if (this.scrollState) {
             this.scheduleScrollReconcile()
@@ -1550,22 +1567,7 @@ export class Virtualizer<
       if ('addEventListener' in this.scrollElement) {
         const target = this.scrollElement as unknown as EventTarget
         this.unsubs.push(this._iosGesture.listen(target))
-        if (isWebKit()) {
-          const onWheel = () => {
-            const win = this.targetWindow
-            if (win === null) return
-            if (this._wheelTimer !== null) win.clearTimeout(this._wheelTimer)
-            this._wheelTimer = win.setTimeout(() => {
-              this._wheelTimer = null
-              this._flushHoldIfReady(true)
-              this._retryClampedAdjustment()
-            }, 150)
-            // At the top the element stops moving, so no scroll event comes.
-            this._flushHoldAtTop()
-          }
-          target.addEventListener('wheel', onWheel, addEventListenerOptions)
-          this.unsubs.push(() => target.removeEventListener('wheel', onWheel))
-        }
+        if (isWebKit()) this.unsubs.push(this._wheelHold.listen(target))
       }
 
       this._scrollToOffset(this.getScrollOffset())
@@ -1818,61 +1820,11 @@ export class Virtualizer<
   private _canWriteScroll = () =>
     !(isIOSWebKit() && this._iosGesture.inMotion()) &&
     !this._reportedOverscroll &&
-    this._wheelTimer === null
-
-  // A hold shifts the rows and leaves the element where it is, so the
-  // element reaches its top while the layout has `_holdOffset` further to
-  // go (or, for a negative hold, the layout reaches the top first). Wheel
-  // input that never pauses would park the reader there, so there the wheel
-  // hold ends early and the hold is written, two frames later (a prepend's
-  // anchor written at once can be undone, #1398). The next wheel event
-  // starts the wheel hold again. Not before the top: while the element
-  // still moves, WebKit applies the write about two frames after the rows
-  // have gone back to layout coordinates, and they show `_holdOffset` away
-  // for those frames (measured with a 1200px and a one-viewport margin in
-  // Playwright WebKit 26.0; not seen in 27.2, #1400). The list's top is
-  // `scrollMargin` down the element, where held rows would be drawn over
-  // what is above the list; the element still moves there, so those frames
-  // are the lesser evil. Past the top (a bounce) the write waits: the next
-  // wheel or scroll event tries again.
-  // The end needs none of this: the total size is exposed short by the
-  // hold, so the element and the layout reach it together.
-  private _holdAtTop = () => {
-    if (this._holdOffset === 0) return false
-    const offset = this._readElementOffset()
-    // 1px for a fractional scrollTop.
-    return (
-      offset !== null &&
-      Math.min(offset, offset + this._holdOffset) <
-        this.options.scrollMargin + 1
-    )
-  }
-  private _flushHoldAtTop = () => {
-    const win = this.targetWindow
-    if (
-      win === null ||
-      this._wheelTimer === null ||
-      this._edgeFlushFrame !== null ||
-      !this._holdAtTop()
-    ) {
-      return
-    }
-    this._edgeFlushFrame = win.requestAnimationFrame(() => {
-      this._edgeFlushFrame = win.requestAnimationFrame(() => {
-        this._edgeFlushFrame = null
-        // The reader can have turned back within the two frames.
-        if (this._wheelTimer === null || !this._holdAtTop()) return
-        win.clearTimeout(this._wheelTimer)
-        this._wheelTimer = null
-        this._flushHoldIfReady(true)
-        this._retryClampedAdjustment()
-      })
-    })
-  }
+    !this._wheelHold.active()
 
   // Write a held correction once a write is possible, from the scroll
-  // handler, the touch tail timer, the wheel timer, the frame at the top
-  // (`_flushHoldAtTop`), a command's start, `_willUpdate` and a resize
+  // handler, the touch tail timer, the end of the wheel hold (`WheelHold`),
+  // a command's start, `_willUpdate` and a resize
   // notify. The rows go back to layout coordinates and the total grows by
   // the hold in a notify issued before the write, so the sizer can take the
   // position and both commit in the paint the write lands in. `sync` is
@@ -3449,9 +3401,8 @@ export class Virtualizer<
     // 0, the command never sees its target and the flush after it writes
     // the old position. The command this one replaces must not keep the
     // hold back (`_flushHoldIfReady` waits for a smooth one).
-    if (this._wheelTimer !== null && this.targetWindow) {
-      this.targetWindow.clearTimeout(this._wheelTimer)
-      this._wheelTimer = null
+    if (this._wheelHold.active()) {
+      this._wheelHold.end()
       this.scrollState = null
       this._flushHoldIfReady(true)
     }
