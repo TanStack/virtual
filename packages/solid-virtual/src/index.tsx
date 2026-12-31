@@ -41,9 +41,12 @@ function createVirtualizerBase<
     resolvedOptions,
   )
 
-  const [virtualItems, setVirtualItems] = createStore(
-    instance.getVirtualItems(),
-  )
+  // `reconcile` writes into the objects the store holds, and core returns its
+  // cached items, so the store gets copies.
+  const copyVirtualItems = () =>
+    instance.getVirtualItems().map((item) => ({ ...item }))
+
+  const [virtualItems, setVirtualItems] = createStore(copyVirtualItems())
   const [totalSize, setTotalSize] = createSignal(instance.getTotalSize())
 
   const handler = {
@@ -80,7 +83,7 @@ function createVirtualizerBase<
         ) => {
           instance._willUpdate()
           setVirtualItems(
-            reconcile(instance.getVirtualItems(), {
+            reconcile(copyVirtualItems(), {
               key: 'index',
             }),
           )
@@ -90,7 +93,7 @@ function createVirtualizerBase<
       }),
     )
     virtualizer._willUpdate()
-    setVirtualItems(reconcile(instance.getVirtualItems(), { key: 'index' }))
+    setVirtualItems(reconcile(copyVirtualItems(), { key: 'index' }))
     setTotalSize(instance.getTotalSize())
   })
 
