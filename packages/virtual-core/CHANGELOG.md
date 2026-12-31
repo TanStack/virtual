@@ -1,5 +1,19 @@
 # @tanstack/virtual-core
 
+## 3.22.5
+
+### Patch Changes
+
+- [#1515](https://github.com/TanStack/virtual/pull/1515) [`981e0a2`](https://github.com/TanStack/virtual/commit/981e0a230cf5048f33530b9b51ea50b6528dcfb5) - Skip synchronous measurement in `Virtualizer.measureElement` when using the default `measureElement` on elements without `offsetWidth`/`offsetHeight` (such as `SVGElement` and `MathMLElement`), letting `ResizeObserver` deliver the first layout-space size instead of reading `undefined` (`NaN` scroll reset) or a CSS-scaled bounding rect, while keeping the `getBoundingClientRect()` fallback in `measureElement` when `borderBoxSize` is unavailable.
+
+- [#1530](https://github.com/TanStack/virtual/pull/1530) [`952b6be`](https://github.com/TanStack/virtual/commit/952b6bef72c11851fbfe2461729318ff827e5b8e) - Make `getVirtualItems()` cheaper when scrolling changes the visible rows. With a single lane, items that are already built are now read directly instead of through the lazy measurements `Proxy`.
+
+- [#1516](https://github.com/TanStack/virtual/pull/1516) [`fc90412`](https://github.com/TanStack/virtual/commit/fc90412157ab4f1b641ae1799b3167f6f8e2d5d8) - Ensure internal maintenance scroll writes and instant `reconcileScroll` writes pass `behavior: 'instant'` to `scrollToFn` (including custom `scrollToFn` functions and wrappers around `elementScroll`/`windowScroll`) so CSS `scroll-behavior: smooth` does not animate them, while leaving direct `elementScroll`/`windowScroll` calls unchanged.
+
+- [#1532](https://github.com/TanStack/virtual/pull/1532) [`ed71118`](https://github.com/TanStack/virtual/commit/ed71118989dc6239b4ec4a31d636a4598e969541) - refactor(virtual-core): run the scroll writes that wait (a held correction, a clamped one, a queued command) from one place. No behaviour change.
+
+- [#1527](https://github.com/TanStack/virtual/pull/1527) [`489ff47`](https://github.com/TanStack/virtual/commit/489ff476f3e58a63fffdaec16b23baa39ea43b78) - refactor(virtual-core): move the WebKit wheel hold into its own internal module. No behaviour change.
+
 ## 3.22.4
 
 ### Patch Changes

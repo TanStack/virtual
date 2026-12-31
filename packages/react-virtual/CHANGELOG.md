@@ -1,5 +1,14 @@
 # @tanstack/react-virtual
 
+## 3.15.7
+
+### Patch Changes
+
+- [#1531](https://github.com/TanStack/virtual/pull/1531) [`ec9cc23`](https://github.com/TanStack/virtual/commit/ec9cc23f927aa42452132fb59c5a8d1295e7e21a) - Fix blank horizontal RTL lists with `directDomUpdates`. In transform mode, anchor RTL items with `right: 0` instead of `left: 0`.
+
+- Updated dependencies [[`981e0a2`](https://github.com/TanStack/virtual/commit/981e0a230cf5048f33530b9b51ea50b6528dcfb5), [`952b6be`](https://github.com/TanStack/virtual/commit/952b6bef72c11851fbfe2461729318ff827e5b8e), [`fc90412`](https://github.com/TanStack/virtual/commit/fc90412157ab4f1b641ae1799b3167f6f8e2d5d8), [`ed71118`](https://github.com/TanStack/virtual/commit/ed71118989dc6239b4ec4a31d636a4598e969541), [`489ff47`](https://github.com/TanStack/virtual/commit/489ff476f3e58a63fffdaec16b23baa39ea43b78)]:
+  - @tanstack/virtual-core@3.22.5
+
 ## 3.15.6
 
 ### Patch Changes

@@ -445,7 +445,7 @@ test.each([
   } else {
     expect(scrollToFn).toHaveBeenCalledTimes(1)
     expect(scrollToFn.mock.calls[0]![0]).toBe(target)
-    expect(scrollToFn.mock.calls[0]![1].behavior).toBeUndefined()
+    expect(scrollToFn.mock.calls[0]![1].behavior).toBe('instant')
   }
 })
 

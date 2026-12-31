@@ -489,6 +489,23 @@ type PendingScrollAnchor =
   | { kind: 'anchor'; delta: number }
   | { kind: 'follow'; behavior: ScrollBehavior }
 
+// What can make a write that waits possible (see `_runWaitingWrites`).
+type WriteTrigger =
+  // A scroll event: the element may be back in range after a bounce.
+  | 'scroll'
+  // A command starts and the hold is in its way.
+  | 'command'
+  // The fling a command waited for was stopped for it (`_stopMomentum`).
+  | 'flingStopped'
+  // The touch gesture is over (`IosGesture`).
+  | 'tailClosed'
+  // The wheel has rested, or reached the top (`WheelHold`).
+  | 'wheelEnded'
+  // Rows were measured and the consumer was notified.
+  | 'resize'
+  // The consumer has rendered (`_willUpdate`).
+  | 'commit'
+
 function isAppendWithTrim(
   prevCount: number,
   nextCount: number,
@@ -644,13 +661,7 @@ export class Virtualizer<
           this.options.scrollMargin + 1
       )
     },
-    onEnded: () => {
-      this._flushHoldIfReady(true)
-      this._retryClampedAdjustment()
-      if (!this.isScrolling && this.pendingScrollAnchor === null) {
-        this._adoptSilentReset()
-      }
-    },
+    onEnded: () => this._runWaitingWrites('wheelEnded'),
   })
   // Whether the element's last scroll event reported a position past either
   // edge (the rubber-band bounce). Judged at report time against the
@@ -678,9 +689,7 @@ export class Virtualizer<
   private _drawnListEnd = Infinity
   // The touch gesture in progress (see `IosGesture`). Its tail closing on
   // its own makes a write possible again: the last momentum frame may have
-  // come before the timer. The hold is released first, so a command that
-  // waited for the tail is written over rows already back in layout
-  // coordinates.
+  // come before the timer.
   private _iosGesture = new IosGesture({
     getWindow: () => this.targetWindow,
     now: () => this.now(),
@@ -717,14 +726,7 @@ export class Virtualizer<
       if (state?.phase === 'queued' && flingCaught(state.samples ?? [])) {
         this.scrollState = null
       }
-      this._flushHoldIfReady(true)
-      this._writeAwaitingCommand()
-      // A clamped write the touch held back; a command written above has
-      // cleared it.
-      this._retryClampedAdjustment()
-      if (!this.isScrolling && this.pendingScrollAnchor === null) {
-        this._adoptSilentReset()
-      }
+      this._runWaitingWrites('tailClosed')
     },
   })
   // The last position the scroll handler was given, in the element's own
@@ -827,8 +829,7 @@ export class Virtualizer<
             if (batch.notify) {
               this.notify(batch.sync)
               this._noteClampMax()
-              this._flushHoldIfReady(true)
-              this._retryClampedAdjustment()
+              this._runWaitingWrites('resize')
               // Ref-null callbacks run before the host nodes are detached.
               // Drop them after the sync renders, before the browser gathers
               // another round of ResizeObserver entries at their new depth.
@@ -1559,7 +1560,7 @@ export class Virtualizer<
           }
 
           // A held correction is written once a write is possible.
-          this._flushHoldIfReady(true)
+          this._runWaitingWrites('scroll')
           this._wheelHold.checkTop()
 
           if (this.scrollState) {
@@ -1640,13 +1641,10 @@ export class Virtualizer<
     }
 
     // A hold whose cause has passed without a scroll event (the sizer caught
-    // up with a position that read as overscrolled) is written here. An
-    // update scheduled from a layout effect commits before paint, so the
-    // notify need not be synchronous.
-    this._flushHoldIfReady(false)
-    // The consumer has committed the new total size by now, so a clamped
+    // up with a position that read as overscrolled) is written here. The
+    // consumer has committed the new total size by now, so a clamped
     // compensation write may have room (#1258).
-    this._retryClampedAdjustment(true)
+    this._runWaitingWrites('commit')
   }
 
   // Classify a scroll event (see `ScrollEventKind`) from the state as it was
@@ -1678,7 +1676,7 @@ export class Virtualizer<
   // absence of one leave `_clampedAdjustment` set, so timing does not matter.
   // While the element cannot take a write (`_canWriteScroll`) the record is
   // kept for the next opportunity, the latest being the tail closing.
-  private _retryClampedAdjustment = (committed = false) => {
+  private _retryClampedAdjustment = (trigger: WriteTrigger) => {
     if (
       !this.scrollElement ||
       !this.options.enabled ||
@@ -1706,7 +1704,7 @@ export class Virtualizer<
     // is held: the layout position is then the element's 0 plus the hold.
     const target = clamped?.target ?? this.scrollOffset
     if (
-      committed &&
+      trigger === 'commit' &&
       target !== null &&
       (clamped !== null || (target > 0 && this._holdOffset === 0)) &&
       this._isUnscrollable()
@@ -1870,17 +1868,45 @@ export class Virtualizer<
     !this._reportedOverscroll &&
     !this._wheelHold.active()
 
-  // Write a held correction once a write is possible, from the scroll
-  // handler, the touch tail timer, the end of the wheel hold (`WheelHold`),
-  // a command's start, `_willUpdate` and a resize
-  // notify. The rows go back to layout coordinates and the total grows by
-  // the hold in a notify issued before the write, so the sizer can take the
-  // position and both commit in the paint the write lands in. `sync` is
-  // false only where the caller already runs inside the consumer's commit
-  // (`_willUpdate`), where an update it schedules commits before paint
-  // anyway. A command's start passes true, although `_willUpdate` can reach
-  // it too (a follow on append).
-  private _flushHoldIfReady = (sync: boolean) => {
+  // The one place that runs the writes that wait: which of them on what, and
+  // in which order.
+  private _runWaitingWrites = (trigger: WriteTrigger) => {
+    // The held correction, on every trigger and first: it takes the rows and
+    // the total back to layout coordinates, for the others to be written over.
+    this._flushHoldIfReady(trigger)
+    // The queued command waits for a fling, so only the end of one writes it.
+    if (trigger === 'flingStopped' || trigger === 'tailClosed') {
+      this._writeAwaitingCommand()
+    }
+    // The clamped correction, last: a command written above has dropped it,
+    // so there is none to retry on 'flingStopped'. Not when a command starts,
+    // which drops it too, nor on a scroll event, which says where the element
+    // is and not that it has more room.
+    if (
+      trigger === 'tailClosed' ||
+      trigger === 'wheelEnded' ||
+      trigger === 'resize' ||
+      trigger === 'commit'
+    ) {
+      this._retryClampedAdjustment(trigger)
+    }
+    if (
+      (trigger === 'tailClosed' || trigger === 'wheelEnded') &&
+      !this.isScrolling &&
+      this.pendingScrollAnchor === null
+    ) {
+      this._adoptSilentReset()
+    }
+  }
+
+  // Write a held correction once a write is possible. The rows go back to
+  // layout coordinates and the total grows by the hold in a notify issued
+  // before the write, so the sizer can take the position and both commit in
+  // the paint the write lands in. The notify is synchronous except on
+  // 'commit': that already runs inside the consumer's commit, where an update
+  // it schedules commits before paint anyway. A command can start there too
+  // (a follow on append), and is synchronous all the same.
+  private _flushHoldIfReady = (trigger: WriteTrigger) => {
     if (this._holdOffset === 0) return
     if (!this.scrollElement || !this.options.enabled) return
     if (!this._canWriteScroll()) return
@@ -1892,7 +1918,7 @@ export class Virtualizer<
     if (this.scrollOffset !== null && this.scrollOffset < 0) {
       this.scrollOffset = 0
     }
-    this.notify(sync)
+    this.notify(trigger !== 'commit')
     // A command whose write has not been reported back yet owns the target:
     // `scrollOffset` is still the pre-command position until its read-back,
     // and a command that closes the touch tail makes a write possible with
@@ -2008,7 +2034,7 @@ export class Virtualizer<
         const state = this.scrollState
         state.reached = true
         if (this.getScrollOffset() !== targetOffset) {
-          this._scrollToOffset(targetOffset, { behavior: 'auto' })
+          this._scrollToOffset(targetOffset, { behavior: 'instant' })
         }
         if (this.scrollState === state) this.scrollState = null
         return
@@ -2022,8 +2048,9 @@ export class Virtualizer<
         // to immediately snap to 'auto' — visibly jarring on long
         // scroll-to-index calls. Now: keep smooth while we're still far
         // (more than a viewport) from the new target. Only fall back to
-        // 'auto' for the final approach, so the user sees one continuous
-        // motion that smoothly adjusts its endpoint as measurements arrive.
+        // instant scrolling for the final approach, so the user sees one
+        // continuous motion that smoothly adjusts its endpoint as measurements
+        // arrive.
         const viewport = this.getSize() || 600
         const distance = Math.abs(targetOffset - this.getScrollOffset())
         const keepSmooth =
@@ -2052,7 +2079,7 @@ export class Virtualizer<
         // target over it.
         this._clampedAdjustment = null
         this._scrollToOffset(targetOffset, {
-          behavior: keepSmooth ? 'smooth' : 'auto',
+          behavior: keepSmooth ? 'smooth' : 'instant',
         })
       } else if (
         // A correction moved the element and not the target: a row in
@@ -2064,7 +2091,7 @@ export class Virtualizer<
         this._canWriteScroll()
       ) {
         this._clampedAdjustment = null
-        this._scrollToOffset(targetOffset, { behavior: 'auto' })
+        this._scrollToOffset(targetOffset, { behavior: 'instant' })
       }
     }
 
@@ -2900,8 +2927,7 @@ export class Virtualizer<
       // (direct DOM updates) may never re-render when the range is
       // unchanged, so retry a clamped write here rather than only in
       // `_willUpdate` (#1266).
-      this._flushHoldIfReady(true)
-      this._retryClampedAdjustment()
+      this._runWaitingWrites('resize')
     } else if (!this.options.useCachedMeasurements) {
       // Measured at its estimate. The layout doesn't change, but record the
       // measurement, or a later resize is taken for the first one. A size
@@ -3452,7 +3478,7 @@ export class Virtualizer<
     if (this._wheelHold.active()) {
       this._wheelHold.end()
       this.scrollState = null
-      this._flushHoldIfReady(true)
+      this._runWaitingWrites('command')
     }
     // A new explicit command supersedes layout-driven work queued before it.
     // Clear both before any iOS deferral so a later commit/retry cannot
@@ -3490,8 +3516,7 @@ export class Virtualizer<
             return
           }
           this._iosGesture.end()
-          this._flushHoldIfReady(true)
-          this._writeAwaitingCommand()
+          this._runWaitingWrites('flingStopped')
         })
         this.scrollState = {
           ...target,
@@ -3525,7 +3550,7 @@ export class Virtualizer<
     // retargets an index or end target once the sizer grows.
     if (offset < this._holdOffset && this._canWriteScroll()) {
       this.scrollState = null
-      this._flushHoldIfReady(true)
+      this._runWaitingWrites('command')
       this._clampedAdjustment = null
       offset = Math.min(offset, Math.max(this.getMaxScrollOffset(), 0))
     }
@@ -3689,7 +3714,7 @@ export class Virtualizer<
     offset: number,
     {
       adjustments,
-      behavior,
+      behavior = 'instant',
     }: { adjustments?: number; behavior?: ScrollBehavior } = {},
   ) => {
     const write = {
