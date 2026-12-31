@@ -481,6 +481,28 @@ describe('an attached element reset to 0 without a scroll event', () => {
     }
   })
 
+  test('restores an end-anchored list silently reset during scroll debounce', () => {
+    vi.useFakeTimers()
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4500, { anchorTo: 'end' })
+      el.scrollTop = 4600
+      el.dispatchEvent(new Event('scroll'))
+      expect(v.isScrolling).toBe(true)
+
+      el.scrollTop = 0
+      v._willUpdate()
+      expect(raf.pending.size).toBe(1)
+
+      raf.flush()
+      expect(el.scrollTop).toBe(4600)
+      expect(writes().at(-1)).toBe(4600)
+    } finally {
+      raf.restore()
+      vi.useRealTimers()
+    }
+  })
+
   test('restores an end-anchored list to the new end when scrollHeight grows before the frame runs', () => {
     const raf = captureRaf()
     try {

@@ -1582,7 +1582,11 @@ export class Virtualizer<
       // list can change the range again.
       this._readTrailing(this._elementMaxScrollOffset())
       this.maybeNotify()
-    } else if (!this.isScrolling && this.pendingScrollAnchor === null) {
+    } else if (
+      this.pendingScrollAnchor === null &&
+      (!this.isScrolling ||
+        (this.options.anchorTo === 'end' && this.isAtEnd()))
+    ) {
       this._adoptSilentReset()
     }
 
