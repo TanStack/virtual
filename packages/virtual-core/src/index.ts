@@ -16,6 +16,7 @@ import {
   isWebKit,
   momentumOverridesWrites,
 } from './ios-gesture'
+import type { MeasurementsLayout } from './lazy-measurements'
 import type { ScrollPhase, ScrollSample } from './scroll-classifier'
 
 export { _resetIOSDetectionForTests } from './ios-gesture'
@@ -557,20 +558,8 @@ export class Virtualizer<
   }
   measurementsCache: Array<VirtualItem<TKey>> = []
   // Keys belong to the layout build, even when VirtualItems are read later.
-  // The flat [start, size, ...] buffer is reused across builds.
-  private _singleLaneMeasurements: {
-    flat: Float64Array
-    items: Array<TKey | VirtualItem<TKey>>
-    // Indices of `items` holding a VirtualItem instead of a key.
-    built: Array<number>
-  } | null = null
-  // The same for lanes > 1, plus each index's lane.
-  private _multiLaneMeasurements: {
-    flat: Float64Array
-    lanes: Int32Array
-    items: Array<TKey | VirtualItem<TKey>>
-    built: Array<number>
-  } | null = null
+  // The typed arrays are reused across builds.
+  private _layout: MeasurementsLayout<TKey> | null = null
   itemSizeCache = new Map<TKey, number>()
   private elementKeys = new WeakMap<TItemElement, TKey>()
   private itemSizeCacheVersion = 0
@@ -584,11 +573,10 @@ export class Virtualizer<
   // Lanes that stay as they are on a rebuild. A 'measured' lane is cached once
   // its item is measured, so it follows the item's key like its size does and
   // stays with it when indexes shift. An 'estimate' lane is picked from
-  // estimateSize(index) and stays with the index: the last build cached the
-  // first `cachedLaneCount` of them, in `_multiLaneMeasurements.lanes`, and
-  // the map only holds lanes for indexes that no build has read yet.
+  // estimateSize(index) and stays with the index: builds keep it in
+  // `_layout.lanes`, and the map only brings in lanes from elsewhere, like
+  // `initialMeasurementsCache`.
   private laneAssignments = new Map<TKey | number, number>()
-  private cachedLaneCount = 0
   // Index of each lane's last item in the lanes > 1 build, so a lane with no
   // more items doesn't send the range or total size through the whole list.
   private laneLastIndex: Array<number | undefined> = []
@@ -1001,9 +989,7 @@ export class Virtualizer<
       const measurements = fromPending
         ? this.measurementsCache
         : this.getMeasurements()
-      const previousItems =
-        (this._singleLaneMeasurements ?? this._multiLaneMeasurements)?.items ??
-        measurements
+      const previousItems = this._layout?.items ?? measurements
       const getPreviousKey = (index: number) =>
         getMeasurementKey(previousItems[index]!)
       const prevFirstKey = prevCount > 0 ? getPreviousKey(0) : null
@@ -2185,20 +2171,15 @@ export class Virtualizer<
       // lane: the built offsets plus the pending deltas are the new layout, so
       // shift them instead of rebuilding every item after the first resize.
       // resizeItem() caches the size under the current key, so a resized row
-      // whose key changed under the same options needs the rebuild. With lanes,
-      // a rebuild also picks up new keys of the rows after it, so shift only
-      // when the keys are the indexes.
-      const builtItems = this._singleLaneMeasurements?.items
+      // whose key changed under the same options needs the rebuild.
       const shiftResizes =
         this.pendingResizes.length > 0 &&
         this.canShiftFromPendingResizes() &&
-        (lanes === 1
-          ? this.pendingResizes.every(
-              ({ index }) =>
-                getMeasurementKey(builtItems![index]!) === getItemKey(index),
-            )
-          : this._multiLaneMeasurements !== null &&
-            getItemKey === defaultKeyExtractor)
+        this.pendingResizes.every(
+          ({ index }) =>
+            getMeasurementKey(this._layout!.items[index]!) ===
+            getItemKey(index),
+        )
           ? this.pendingResizes
           : null
       this.builtMeasurementOptions = measurementOptions
@@ -2207,10 +2188,9 @@ export class Virtualizer<
       const itemSizeCache = this.itemSizeCache
       if (!enabled) {
         this.measurementsCache = []
-        this._singleLaneMeasurements = null
-        this._multiLaneMeasurements = null
+        this._layout = null
         this.itemSizeCache.clear()
-        this.clearLaneAssignments()
+        this.laneAssignments.clear()
         this.initialMeasurementsCacheApplied = false
         return []
       }
@@ -2219,7 +2199,7 @@ export class Virtualizer<
       // lanes are kept by key, like the sizes in itemSizeCache.
       if (
         laneAssignmentMode === 'estimate' &&
-        this.cachedLaneCount + this.laneAssignments.size > count
+        (this._layout?.lanesCached ?? 0) + this.laneAssignments.size > count
       ) {
         for (const index of this.laneAssignments.keys()) {
           if (typeof index === 'number' && index >= count) {
@@ -2233,10 +2213,9 @@ export class Virtualizer<
         this.lanesChangedFlag = false // Reset immediately
         this.lanesSettling = true // Start settling period
         this.measurementsCache = []
-        this._singleLaneMeasurements = null
-        this._multiLaneMeasurements = null
+        this._layout = null
         this.itemSizeCache.clear()
-        this.clearLaneAssignments() // Clear lane cache for new lane count
+        this.laneAssignments.clear() // Clear lane cache for new lane count
         // Force min = 0 on the rebuild
         this.pendingMin = null
       }
@@ -2286,10 +2265,9 @@ export class Virtualizer<
       // Skip the per-item VirtualItem object allocation. We write start/size
       // pairs into a Float64Array and return a Proxy that builds VirtualItem
       // objects on demand (only the indices a consumer actually reads).
+      const prev = this._layout
       if (shiftResizes) {
-        const multiLane = lanes === 1 ? null : this._multiLaneMeasurements!
-        const { flat, items, built } =
-          multiLane ?? this._singleLaneMeasurements!
+        const { flat, lanes: itemLanes, items, built } = prev!
         // Read each resized size the way the rebuild below does, so a size
         // the cache can't use falls back to the estimate there too.
         const indices = Array.from(
@@ -2305,14 +2283,14 @@ export class Virtualizer<
           flat[index * 2 + 1] = size
           return delta
         })
-        if (multiLane) {
+        if (itemLanes) {
           // Lay the later items of each lane out again after the one before
           // them. The first one a lane has from here on keeps its start:
           // nothing before it changed.
           const nextStarts = new Float64Array(lanes)
           const seen = new Uint8Array(lanes)
           for (let i = indices[0]!; i < count; i++) {
-            const lane = multiLane.lanes[i]!
+            const lane = itemLanes[i]!
             if (seen[lane]) flat[i * 2] = nextStarts[lane]!
             else seen[lane] = 1
             nextStarts[lane] = flat[i * 2]! + flat[i * 2 + 1]! + gap
@@ -2336,40 +2314,36 @@ export class Virtualizer<
         }
         built.length = kept
 
-        const view = createLazyMeasurementsView(
-          items,
-          flat,
-          built,
-          multiLane?.lanes,
-        )
-        this.measurementsCache = view
-        return view
+        return (this.measurementsCache = createLazyMeasurementsView(prev!))
       }
 
-      if (lanes === 1) {
-        // Reuse flat backing if large enough; else grow (preserving data
-        // before `min` to mirror the slice-and-rebuild contract).
-        const need = count * 2
-        let flat = this._singleLaneMeasurements?.flat
-        if (!flat || flat.length < need) {
-          const next = new Float64Array(need)
-          if (flat && min > 0) next.set(flat.subarray(0, min * 2))
-          flat = next
+      // Reuse the backing if large enough; else grow. Only a new count grows
+      // it, and that lays out every row again, so just the lanes carry over.
+      let flat = prev?.flat
+      let itemLanes = prev?.lanes ?? null
+      if (!flat || flat.length < count * 2) {
+        flat = new Float64Array(count * 2)
+        if (lanes !== 1) {
+          const prevLanes = itemLanes
+          itemLanes = new Int32Array(count)
+          if (prevLanes) itemLanes.set(prevLanes)
         }
+      }
+      const layout: MeasurementsLayout<TKey> = {
+        flat,
+        lanes: itemLanes,
+        lanesCached: 0,
+        items: min === 0 ? new Array(count) : prev!.items.slice(),
+        built: min === 0 ? [] : prev!.built.filter((index) => index < min),
+      }
+      const { items } = layout
 
-        const items: Array<TKey | VirtualItem<TKey>> =
+      if (!itemLanes) {
+        let runningStart =
           min === 0
-            ? new Array(count)
-            : this._singleLaneMeasurements!.items.slice()
-
-        let runningStart: number
-        if (min === 0) {
-          runningStart = paddingStart + scrollMargin
-        } else {
-          // Continue from where we left off
-          const prevIdx = min - 1
-          runningStart = flat[prevIdx * 2]! + flat[prevIdx * 2 + 1]! + gap
-        }
+            ? paddingStart + scrollMargin
+            : // Continue from where we left off
+              flat[min * 2 - 2]! + flat[min * 2 - 1]! + gap
 
         for (let i = min; i < count; i++) {
           const key = getItemKey(i)
@@ -2384,41 +2358,20 @@ export class Virtualizer<
           runningStart += size + gap
         }
 
-        const built =
-          min === 0
-            ? []
-            : this._singleLaneMeasurements!.built.filter((index) => index < min)
-        this._singleLaneMeasurements = { flat, items, built }
-        const view = createLazyMeasurementsView(items, flat, built)
-        this.measurementsCache = view
-        return view
+        this._layout = layout
+        return (this.measurementsCache = createLazyMeasurementsView(layout))
       }
 
-      const prev = this._multiLaneMeasurements
-
-      // An 'estimate' layout caches lanes by index. The map takes them over
-      // when the mode changes.
-      if (laneAssignmentMode === 'measured') {
-        for (let i = 0; i < this.cachedLaneCount; i++) {
-          this.laneAssignments.set(i, prev!.lanes[i]!)
+      // An 'estimate' layout caches its lanes by index. The map takes them
+      // over when the mode changes.
+      const isMeasuredMode = laneAssignmentMode === 'measured'
+      let lanesCached = prev?.lanesCached ?? 0
+      if (isMeasuredMode) {
+        for (let i = 0; i < lanesCached; i++) {
+          this.laneAssignments.set(i, itemLanes[i]!)
         }
-        this.cachedLaneCount = 0
+        lanesCached = 0
       }
-      const cachedLaneCount = this.cachedLaneCount
-
-      // Reuse the backing if large enough; else grow, keeping the cached
-      // lanes. Only a new count grows it, and that lays out every row again.
-      let flat = prev?.flat
-      let itemLanes = prev?.lanes
-      if (!flat || !itemLanes || itemLanes.length < count) {
-        flat = new Float64Array(count * 2)
-        const cachedLanes = itemLanes?.subarray(0, cachedLaneCount) ?? []
-        itemLanes = new Int32Array(count)
-        itemLanes.set(cachedLanes)
-      }
-
-      const items: Array<TKey | VirtualItem<TKey>> =
-        min === 0 ? new Array(count) : prev!.items.slice()
 
       // ✅ Performance: Track last item index per lane for O(1) lookup
       const laneLastIndex: Array<number | undefined> = new Array(lanes).fill(
@@ -2445,28 +2398,11 @@ export class Virtualizer<
         items[i] = key
 
         // Check for cached lane assignment
-        const laneKey = laneAssignmentMode === 'measured' ? key : i
-        const cachedLane =
-          i < cachedLaneCount
-            ? itemLanes[i]
-            : this.laneAssignments.size > 0
-              ? this.laneAssignments.get(laneKey)
-              : undefined
-        let lane: number
-        let start: number
+        const laneKey = isMeasuredMode ? key : i
+        let lane =
+          i < lanesCached ? itemLanes[i] : this.laneAssignments.get(laneKey)
 
-        if (cachedLane !== undefined) {
-          // Use cached lane, after the previous item in the same lane
-          lane = cachedLane
-          start =
-            laneLastIndex[lane] !== undefined
-              ? laneEnds[lane]! + gap
-              : paddingStart + scrollMargin
-          // From here on it is cached in `itemLanes`.
-          if (laneAssignmentMode === 'estimate' && i >= cachedLaneCount) {
-            this.laneAssignments.delete(laneKey)
-          }
-        } else {
+        if (lane === undefined) {
           if (filledLanes === lanes) {
             // No cache, every lane seeded: place in the shortest lane.
             // Read the running per-lane ends (O(lanes) argmin) instead of the
@@ -2487,19 +2423,22 @@ export class Virtualizer<
               }
             }
             lane = bestLane
-            start = bestEnd + gap
           } else {
             // No cache and not every lane seeded yet: seed the first empty
             // lane. A 'measured' lane cached by key may have taken another one.
             lane = laneLastIndex.indexOf(undefined)
-            start = paddingStart + scrollMargin
           }
 
-          if (laneAssignmentMode === 'measured' && itemSizeCache.has(key)) {
+          if (isMeasuredMode && itemSizeCache.has(key)) {
             this.laneAssignments.set(laneKey, lane)
           }
         }
 
+        // After the previous item in the same lane
+        const start =
+          laneLastIndex[lane] === undefined
+            ? paddingStart + scrollMargin
+            : laneEnds[lane]! + gap
         const measuredSize = itemSizeCache.get(key)
         const size =
           typeof measuredSize === 'number'
@@ -2516,15 +2455,10 @@ export class Virtualizer<
         laneEnds[lane] = start + size
       }
 
-      if (laneAssignmentMode === 'estimate') this.cachedLaneCount = count
-
-      const built = min === 0 ? [] : prev!.built.filter((index) => index < min)
-      this._multiLaneMeasurements = { flat, lanes: itemLanes, items, built }
-      const view = createLazyMeasurementsView(items, flat, built, itemLanes)
-      this.measurementsCache = view
+      if (!isMeasuredMode) layout.lanesCached = count
+      this._layout = layout
       this.laneLastIndex = laneLastIndex
-
-      return view
+      return (this.measurementsCache = createLazyMeasurementsView(layout))
     },
     {
       key: process.env.NODE_ENV !== 'production' && 'getMeasurements',
@@ -2556,14 +2490,14 @@ export class Virtualizer<
       const maxScrollOffset = Math.max(listEnd + trailing - outerSize, 0)
       // Pass the typed arrays so binary search + lane walks can read
       // start/end/lane directly from them, skipping the Proxy traps.
-      const multiLane = this._multiLaneMeasurements
+      const { flat, lanes: itemLanes } = this._layout!
       this.range = calculateRangeImpl(
         measurements.length,
         outerSize,
         Math.min(scrollOffset, maxScrollOffset),
         lanes,
-        (this._singleLaneMeasurements ?? multiLane)!.flat,
-        multiLane && multiLane.lanes,
+        flat,
+        itemLanes,
         this.laneLastIndex,
       )
       return this.range
@@ -2771,9 +2705,9 @@ export class Virtualizer<
   // 'estimate' mode caches every item's lane, so a resize moves only the
   // later items of its own lane, and a rebuild keeps every lane as it is.
   private canShiftFromPendingResizes = (): boolean =>
-    (this.options.lanes === 1
-      ? this._singleLaneMeasurements !== null
-      : this.options.laneAssignmentMode === 'estimate') &&
+    this._layout !== null &&
+    (this.options.lanes === 1 ||
+      this.options.laneAssignmentMode === 'estimate') &&
     !this.lanesChangedFlag &&
     !this.lanesSettling &&
     this.getMeasurementOptions() === this.builtMeasurementOptions &&
@@ -2818,10 +2752,7 @@ export class Virtualizer<
     // offset (#1218). Without a scroll move, the caches are exactly as stale
     // as they were before batching, so skip the rebuild.
     let startShift = 0
-    const lane =
-      this.options.lanes === 1
-        ? 0
-        : (this._multiLaneMeasurements?.lanes[index] ?? 0)
+    const lane = this._layout?.lanes?.[index] ?? 0
     // With anchorTo 'end', the at-end check below reads the total size, which
     // used to rebuild the layout for every resized row. A single lane's total
     // moves by exactly the pending deltas, so read it, and this row's current
@@ -2846,14 +2777,11 @@ export class Virtualizer<
     }
 
     // Fast field reads: raw start/size from the flat typed array, avoiding a
-    // Proxy.get + VirtualItem allocation per call. Neither backing exists
-    // while `enabled` is false.
-    const multiLane = this._multiLaneMeasurements
-    const flat = (this._singleLaneMeasurements ?? multiLane)?.flat
+    // Proxy.get + VirtualItem allocation per call. There is no layout while
+    // `enabled` is false.
+    const flat = this._layout?.flat
     if (!flat) return
-    const key = multiLane
-      ? getMeasurementKey(multiLane.items[index]!)
-      : this.options.getItemKey(index)
+    const key = this.options.getItemKey(index)
     const itemStart = flat[index * 2]! + startShift
     const cachedSize = flat[index * 2 + 1]!
 
@@ -2974,10 +2902,7 @@ export class Virtualizer<
         !this.laneAssignments.has(key)
       ) {
         this.getMeasurements()
-        this.laneAssignments.set(
-          key,
-          this._multiLaneMeasurements!.lanes[index]!,
-        )
+        this.laneAssignments.set(key, this._layout!.lanes![index]!)
       }
     }
   }
@@ -2986,21 +2911,10 @@ export class Virtualizer<
     () => [this.getVirtualIndexes(), this.getMeasurements(), this._holdOffset],
     (indexes, _measurements, hold) => {
       const virtualItems: Array<VirtualItem<TKey>> = []
-      const multiLane = this._multiLaneMeasurements
-      const backing = this._singleLaneMeasurements ?? multiLane
-      if (!backing) return virtualItems
-      const { items, flat, built } = backing
-      const itemLanes = multiLane?.lanes
 
       for (let k = 0, len = indexes.length; k < len; k++) {
         // Read the backing directly, skipping the Proxy traps of the view.
-        const measurement = readMeasurement(
-          items,
-          flat,
-          built,
-          itemLanes,
-          indexes[k]!,
-        )!
+        const measurement = readMeasurement(this._layout!, indexes[k]!)!
 
         // A held correction is exposed as a shift of every row (see
         // `_holdOffset`); the layout itself is untouched.
@@ -3028,20 +2942,14 @@ export class Virtualizer<
     if (measurements.length === 0) {
       return undefined
     }
-    // Same fast-path as calculateRange: read start values directly from the
-    // typed array during binary search to skip the Proxy.get materialization
-    // per probe.
-    const flat = this._singleLaneMeasurements?.flat
-    const useFlat = this.options.lanes === 1 && flat != null
-    const idx = findNearestBinarySearch(
-      0,
-      measurements.length - 1,
-      useFlat
-        ? (i: number) => flat[i * 2]!
-        : (i: number) => notUndefined(measurements[i]).start,
-      offset,
-    )
-    return notUndefined(measurements[idx])
+    // Search the typed array, so a probe doesn't build its VirtualItem.
+    return measurements[
+      findNearestBinarySearchFlat(
+        this._layout!.flat,
+        measurements.length - 1,
+        offset,
+      )
+    ]
   }
 
   // Record the element's max, in layout coordinates, as one a command's
@@ -3641,7 +3549,7 @@ export class Virtualizer<
   // The built single-lane item at `offset` once the pending resizes apply,
   // with its built key, read without rebuilding the layout.
   private pendingItemForOffset = (offset: number) => {
-    const { flat, items } = this._singleLaneMeasurements!
+    const { flat, items } = this._layout!
     const start = (index: number) => {
       let shifted = flat[index * 2]!
       for (const resize of this.pendingResizes) {
@@ -3672,7 +3580,7 @@ export class Virtualizer<
   // `_getLayoutTotalSize()` of the built single-lane layout once resizes
   // adding up to `pendingDelta` apply, without rebuilding it.
   private singleLaneTotalSize = (pendingDelta: number) => {
-    const flat = this._singleLaneMeasurements!.flat
+    const { flat } = this._layout!
     const last = this.options.count - 1
     return Math.max(
       flat[last * 2]! +
@@ -3685,30 +3593,18 @@ export class Virtualizer<
   }
 
   private _getLayoutTotalSize = () => {
-    const measurements = this.getMeasurements()
+    const count = this.getMeasurements().length
 
-    let end: number
     // If there are no measurements, include the scroll origin and start padding
-    // If there is only one lane, use the last measurement's end
-    // Otherwise find the maximum end value among all measurements
-    if (measurements.length === 0) {
-      end = this.options.scrollMargin + this.options.paddingStart
-    } else if (this.options.lanes === 1) {
-      // Fast path: read last item's end directly from the flat typed array
-      // when available; avoids a Proxy.get + VirtualItem materialization
-      // just to call getTotalSize (which React renders trigger every commit).
-      const lastIdx = measurements.length - 1
-      const flat = this._singleLaneMeasurements?.flat
-      if (flat != null) {
-        end = flat[lastIdx * 2]! + flat[lastIdx * 2 + 1]!
-      } else {
-        end = measurements[lastIdx]?.end ?? 0
-      }
-    } else {
-      // Each lane's last item ends lowest in that lane.
-      const { flat } = this._multiLaneMeasurements!
+    let end = this.options.scrollMargin + this.options.paddingStart
+    if (count > 0) {
+      // Each lane's last item ends lowest in that lane. Read the typed array:
+      // React renders ask for the total on every commit.
+      const { flat } = this._layout!
       end = -Infinity
-      for (const index of this.laneLastIndex) {
+      for (const index of this.options.lanes === 1
+        ? [count - 1]
+        : this.laneLastIndex) {
         if (index !== undefined) {
           end = Math.max(end, flat[index * 2]! + flat[index * 2 + 1]!)
         }
@@ -3734,27 +3630,23 @@ export class Virtualizer<
   takeSnapshot = (): Array<VirtualItem<TKey>> => {
     const snapshot: Array<VirtualItem<TKey>> = []
     if (this.itemSizeCache.size === 0) return snapshot
-    this.getMeasurements()
-    const multiLane = this._multiLaneMeasurements
-    const built = this._singleLaneMeasurements ?? multiLane
-    if (!built) return snapshot
-    // Only indices whose key is in itemSizeCache (i.e., have been measured).
-    // We build VirtualItem objects with the current start/size/end so they
-    // can be persisted as plain data. Read the backing, not the view: each
-    // read of the view builds and keeps a VirtualItem.
-    const { flat, items } = built
-    for (let i = 0; i < items.length; i++) {
-      const key = getMeasurementKey(items[i]!)
-      if (this.itemSizeCache.has(key)) {
-        const start = flat[i * 2]!
-        const size = flat[i * 2 + 1]!
+    // Iterate measurementsCache only for indices whose key is in itemSizeCache
+    // (i.e., have been measured). We build VirtualItem objects with the
+    // current start/size/end so they can be persisted as plain data.
+    const m = this.getMeasurements()
+    // Check keys without reading the view: each read builds and keeps a
+    // VirtualItem, so walking it would build all of them.
+    const items = this._layout?.items ?? m
+    for (let i = 0; i < m.length; i++) {
+      if (this.itemSizeCache.has(getMeasurementKey(items[i]!))) {
+        const item = m[i]!
         snapshot.push({
-          index: i,
-          key,
-          start,
-          size,
-          end: start + size,
-          lane: multiLane ? multiLane.lanes[i]! : 0,
+          index: item.index,
+          key: item.key,
+          start: item.start,
+          size: item.size,
+          end: item.end,
+          lane: item.lane,
         })
       }
     }
@@ -3855,11 +3747,6 @@ export class Virtualizer<
     }
   }
 
-  private clearLaneAssignments = () => {
-    this.laneAssignments.clear()
-    this.cachedLaneCount = 0
-  }
-
   measure = ({ keepMeasured = false }: { keepMeasured?: boolean } = {}) => {
     // Reset pendingMin so the next getMeasurements rebuilds from index 0.
     // Without this, a prior resizeItem() that left pendingMin > 0 would
@@ -3869,7 +3756,8 @@ export class Virtualizer<
     // stay; unmeasured items read the current estimateSize on the rebuild.
     if (!keepMeasured) {
       this.itemSizeCache.clear()
-      this.clearLaneAssignments() // Clear lane cache for full re-layout
+      this.laneAssignments.clear() // Clear lane cache for full re-layout
+      if (this._layout) this._layout.lanesCached = 0
     }
     this.itemSizeCacheVersion++
     this.notify(false)

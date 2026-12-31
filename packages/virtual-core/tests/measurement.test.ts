@@ -119,12 +119,12 @@ test('measure() should clear size cache and lane assignments', () => {
   virtualizer.resizeItem(1, 100)
 
   expect(virtualizer['itemSizeCache'].size).toBe(2)
-  expect(virtualizer['cachedLaneCount']).toBeGreaterThan(0)
+  expect(virtualizer['_layout']!.lanesCached).toBeGreaterThan(0)
 
   virtualizer.measure()
 
   expect(virtualizer['itemSizeCache'].size).toBe(0)
-  expect(virtualizer['cachedLaneCount']).toBe(0)
+  expect(virtualizer['_layout']!.lanesCached).toBe(0)
   expect(virtualizer['laneAssignments'].size).toBe(0)
 
   // After measure(), sizes should fall back to estimateSize
