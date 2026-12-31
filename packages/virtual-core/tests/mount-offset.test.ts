@@ -450,7 +450,6 @@ describe('an attached element reset to 0 without a scroll event', () => {
 
       el.scrollTop = 0
       v._willUpdate()
-      expect(raf.pending.size).toBe(0)
       raf.flush()
       expect(el.scrollTop).toBe(0)
 
@@ -466,7 +465,7 @@ describe('an attached element reset to 0 without a scroll event', () => {
     }
   })
 
-  test('cancels a pending end restore frame on cleanup', () => {
+  test('ignores a queued end restore frame after cleanup', () => {
     const raf = captureRaf()
     try {
       const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
@@ -475,7 +474,6 @@ describe('an attached element reset to 0 without a scroll event', () => {
       expect(raf.pending.size).toBe(1)
 
       v['cleanup']()
-      expect(raf.pending.size).toBe(0)
       raf.flush()
       expect(writes()).toEqual([0])
     } finally {
@@ -513,7 +511,6 @@ describe('an attached element reset to 0 without a scroll event', () => {
       setScrollHeight(el, 5100)
       v._willUpdate()
       expect(v.scrollOffset).toBe(4600)
-      expect(raf.pending.size).toBe(1)
 
       raf.flush()
       expect(el.scrollTop).toBe(4700)
@@ -524,7 +521,7 @@ describe('an attached element reset to 0 without a scroll event', () => {
     }
   })
 
-  test('cancels a queued end restore and adopts 0 when anchorTo switches away from end', () => {
+  test('ignores a queued end restore and adopts 0 when anchorTo switches away from end', () => {
     const raf = captureRaf()
     try {
       const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
@@ -534,7 +531,6 @@ describe('an attached element reset to 0 without a scroll event', () => {
 
       v.setOptions({ ...v.options, anchorTo: 'start' })
       v._willUpdate()
-      expect(raf.pending.size).toBe(0)
       expect(v.scrollOffset).toBe(0)
       raf.flush()
       expect(el.scrollTop).toBe(0)
@@ -545,22 +541,28 @@ describe('an attached element reset to 0 without a scroll event', () => {
   })
 
   test('starts an end-anchored list from 0 when reading history', () => {
-    const onChange = vi.fn()
-    const { el, v, writes } = mountAt(1000, {
-      anchorTo: 'end',
-      onChange,
-    })
-    expect(v.getVirtualItems()[0]!.index).toBeGreaterThan(10)
-    onChange.mockClear()
+    const raf = captureRaf()
+    try {
+      const onChange = vi.fn()
+      const { el, v, writes } = mountAt(1000, {
+        anchorTo: 'end',
+        onChange,
+      })
+      expect(v.getVirtualItems()[0]!.index).toBeGreaterThan(10)
+      onChange.mockClear()
 
-    el.scrollTop = 0
-    v._willUpdate()
+      el.scrollTop = 0
+      v._willUpdate()
+      raf.flush()
 
-    expect(v.scrollOffset).toBe(0)
-    expect(v.getVirtualItems()[0]!.index).toBe(0)
-    expect(onChange).toHaveBeenCalledTimes(1)
-    expect(writes()).toEqual([0])
-    expect(v['_lastSeenOffset']).toBe(0)
+      expect(v.scrollOffset).toBe(0)
+      expect(v.getVirtualItems()[0]!.index).toBe(0)
+      expect(onChange).toHaveBeenCalledTimes(1)
+      expect(writes()).toEqual([0])
+      expect(v['_lastSeenOffset']).toBe(0)
+    } finally {
+      raf.restore()
+    }
   })
 
   test('does not touch an end-anchored list when a prepend is pending and unwritable', () => {
