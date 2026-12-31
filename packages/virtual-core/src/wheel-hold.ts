@@ -59,6 +59,10 @@ export class WheelHold {
   }
 
   // Drop the hold, and its timer with it, without `onEnded`.
+  //
+  // A frame `checkTop` has asked for keeps running, on purpose: `onWheel` calls
+  // this on every event, so cancelling it here would start the two frames over
+  // each time, and a wheel that never pauses would stay parked at the top.
   end = () => {
     if (this._timerId === null) return
     this.host.getWindow()?.clearTimeout(this._timerId)
