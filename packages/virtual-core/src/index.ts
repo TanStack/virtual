@@ -574,8 +574,7 @@ export class Virtualizer<
   // its item is measured, so it follows the item's key like its size does and
   // stays with it when indexes shift. An 'estimate' lane is picked from
   // estimateSize(index) and stays with the index: builds keep it in
-  // `_layout.lanes`, and the map only brings in lanes from elsewhere, like
-  // `initialMeasurementsCache`.
+  // `_layout.lanes`, and the map only holds index lanes no build has read yet.
   private laneAssignments = new Map<TKey | number, number>()
   // Index of each lane's last item in the lanes > 1 build, so a lane with no
   // more items doesn't send the range or total size through the whole list.
@@ -2432,6 +2431,9 @@ export class Virtualizer<
           if (isMeasuredMode && itemSizeCache.has(key)) {
             this.laneAssignments.set(laneKey, lane)
           }
+        } else if (!isMeasuredMode && i >= lanesCached) {
+          // From here on it is cached in `itemLanes`.
+          this.laneAssignments.delete(laneKey)
         }
 
         // After the previous item in the same lane

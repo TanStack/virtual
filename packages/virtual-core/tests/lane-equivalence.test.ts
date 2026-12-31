@@ -537,6 +537,35 @@ describe('multi-lane lazy layout', () => {
     expect(grown.slice(8, 20)).not.toEqual(before.slice(8, 20))
   })
 
+  it("keeps a 'measured' lane when the list grows in 'estimate' mode", () => {
+    const keys = [0, 1, 10, 3]
+    const v = create({
+      count: 3,
+      lanes: 2,
+      gap: 0,
+      paddingStart: 0,
+      laneAssignmentMode: 'measured',
+      estimateSize: () => 20,
+      getItemKey: (i) => keys[i]!,
+    })
+    layout(v)
+    v.resizeItem(2, 20)
+    v.resizeItem(0, 100)
+    layout(v)
+
+    for (const options of [
+      { laneAssignmentMode: 'estimate' },
+      { count: 4 },
+      { laneAssignmentMode: 'measured' },
+    ] as const) {
+      update(v, options)
+      layout(v)
+    }
+
+    expect(layout(v)[2]).toMatchObject({ key: 10, lane: 0, start: 100 })
+    expect(v.getTotalSize()).toBe(120)
+  })
+
   it('gives every lane count the layout of a fresh list', () => {
     const v = create({ lanes: 2 })
     layout(v)
@@ -566,6 +595,9 @@ describe('multi-lane lazy layout', () => {
         initialMeasurementsCache: JSON.parse(JSON.stringify(snapshot)),
       })
       expect(layout(restored).slice(0, 30)).toEqual(before.slice(0, 30))
+      expect(restored['laneAssignments'].size).toBe(
+        laneAssignmentMode === 'estimate' ? 0 : 30,
+      )
 
       restored.resizeItem(2, 400)
       v.resizeItem(2, 400)
