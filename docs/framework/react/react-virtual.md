@@ -78,12 +78,13 @@ const virtualizer = useVirtualizer({
 
 - **Type**: `boolean`
 - **Default**: `false`
-- **Description**: Skip React re-renders for scroll-only updates. When enabled, the virtualizer writes item positions (`top`/`left` or `transform`) and the container size (`height`/`width`) directly to the DOM, and only re-renders when the visible index range or `isScrolling` changes.
+- **Description**: Skip React re-renders for scroll-only updates. When enabled, the virtualizer writes item positions (`top`, `left`, `right`, or `transform`) and the container size (`height`/`width`) directly to the DOM, and only re-renders when the visible index range or `isScrolling` changes.
 
 #### Requirements when enabled
 
 - Item elements must be `position: absolute`; in `'transform'` mode they must also be anchored with `top: 0` / `left: 0`.
-- Item elements must **not** set the main-axis position in their style — the virtualizer owns `top` / `left` in `'position'` mode and `transform` in `'transform'` mode.
+- For horizontal right-to-left lists, set `dir="rtl"` on the scroll element and `isRtl: true` on the virtualizer. In `'transform'` mode, use `right: 0` instead of `left: 0`.
+- Item elements must **not** set the main-axis position in their style — the virtualizer owns `top`, `left`, or `right` in `'position'` mode and `transform` in `'transform'` mode.
 - The inner size container must receive `virtualizer.containerRef` and must **not** set `height` / `width` in its style.
 - For multi-lane layouts (grids / masonry), the cross-axis position (e.g. `left: ${(item.lane * 100) / lanes}%`) is stable per item and must still be set in your JSX — only the main axis is automated.
 
@@ -115,7 +116,7 @@ return (
             top: 0,
             left: 0,
             width: '100%',
-            // Do NOT set top/left/transform — the virtualizer handles it
+            // The virtualizer writes the transform.
           }}
         >
           Row {item.index}
@@ -131,8 +132,8 @@ return (
 - **Type**: `'position' | 'transform'`
 - **Default**: `'transform'`
 - **Description**: Controls how `directDomUpdates` positions item elements.
-  - `'transform'` (default): writes `transform: translate3d(...)`. Promotes items to their own compositor layer — usually smoother on long lists, but creates a stacking context and can interfere with `position: fixed` descendants. Item elements must be anchored with `position: absolute`, `top: 0`, and `left: 0`.
-  - `'position'`: writes `top` / `left`. Item elements must be `position: absolute`.
+  - `'transform'` (default): writes `transform: translate3d(...)`. Promotes items to their own compositor layer — usually smoother on long lists, but creates a stacking context and can interfere with `position: fixed` descendants. Item elements must be anchored with `position: absolute`, `top: 0`, and `left: 0` (`right: 0` for horizontal RTL).
+  - `'position'`: writes `top` for vertical lists, `left` for horizontal LTR, and `right` for horizontal RTL. Item elements must be `position: absolute`.
 
 #### Example
 
@@ -142,6 +143,6 @@ const virtualizer = useVirtualizer({
   getScrollElement: () => parentRef.current,
   estimateSize: () => 50,
   directDomUpdates: true,
-  directDomUpdatesMode: 'position', // Use top/left instead of transform
+  directDomUpdatesMode: 'position', // Use offsets instead of transform
 })
 ```

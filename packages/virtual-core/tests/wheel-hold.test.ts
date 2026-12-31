@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { _resetIOSDetectionForTests } from '../src/index'
+import { WheelHold } from '../src/wheel-hold'
 import { makeDeferralHarness } from './helpers'
 
 const SAFARI =
@@ -244,12 +245,12 @@ test('WebKit: a new scroll element drops the wheel state', () => {
     h.scroll(true, 0)
     prepend(h)
     h.el._dispatch('wheel')
-    expect(h.v['_wheelTimer']).not.toBeNull()
-    expect(h.v['_edgeFlushFrame']).not.toBeNull()
+    expect(h.v['_wheelHold'].active()).toBe(true)
+    expect(h.v['_wheelHold']['_topFrameId']).not.toBeNull()
     h.v.setOptions({ ...h.v.options, enabled: false })
     h.v._willUpdate()
-    expect(h.v['_wheelTimer']).toBeNull()
-    expect(h.v['_edgeFlushFrame']).toBeNull()
+    expect(h.v['_wheelHold'].active()).toBe(false)
+    expect(h.v['_wheelHold']['_topFrameId']).toBeNull()
   })
 })
 
@@ -273,4 +274,80 @@ test('jsdom is not WebKit: corrections under wheel input are written at once', (
   h.el._dispatch('wheel')
   h.v.resizeItem(0, 70)
   expect(h.writes).toEqual([2020])
+})
+
+describe('WheelHold', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const make = ({ atTop = false } = {}) => {
+    const target = new EventTarget()
+    const host = {
+      getWindow: () => window,
+      atTop: vi.fn(() => atTop),
+      onEnded: vi.fn(),
+    }
+    const hold = new WheelHold(host)
+    const unlisten = hold.listen(target)
+    const wheel = () => target.dispatchEvent(new Event('wheel'))
+    return { hold, host, unlisten, wheel }
+  }
+
+  test('ends 150ms after the last wheel event', () => {
+    const { hold, host, wheel } = make()
+    expect(hold.active()).toBe(false)
+    wheel()
+    vi.advanceTimersByTime(100)
+    wheel()
+    vi.advanceTimersByTime(149)
+    // A scroll event does not extend it.
+    hold.checkTop()
+    expect(hold.active()).toBe(true)
+    expect(host.onEnded).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(hold.active()).toBe(false)
+    expect(host.onEnded).toHaveBeenCalledTimes(1)
+  })
+
+  test('at the top it ends after two frames, and the timer reports nothing more', () => {
+    const { hold, host, wheel } = make({ atTop: true })
+    wheel()
+    vi.advanceTimersToNextFrame()
+    expect(hold.active()).toBe(true)
+    vi.advanceTimersToNextFrame()
+    expect(hold.active()).toBe(false)
+    vi.advanceTimersByTime(1000)
+    expect(host.onEnded).toHaveBeenCalledTimes(1)
+  })
+
+  test('the timer ends it within the two frames: the frame reports nothing more', () => {
+    const { hold, host, wheel } = make({ atTop: true })
+    host.atTop.mockReturnValueOnce(false)
+    wheel()
+    vi.advanceTimersByTime(149)
+    hold.checkTop()
+    vi.advanceTimersByTime(1)
+    expect(host.onEnded).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1000)
+    expect(host.onEnded).toHaveBeenCalledTimes(1)
+  })
+
+  test('end() and the returned unlisten drop it without a report', () => {
+    const { hold, host, unlisten, wheel } = make({ atTop: true })
+    wheel()
+    hold.end()
+    expect(hold.active()).toBe(false)
+    vi.advanceTimersByTime(1000)
+    wheel()
+    unlisten()
+    expect(hold.active()).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    wheel()
+    expect(hold.active()).toBe(false)
+    expect(host.onEnded).not.toHaveBeenCalled()
+  })
 })
