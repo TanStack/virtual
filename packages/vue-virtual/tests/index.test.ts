@@ -372,7 +372,10 @@ describe('a scroll that waits for the render', () => {
     scope.stop()
   })
 
-  test('does not run after a newer one', async () => {
+  test.each([
+    ['scrollToOffset', 100],
+    ['scrollBy', 150],
+  ] as const)('runs before a newer %s', async (method, expected) => {
     const element = shallowRef<HTMLElement | null>(null)
     const offsets: Array<number> = []
     const scope = effectScope()
@@ -385,16 +388,27 @@ describe('a scroll that waits for the render', () => {
       }),
     )!
 
-    scope.run(() => watch(element, () => virtualizer.value.scrollToOffset(100)))
+    scope.run(() => watch(element, () => virtualizer.value[method](100)))
 
-    virtualizer.value.scrollToOffset(250)
+    virtualizer.value.scrollToOffset(50)
     element.value = Object.defineProperties(document.createElement('div'), {
       clientHeight: { value: 200 },
       scrollHeight: { value: 500 },
     })
     await nextTick()
 
-    expect(offsets.at(-1)).toBe(100)
+    expect(offsets.at(-1)).toBe(expected)
+    scope.stop()
+  })
+
+  test('runs in order with another one', async () => {
+    const { element, virtualizer, scope, enableAndScroll } = setup()
+
+    enableAndScroll()
+    virtualizer.value.scrollBy(50)
+    await nextTick()
+
+    expect(element.scrollTop).toBe(300)
     scope.stop()
   })
 
