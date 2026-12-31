@@ -329,6 +329,62 @@ test('a scroll command after the scope is disposed does not attach the list', ()
   expect(observeElementOffset).not.toHaveBeenCalled()
 })
 
+describe('a scroll that waits for the render', () => {
+  function setup() {
+    const enabled = shallowRef(false)
+    const element = document.createElement('div')
+    Object.defineProperties(element, {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 500 },
+    })
+    const onSettled = vi.fn()
+    const scope = effectScope()
+    const virtualizer = scope.run(() =>
+      useVirtualizer<HTMLElement, Element>(
+        computed(() => ({
+          count: 10,
+          enabled: enabled.value,
+          getScrollElement: () => element,
+          estimateSize: () => 50,
+          observeElementRect: (_, cb) => cb({ width: 100, height: 200 }),
+          scrollToFn: (top) => {
+            element.scrollTop = top
+          },
+        })),
+      ),
+    )!
+    const enableAndScroll = () => {
+      enabled.value = true
+      virtualizer.value.scrollToOffset(250, { onSettled })
+    }
+    return { element, virtualizer, scope, onSettled, enableAndScroll }
+  }
+
+  test('is cancelled by cancelScroll', async () => {
+    const { element, virtualizer, scope, onSettled, enableAndScroll } = setup()
+
+    enableAndScroll()
+    virtualizer.value.cancelScroll()
+    await nextTick()
+
+    expect(element.scrollTop).toBe(0)
+    expect(onSettled).toHaveBeenCalledExactlyOnceWith(false)
+    scope.stop()
+  })
+
+  test('calls onSettled when the scope is disposed', async () => {
+    const { element, scope, onSettled, enableAndScroll } = setup()
+    element.scrollTop = 120
+
+    enableAndScroll()
+    scope.stop()
+    await nextTick()
+
+    expect(element.scrollTop).toBe(120)
+    expect(onSettled).toHaveBeenCalledExactlyOnceWith(false)
+  })
+})
+
 test('useWindowVirtualizer seeds a horizontal list from window.scrollX', () => {
   Object.defineProperties(window, {
     scrollX: { configurable: true, value: 300 },

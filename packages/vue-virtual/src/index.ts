@@ -37,7 +37,10 @@ function useVirtualizerBase<
   const state = shallowRef(virtualizer)
 
   let updatePending = false
-  let pendingScrolls: Array<() => void> = []
+  let pendingScrolls: Array<{
+    run: () => void
+    onSettled?: (reached: boolean) => void
+  }> = []
 
   // A watcher of the app can scroll before the render. A list without a scroll
   // element is not drawn yet, so the scroll waits.
@@ -51,13 +54,30 @@ function useVirtualizerBase<
     const scroll = virtualizer[method] as (...args: Array<any>) => void
     virtualizer[method] = (...args: Array<any>) => {
       if (updatePending && !virtualizer.scrollElement) {
-        pendingScrolls.push(() => scroll(...args))
+        pendingScrolls.push({
+          run: () => scroll(...args),
+          onSettled: args[args.length - 1]?.onSettled,
+        })
         triggerRef(state)
         return
       }
       if (updatePending) virtualizer._willUpdate()
       scroll(...args)
     }
+  }
+
+  // Dropped and not run: the list can have its scroll element by now.
+  const dropPendingScrolls = () => {
+    pendingScrolls.forEach(({ onSettled }) => {
+      if (onSettled) queueMicrotask(() => onSettled(false))
+    })
+    pendingScrolls = []
+  }
+
+  const cancelScroll = virtualizer.cancelScroll
+  virtualizer.cancelScroll = () => {
+    dropPendingScrolls()
+    cancelScroll()
   }
 
   const cleanup = virtualizer._didMount()
@@ -100,7 +120,7 @@ function useVirtualizerBase<
       virtualizer._willUpdate()
       const scrolls = pendingScrolls
       pendingScrolls = []
-      scrolls.forEach((scroll) => scroll())
+      scrolls.forEach(({ run }) => run())
     },
     {
       flush: 'post',
@@ -109,6 +129,7 @@ function useVirtualizerBase<
 
   onScopeDispose(() => {
     updatePending = false
+    dropPendingScrolls()
     cleanup()
   })
 
