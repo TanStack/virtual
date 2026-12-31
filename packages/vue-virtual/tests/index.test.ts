@@ -398,6 +398,19 @@ describe('a scroll that waits for the render', () => {
     scope.stop()
   })
 
+  test('runs once when a watcher of the virtualizer scrolls', async () => {
+    const { element, virtualizer, scope, enableAndScroll } = setup()
+    const onScroll = vi.fn(() => virtualizer.value.scrollToOffset(250))
+    scope.run(() => watch(virtualizer, onScroll))
+
+    enableAndScroll()
+    await nextTick()
+
+    expect(element.scrollTop).toBe(250)
+    expect(onScroll.mock.calls.length).toBeLessThan(5)
+    scope.stop()
+  })
+
   test('calls onSettled when the scope is disposed', async () => {
     const { element, scope, onSettled, enableAndScroll } = setup()
     element.scrollTop = 120

@@ -42,6 +42,9 @@ function useVirtualizerBase<
     onSettled?: (reached: boolean) => void
   }> = []
 
+  // Not `state`: a watcher of the list that scrolls would run again and again.
+  const scrollQueued = shallowRef()
+
   // A watcher of the app can scroll before the render. A list without a scroll
   // element is not drawn yet, so the scroll waits.
   const methods = [
@@ -58,7 +61,7 @@ function useVirtualizerBase<
           run: () => scroll(...args),
           onSettled: args[args.length - 1]?.onSettled,
         })
-        triggerRef(state)
+        triggerRef(scrollQueued)
         return
       }
       dropPendingScrolls()
@@ -115,7 +118,7 @@ function useVirtualizerBase<
   // After the render: a scroll write made before it is clamped to the old
   // height of the list.
   watch(
-    state,
+    [state, scrollQueued],
     () => {
       updatePending = false
       const scrolls = pendingScrolls
