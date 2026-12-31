@@ -2922,11 +2922,15 @@ export class Virtualizer<
   getVirtualItems = memo(
     () => [this.getVirtualIndexes(), this.getMeasurements(), this._holdOffset],
     (indexes, measurements, hold) => {
+      // Items already built are read past the lazy view's Proxy.
+      const lazyItems = this._singleLaneMeasurements?.items
       const virtualItems: Array<VirtualItem<TKey>> = []
 
       for (let k = 0, len = indexes.length; k < len; k++) {
         const i = indexes[k]!
-        const measurement = measurements[i]!
+        const lazyItem = lazyItems?.[i]
+        const measurement =
+          typeof lazyItem === 'object' ? lazyItem : measurements[i]!
 
         // A held correction is exposed as a shift of every row (see
         // `_holdOffset`); the layout itself is untouched.
