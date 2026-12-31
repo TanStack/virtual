@@ -107,7 +107,7 @@ function useVirtualizerBase<
     // Keyed by the element itself so a remounted node (same key, new DOM
     // node — e.g. when `enabled` is toggled off then on) is treated as fresh
     // and gets its style written.
-    lastPositions: new WeakMap<HTMLElement, number>(),
+    lastPositions: new WeakMap<HTMLElement, { offset: number; rtl: boolean }>(),
     // The range and `isScrolling` of the last render.
     renderedRange: null as {
       startIndex: number
@@ -153,15 +153,19 @@ function useVirtualizerBase<
   ) => {
     const state = directRef.current
     const horizontal = !!instance.options.horizontal
-    const rtl = horizontal && instance.options.isRtl
+    const rtl = horizontal && !!instance.options.isRtl
     const next = item.start - instance.options.scrollMargin
-    if (state.lastPositions.get(el) === next) return
-    state.lastPositions.set(el, next)
+    const previous = state.lastPositions.get(el)
+    if (previous?.offset === next && previous.rtl === rtl) return
+    state.lastPositions.set(el, { offset: next, rtl })
     if (state.mode === 'transform') {
       el.style.transform = horizontal
         ? `translate3d(${rtl ? -next : next}px, 0, 0)`
         : `translate3d(0, ${next}px, 0)`
     } else {
+      if (horizontal && previous && previous.rtl !== rtl) {
+        el.style[rtl ? 'left' : 'right'] = ''
+      }
       el.style[rtl ? 'right' : horizontal ? 'left' : 'top'] = `${next}px`
     }
   }

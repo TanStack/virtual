@@ -312,14 +312,14 @@ const DirectRows = React.memo(function DirectRows({
 })
 
 test.each(['transform', 'position'] as const)(
-  'directDomUpdates positions horizontal RTL items from the right in %s mode',
+  'directDomUpdates handles RTL list growth and direction changes in %s mode',
   (mode) => {
-    function List({ count }: { count: number }) {
+    function List({ count, rtl = true }: { count: number; rtl?: boolean }) {
       const ref = React.useRef<HTMLDivElement>(null)
       const virtualizer = useVirtualizer({
         count,
         horizontal: true,
-        isRtl: true,
+        isRtl: rtl,
         directDomUpdates: true,
         directDomUpdatesMode: mode,
         scrollMargin: 10,
@@ -330,7 +330,7 @@ test.each(['transform', 'position'] as const)(
       })
 
       return (
-        <div dir="rtl" ref={ref}>
+        <div dir={rtl ? 'rtl' : 'ltr'} ref={ref}>
           <div
             ref={virtualizer.containerRef}
             style={{ position: 'relative', minWidth: '100%' }}
@@ -344,7 +344,7 @@ test.each(['transform', 'position'] as const)(
                 style={{
                   position: 'absolute',
                   top: 0,
-                  right: mode === 'transform' ? 0 : undefined,
+                  ...(mode === 'transform' && { [rtl ? 'right' : 'left']: 0 }),
                 }}
               />
             ))}
@@ -360,7 +360,21 @@ test.each(['transform', 'position'] as const)(
     const { rerender } = render(<List count={3} />)
     expect(screen.getByTestId('item-1')).toHaveStyle(position)
     rerender(<List count={10} />)
-    expect(screen.getByTestId('item-1')).toHaveStyle(position)
+    const item = screen.getByTestId('item-1')
+    expect(item).toHaveStyle(position)
+
+    rerender(<List count={10} rtl={false} />)
+    expect(screen.getByTestId('item-1')).toBe(item)
+    expect(item.style.right).toBe('')
+    expect(item).toHaveStyle(
+      mode === 'position'
+        ? { left: '50px' }
+        : { transform: 'translate3d(50px, 0, 0)' },
+    )
+    rerender(<List count={10} />)
+    expect(screen.getByTestId('item-1')).toBe(item)
+    expect(item.style.left).toBe('')
+    expect(item).toHaveStyle(position)
   },
 )
 
