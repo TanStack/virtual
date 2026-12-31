@@ -277,7 +277,7 @@ This function receives visible range indexes and should return array of indexes 
 ```tsx
 scrollToFn?: (
   offset: number,
-  options: { adjustments?: number; behavior?: 'auto' | 'smooth' },
+  options: { adjustments?: number; behavior?: 'auto' | 'smooth' | 'instant' },
   instance: Virtualizer<TScrollElement, TItemElement>,
 ) => void
 ```

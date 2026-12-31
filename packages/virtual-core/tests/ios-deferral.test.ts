@@ -1997,7 +1997,7 @@ for (const behavior of ['auto', 'smooth'] as const) {
           opts.behavior,
         ]),
       ).toEqual([
-        [250, undefined],
+        [250, 'instant'],
         [0, behavior],
       ])
       scroll(0, behavior === 'smooth')

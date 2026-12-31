@@ -28,6 +28,24 @@ test('elementScroll: calls scrollTo with top + behavior on the scroll element', 
   expect(scrollTo).toHaveBeenCalledWith({ top: 100, behavior: 'smooth' })
 })
 
+test('elementScroll: forwards omitted and explicit behavior values unchanged', () => {
+  const scrollTo = vi.fn()
+  const scrollEl = { scrollTo }
+  const instance = makeBaseInstance(scrollEl) as any
+
+  elementScroll(100, {}, instance)
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 100, behavior: undefined })
+
+  elementScroll(100, { adjustments: 50 }, instance)
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 150, behavior: undefined })
+
+  elementScroll(100, { behavior: 'instant' }, instance)
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 100, behavior: 'instant' })
+
+  elementScroll(100, { behavior: 'auto' }, instance)
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 100, behavior: 'auto' })
+})
+
 test('elementScroll: applies adjustments offset', () => {
   const scrollTo = vi.fn()
   const scrollEl = { scrollTo }
@@ -110,6 +128,27 @@ test('windowScroll: calls scrollTo with top + behavior on the window', () => {
   const win = { scrollTo }
   windowScroll(250, { behavior: 'smooth' }, makeBaseInstance(win) as any)
   expect(scrollTo).toHaveBeenCalledWith({ top: 250, behavior: 'smooth' })
+})
+
+test('windowScroll: forwards omitted and explicit behavior values unchanged', () => {
+  const scrollTo = vi.fn()
+  const win = { scrollTo }
+
+  windowScroll(250, {}, makeBaseInstance(win) as any)
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 250, behavior: undefined })
+
+  windowScroll(
+    250,
+    { adjustments: -10, behavior: undefined },
+    makeBaseInstance(win, { horizontal: true }) as any,
+  )
+  expect(scrollTo).toHaveBeenLastCalledWith({ left: 240, behavior: undefined })
+
+  windowScroll(250, { behavior: 'instant' }, makeBaseInstance(win) as any)
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 250, behavior: 'instant' })
+
+  windowScroll(250, { behavior: 'auto' }, makeBaseInstance(win) as any)
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 250, behavior: 'auto' })
 })
 
 test('windowScroll: applies adjustments + horizontal', () => {

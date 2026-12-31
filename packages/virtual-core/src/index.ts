@@ -1985,7 +1985,7 @@ export class Virtualizer<
         const state = this.scrollState
         state.reached = true
         if (this.getScrollOffset() !== targetOffset) {
-          this._scrollToOffset(targetOffset, { behavior: 'auto' })
+          this._scrollToOffset(targetOffset, { behavior: 'instant' })
         }
         if (this.scrollState === state) this.scrollState = null
         return
@@ -1999,8 +1999,9 @@ export class Virtualizer<
         // to immediately snap to 'auto' — visibly jarring on long
         // scroll-to-index calls. Now: keep smooth while we're still far
         // (more than a viewport) from the new target. Only fall back to
-        // 'auto' for the final approach, so the user sees one continuous
-        // motion that smoothly adjusts its endpoint as measurements arrive.
+        // instant scrolling for the final approach, so the user sees one
+        // continuous motion that smoothly adjusts its endpoint as measurements
+        // arrive.
         const viewport = this.getSize() || 600
         const distance = Math.abs(targetOffset - this.getScrollOffset())
         const keepSmooth =
@@ -2029,7 +2030,7 @@ export class Virtualizer<
         // target over it.
         this._clampedAdjustment = null
         this._scrollToOffset(targetOffset, {
-          behavior: keepSmooth ? 'smooth' : 'auto',
+          behavior: keepSmooth ? 'smooth' : 'instant',
         })
       } else if (
         // A correction moved the element and not the target: a row in
@@ -2041,7 +2042,7 @@ export class Virtualizer<
         this._canWriteScroll()
       ) {
         this._clampedAdjustment = null
-        this._scrollToOffset(targetOffset, { behavior: 'auto' })
+        this._scrollToOffset(targetOffset, { behavior: 'instant' })
       }
     }
 
@@ -3664,7 +3665,7 @@ export class Virtualizer<
     offset: number,
     {
       adjustments,
-      behavior,
+      behavior = 'instant',
     }: { adjustments?: number; behavior?: ScrollBehavior } = {},
   ) => {
     const write = {
