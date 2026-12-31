@@ -331,13 +331,21 @@ test.each(['transform', 'position'] as const)(
 
       return (
         <div dir="rtl" ref={ref}>
-          <div ref={virtualizer.containerRef}>
+          <div
+            ref={virtualizer.containerRef}
+            style={{ position: 'relative', minWidth: '100%' }}
+          >
             {virtualizer.getVirtualItems().map((item) => (
               <div
                 key={item.key}
                 data-index={item.index}
                 data-testid={`item-${item.index}`}
                 ref={virtualizer.measureElement}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  right: mode === 'transform' ? 0 : undefined,
+                }}
               />
             ))}
           </div>
@@ -345,14 +353,14 @@ test.each(['transform', 'position'] as const)(
       )
     }
 
-    const position = (x: number) =>
+    const position =
       mode === 'position'
-        ? { left: `${x}px` }
-        : { transform: `translate3d(${x}px, 0, 0)` }
-    const { rerender } = render(<List count={10} />)
-    expect(screen.getByTestId('item-1')).toHaveStyle(position(400))
-    rerender(<List count={12} />)
-    expect(screen.getByTestId('item-1')).toHaveStyle(position(500))
+        ? { right: '50px' }
+        : { transform: 'translate3d(-50px, 0, 0)' }
+    const { rerender } = render(<List count={3} />)
+    expect(screen.getByTestId('item-1')).toHaveStyle(position)
+    rerender(<List count={10} />)
+    expect(screen.getByTestId('item-1')).toHaveStyle(position)
   },
 )
 
