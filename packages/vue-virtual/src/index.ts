@@ -61,6 +61,7 @@ function useVirtualizerBase<
         triggerRef(state)
         return
       }
+      dropPendingScrolls()
       if (updatePending) virtualizer._willUpdate()
       scroll(...args)
     }
@@ -117,9 +118,9 @@ function useVirtualizerBase<
     state,
     () => {
       updatePending = false
-      virtualizer._willUpdate()
       const scrolls = pendingScrolls
       pendingScrolls = []
+      virtualizer._willUpdate()
       scrolls.forEach(({ run }) => run())
     },
     {

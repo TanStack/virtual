@@ -372,6 +372,32 @@ describe('a scroll that waits for the render', () => {
     scope.stop()
   })
 
+  test('does not run after a newer one', async () => {
+    const element = shallowRef<HTMLElement | null>(null)
+    const offsets: Array<number> = []
+    const scope = effectScope()
+    const virtualizer = scope.run(() =>
+      useVirtualizer<HTMLElement, Element>({
+        count: 10,
+        getScrollElement: () => element.value,
+        estimateSize: () => 50,
+        scrollToFn: (offset) => offsets.push(offset),
+      }),
+    )!
+
+    scope.run(() => watch(element, () => virtualizer.value.scrollToOffset(100)))
+
+    virtualizer.value.scrollToOffset(250)
+    element.value = Object.defineProperties(document.createElement('div'), {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 500 },
+    })
+    await nextTick()
+
+    expect(offsets.at(-1)).toBe(100)
+    scope.stop()
+  })
+
   test('calls onSettled when the scope is disposed', async () => {
     const { element, scope, onSettled, enableAndScroll } = setup()
     element.scrollTop = 120
