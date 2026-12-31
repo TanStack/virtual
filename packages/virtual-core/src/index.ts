@@ -479,48 +479,6 @@ const initialScrollPhase = (
 const isSmoothScroll = (state: ScrollState | null): state is ScrollState =>
   state?.phase === 'smooth' || state?.phase === 'smoothLanded'
 
-type MemoizedFunction<TDeps extends Array<any>, TResult> = {
-  (): TResult
-  // A method, as `memo` has it: a property would compare `TKey` more strictly.
-  // eslint-disable-next-line @typescript-eslint/method-signature-style
-  updateDeps(newDeps: TDeps): void
-}
-
-// `memo` for the calls every scroll event makes. `update` compares the current
-// deps with `deps`, stores them there and returns whether any changed, so a
-// call allocates nothing. The deps are stored before `fn` runs, as in `memo`.
-// `updateDeps` takes them in the order `deps` declares them.
-function memoInPlace<TDeps extends object, TResult>(
-  deps: TDeps,
-  update: (last: TDeps) => boolean,
-  fn: (deps: TDeps) => TResult,
-  opts: { key: false | string; debug: () => boolean },
-) {
-  let result: TResult
-  // Read once: outside a bundler each `process.env` read is a slow call.
-  const debug = process.env.NODE_ENV !== 'production' && opts.debug
-  const memoizedFunction = (): TResult => {
-    if (debug && debug()) {
-      // A one-off `memo` logs the timings. No deps match its initial ones, so
-      // it runs only when a dep changed.
-      memo<Array<TDeps>, TResult>(
-        () => (update(deps) ? [deps] : []),
-        () => (result = fn(deps)),
-        opts,
-      )()
-    } else if (update(deps)) {
-      result = fn(deps)
-    }
-    return result
-  }
-  memoizedFunction.updateDeps = (newDeps: Array<any>) => {
-    Object.keys(deps).forEach((key, index) => {
-      deps[key as keyof TDeps] = newDeps[index]
-    })
-  }
-  return memoizedFunction
-}
-
 // What `setOptions` decided about the scroll position for `_willUpdate` to
 // carry out once the consumer has rendered: keep the reading anchor in place
 // after a prepend (`scrollOffset` already moved by `delta`, the element has
@@ -1281,46 +1239,27 @@ export class Virtualizer<
     }
   }
 
-  // What the consumer last read (`getVirtualIndexes`) or was notified of.
-  private _notified = {
-    isScrolling: false,
-    startIndex: null as number | null,
-    endIndex: null as number | null,
-  }
-
-  // Records the current state in `_notified`, and returns whether it differs.
-  private _updateNotified = (
-    range: { startIndex: number; endIndex: number } | null,
-  ) => {
-    const last = this._notified
-    const isScrolling = this.isScrolling
-    const startIndex = range ? range.startIndex : null
-    const endIndex = range ? range.endIndex : null
-    if (
-      last.isScrolling === isScrolling &&
-      last.startIndex === startIndex &&
-      last.endIndex === endIndex
-    ) {
-      return false
-    }
-    last.isScrolling = isScrolling
-    last.startIndex = startIndex
-    last.endIndex = endIndex
-    return true
-  }
-
-  private maybeNotify = memoInPlace(
-    this._notified,
+  private maybeNotify = memo(
     () => {
       this.calculateRange()
-      return this._updateNotified(this.range)
+
+      return [
+        this.isScrolling,
+        this.range ? this.range.startIndex : null,
+        this.range ? this.range.endIndex : null,
+      ]
     },
-    ({ isScrolling }) => {
+    (isScrolling) => {
       this.notify(isScrolling)
     },
     {
       key: process.env.NODE_ENV !== 'production' && 'maybeNotify',
       debug: () => this.options.debug,
+      initialDeps: [
+        this.isScrolling,
+        this.range ? this.range.startIndex : null,
+        this.range ? this.range.endIndex : null,
+      ] as [boolean, number | null, number | null],
     },
   )
 
@@ -2161,22 +2100,18 @@ export class Virtualizer<
     return this.scrollOffset
   }
 
-  private _measurementOptions: Pick<
-    Required<VirtualizerOptions<TScrollElement, TItemElement, TKey>>,
-    | 'count'
-    | 'paddingStart'
-    | 'scrollMargin'
-    | 'getItemKey'
-    | 'enabled'
-    | 'lanes'
-    | 'laneAssignmentMode'
-    | 'gap'
-  > | null = null
-
-  // The same object until one of the options changes.
-  private getMeasurementOptions = () => {
-    const last = this._measurementOptions
-    const {
+  private getMeasurementOptions = memo(
+    () => [
+      this.options.count,
+      this.options.paddingStart,
+      this.options.scrollMargin,
+      this.options.getItemKey,
+      this.options.enabled,
+      this.options.lanes,
+      this.options.laneAssignmentMode,
+      this.options.gap,
+    ],
+    (
       count,
       paddingStart,
       scrollMargin,
@@ -2185,43 +2120,33 @@ export class Virtualizer<
       lanes,
       laneAssignmentMode,
       gap,
-    } = this.options
-    if (
-      last !== null &&
-      last.count === count &&
-      last.paddingStart === paddingStart &&
-      last.scrollMargin === scrollMargin &&
-      last.getItemKey === getItemKey &&
-      last.enabled === enabled &&
-      last.lanes === lanes &&
-      last.laneAssignmentMode === laneAssignmentMode &&
-      last.gap === gap
-    ) {
-      return last
-    }
+    ) => {
+      const lanesChanged =
+        this.prevLanes !== undefined && this.prevLanes !== lanes
 
-    const lanesChanged =
-      this.prevLanes !== undefined && this.prevLanes !== lanes
+      if (lanesChanged) {
+        // Set flag for getMeasurements to handle
+        this.lanesChangedFlag = true
+      }
 
-    if (lanesChanged) {
-      // Set flag for getMeasurements to handle
-      this.lanesChangedFlag = true
-    }
+      this.prevLanes = lanes
+      this.pendingMin = null
 
-    this.prevLanes = lanes
-    this.pendingMin = null
-
-    return (this._measurementOptions = {
-      count,
-      paddingStart,
-      scrollMargin,
-      getItemKey,
-      enabled,
-      lanes,
-      laneAssignmentMode,
-      gap,
-    })
-  }
+      return {
+        count,
+        paddingStart,
+        scrollMargin,
+        getItemKey,
+        enabled,
+        lanes,
+        laneAssignmentMode,
+        gap,
+      }
+    },
+    {
+      key: false,
+    },
+  )
 
   // A 'measured' lane is cached once its item is measured, so it follows the
   // item's key like its size does and stays with it when indexes shift. An
@@ -2232,29 +2157,9 @@ export class Virtualizer<
   private isIndexInRange = (index: number): boolean =>
     index >= 0 && index < this.options.count
 
-  private getMeasurements = memoInPlace(
-    {
-      options: null as ReturnType<typeof this.getMeasurementOptions> | null,
-      itemSizeCacheVersion: 0,
-    },
-    (last) => {
-      const options = this.getMeasurementOptions()
-      const itemSizeCacheVersion = this.itemSizeCacheVersion
-      if (
-        last.options === options &&
-        last.itemSizeCacheVersion === itemSizeCacheVersion
-      ) {
-        return false
-      }
-      last.options = options
-      last.itemSizeCacheVersion = itemSizeCacheVersion
-      return true
-    },
-    (deps): Array<VirtualItem<TKey>> => {
-      // It is for the last layout, and would keep that one in memory.
-      this._singleLaneRange = null
-      const measurementOptions = deps.options!
-      const itemSizeCacheVersion = deps.itemSizeCacheVersion
+  private getMeasurements = memo(
+    () => [this.getMeasurementOptions(), this.itemSizeCacheVersion],
+    (measurementOptions, itemSizeCacheVersion) => {
       const {
         count,
         paddingStart,
@@ -2565,59 +2470,19 @@ export class Virtualizer<
     },
   )
 
-  private _singleLaneRange: SingleLaneRange | null = null
-
-  calculateRange: MemoizedFunction<
-    [Array<VirtualItem<TKey>>, number, number, number, number, number],
-    { startIndex: number; endIndex: number } | null
-  > = memoInPlace(
-    {
-      measurements: null as Array<VirtualItem<TKey>> | null,
-      outerSize: 0,
-      scrollOffset: 0,
-      lanes: 0,
-      listEnd: 0,
-      trailing: 0,
-    },
-    (last) => {
-      const measurements = this.getMeasurements()
-      const outerSize = this.getSize()
-      const readsInitialOffset = this.scrollOffset === null
-      const scrollOffset = this.getScrollOffset()
-      const lanes = this.options.lanes
+  calculateRange = memo(
+    () => [
+      this.getMeasurements(),
+      this.getSize(),
+      this.getScrollOffset(),
+      this.options.lanes,
       // scrollOffset is measured in the scroll element and the layout total
       // from the list start, so the list ends scrollMargin further down.
-      // An `initialOffset` callback can change the layout (`measure()`), so the
-      // measurements are read again after it.
-      const listEnd =
-        this._getLayoutTotalSize(
-          readsInitialOffset ? this.getMeasurements() : measurements,
-        ) + this.options.scrollMargin
-      const trailing = this._trailing
-      if (
-        last.measurements === measurements &&
-        last.outerSize === outerSize &&
-        last.scrollOffset === scrollOffset &&
-        last.lanes === lanes &&
-        last.listEnd === listEnd &&
-        last.trailing === trailing
-      ) {
-        return false
-      }
-      last.measurements = measurements
-      last.outerSize = outerSize
-      last.scrollOffset = scrollOffset
-      last.lanes = lanes
-      last.listEnd = listEnd
-      last.trailing = trailing
-      return true
-    },
-    (deps) => {
-      const { outerSize, scrollOffset, lanes, listEnd, trailing } = deps
-      const measurements = deps.measurements!
-      const singleLane = lanes === 1 ? this._singleLaneMeasurements : null
-      const count = (singleLane?.items ?? measurements).length
-      if (count === 0 || outerSize === 0) {
+      this._getLayoutTotalSize() + this.options.scrollMargin,
+      this._trailing,
+    ],
+    (measurements, outerSize, scrollOffset, lanes, listEnd, trailing) => {
+      if (measurements.length === 0 || outerSize === 0) {
         this.range = null
         return null
       }
@@ -2627,35 +2492,18 @@ export class Virtualizer<
       // past the list where other content follows it, and an offset up to
       // there is where the element is.
       const maxScrollOffset = Math.max(listEnd + trailing - outerSize, 0)
-      const offset = Math.min(scrollOffset, maxScrollOffset)
-      if (singleLane !== null) {
-        // Most scroll events stay within the same rows.
-        if (
-          !isInSingleLaneRange(
-            this._singleLaneRange,
-            measurements,
-            offset,
-            offset + outerSize,
-          )
-        ) {
-          this._singleLaneRange = findSingleLaneRange(
-            measurements,
-            singleLane.flat,
-            count - 1,
-            offset,
-            offset + outerSize,
-          )
-        }
-        this.range = this._singleLaneRange!.range
-      } else {
-        this.range = calculateRangeImpl(
-          measurements,
-          outerSize,
-          offset,
-          lanes,
-          this.laneLastIndex,
-        )
-      }
+      this.range = calculateRangeImpl(
+        measurements,
+        outerSize,
+        Math.min(scrollOffset, maxScrollOffset),
+        lanes,
+        // Pass the typed array so binary search + forward-walk can read
+        // start/end directly from Float64Array, skipping the Proxy traps.
+        lanes === 1 && this._singleLaneMeasurements !== null
+          ? this._singleLaneMeasurements.flat
+          : null,
+        this.laneLastIndex,
+      )
       return this.range
     },
     {
@@ -2664,53 +2512,29 @@ export class Virtualizer<
     },
   )
 
-  getVirtualIndexes: MemoizedFunction<
-    [
-      (range: Range) => Array<number>,
-      number,
-      number,
-      number | null,
-      number | null,
-      number,
-    ],
-    Array<number>
-  > = memoInPlace(
-    {
-      rangeExtractor: null as ((range: Range) => Array<number>) | null,
-      overscan: 0,
-      count: 0,
-      startIndex: null as number | null,
-      endIndex: null as number | null,
-      lanes: 0,
-    },
-    (last) => {
+  getVirtualIndexes = memo(
+    () => {
+      let startIndex: number | null = null
+      let endIndex: number | null = null
       const range = this.calculateRange()
-      this._updateNotified(range)
-      const startIndex = range ? range.startIndex : null
-      const endIndex = range ? range.endIndex : null
-      const { rangeExtractor, overscan, count, lanes } = this.options
-      if (
-        last.rangeExtractor === rangeExtractor &&
-        last.overscan === overscan &&
-        last.count === count &&
-        last.startIndex === startIndex &&
-        last.endIndex === endIndex &&
-        last.lanes === lanes
-      ) {
-        return false
+      if (range) {
+        startIndex = range.startIndex
+        endIndex = range.endIndex
       }
-      last.rangeExtractor = rangeExtractor
-      last.overscan = overscan
-      last.count = count
-      last.startIndex = startIndex
-      last.endIndex = endIndex
-      last.lanes = lanes
-      return true
+      this.maybeNotify.updateDeps([this.isScrolling, startIndex, endIndex])
+      return [
+        this.options.rangeExtractor,
+        this.options.overscan,
+        this.options.count,
+        startIndex,
+        endIndex,
+        this.options.lanes,
+      ]
     },
-    ({ rangeExtractor, overscan, count, startIndex, endIndex, lanes }) => {
+    (rangeExtractor, overscan, count, startIndex, endIndex, lanes) => {
       return startIndex === null || endIndex === null
         ? []
-        : rangeExtractor!({
+        : rangeExtractor({
             startIndex,
             endIndex,
             overscan,
@@ -3095,35 +2919,9 @@ export class Virtualizer<
     }
   }
 
-  getVirtualItems: MemoizedFunction<
-    [Array<number>, Array<VirtualItem<TKey>>, number],
-    Array<VirtualItem<TKey>>
-  > = memoInPlace(
-    {
-      indexes: null as Array<number> | null,
-      measurements: null as Array<VirtualItem<TKey>> | null,
-      hold: 0,
-    },
-    (last) => {
-      const indexes = this.getVirtualIndexes()
-      const measurements = this.getMeasurements()
-      const hold = this._holdOffset
-      if (
-        last.indexes === indexes &&
-        last.measurements === measurements &&
-        last.hold === hold
-      ) {
-        return false
-      }
-      last.indexes = indexes
-      last.measurements = measurements
-      last.hold = hold
-      return true
-    },
-    (deps) => {
-      const indexes = deps.indexes!
-      const measurements = deps.measurements!
-      const hold = deps.hold
+  getVirtualItems = memo(
+    () => [this.getVirtualIndexes(), this.getMeasurements(), this._holdOffset],
+    (indexes, measurements, hold) => {
       // Items already built are read past the lazy view's Proxy.
       const lazyItems = this._singleLaneMeasurements?.items
       const virtualItems: Array<VirtualItem<TKey>> = []
@@ -3816,23 +3614,21 @@ export class Virtualizer<
     )
   }
 
-  private _getLayoutTotalSize = (measurements = this.getMeasurements()) => {
-    const singleLane =
-      this.options.lanes === 1 ? this._singleLaneMeasurements : null
-    const count = (singleLane?.items ?? measurements).length
+  private _getLayoutTotalSize = () => {
+    const measurements = this.getMeasurements()
 
     let end: number
     // If there are no measurements, include the scroll origin and start padding
     // If there is only one lane, use the last measurement's end
     // Otherwise find the maximum end value among all measurements
-    if (count === 0) {
+    if (measurements.length === 0) {
       end = this.options.scrollMargin + this.options.paddingStart
     } else if (this.options.lanes === 1) {
       // Fast path: read last item's end directly from the flat typed array
       // when available; avoids a Proxy.get + VirtualItem materialization
       // just to call getTotalSize (which React renders trigger every commit).
-      const lastIdx = count - 1
-      const flat = singleLane?.flat
+      const lastIdx = measurements.length - 1
+      const flat = this._singleLaneMeasurements?.flat
       if (flat != null) {
         end = flat[lastIdx * 2]! + flat[lastIdx * 2 + 1]!
       } else {
@@ -4026,85 +3822,28 @@ const findNearestBinarySearch = (
   }
 }
 
-// A single-lane range, with the scroll offsets that give the same one.
-type SingleLaneRange = {
-  measurements: Array<VirtualItem>
-  range: { startIndex: number; endIndex: number }
-  // The offset is between these two, both exclusive.
-  offsetAfter: number
-  offsetBefore: number
-  // The viewport ends after `limitAfter`, and at most at `limitMax`.
-  limitAfter: number
-  limitMax: number
-}
-
-// Whether `findSingleLaneRange` would find the same range again. An offset
-// between the same two starts the search read takes every turn the search took,
-// so this holds whatever order the starts are in (a negative gap, rows with no
-// height).
-const isInSingleLaneRange = (
-  last: SingleLaneRange | null,
-  measurements: Array<VirtualItem>,
-  offset: number,
-  limit: number,
-) =>
-  last !== null &&
-  last.measurements === measurements &&
-  offset > last.offsetAfter &&
-  offset < last.offsetBefore &&
-  limit > last.limitAfter &&
-  limit <= last.limitMax
-
-// Single-lane hot path. Reads start/size directly from the Float64Array at
-// stride 2: no closures, no Proxy traps.
-function findSingleLaneRange(
-  measurements: Array<VirtualItem>,
+// Monomorphic Float64Array variant — reads start values directly at stride
+// 2 instead of through a getter closure. JITs the inner load to a typed-
+// array bounds-check + load with no indirect call.
+function findNearestBinarySearchFlat(
   flat: Float64Array,
-  lastIndex: number,
-  offset: number,
-  limit: number,
-): SingleLaneRange {
+  high: number,
+  value: number,
+) {
   let low = 0
-  let high = lastIndex
-  let offsetAfter = -Infinity
-  let offsetBefore = Infinity
-  let startIndex = -1
   while (low <= high) {
     const middle = ((low + high) / 2) | 0
-    const start = flat[middle * 2]!
+    const currentValue = flat[middle * 2]!
 
-    if (start < offset) {
+    if (currentValue < value) {
       low = middle + 1
-      if (start > offsetAfter) offsetAfter = start
-    } else if (start > offset) {
+    } else if (currentValue > value) {
       high = middle - 1
-      if (start < offsetBefore) offsetBefore = start
     } else {
-      // Exactly on a start: another offset takes another turn here.
-      startIndex = middle
-      offsetAfter = offsetBefore = offset
-      break
+      return middle
     }
   }
-  if (startIndex < 0) startIndex = low > 0 ? low - 1 : 0
-
-  let endIndex = startIndex
-  let limitAfter = -Infinity
-  let end = flat[endIndex * 2]! + flat[endIndex * 2 + 1]!
-  while (endIndex < lastIndex && end < limit) {
-    if (end > limitAfter) limitAfter = end
-    endIndex++
-    end = flat[endIndex * 2]! + flat[endIndex * 2 + 1]!
-  }
-
-  return {
-    measurements,
-    range: { startIndex, endIndex },
-    offsetAfter,
-    offsetBefore,
-    limitAfter,
-    limitMax: endIndex < lastIndex ? end : Infinity,
-  }
+  return low > 0 ? low - 1 : 0
 }
 
 function calculateRangeImpl(
@@ -4112,6 +3851,7 @@ function calculateRangeImpl(
   outerSize: number,
   scrollOffset: number,
   lanes: number,
+  flat: Float64Array | null,
   laneLastIndex: Array<number | undefined>,
 ) {
   const lastIndex = measurements.length - 1
@@ -4121,7 +3861,25 @@ function calculateRangeImpl(
     return { startIndex: 0, endIndex: lastIndex }
   }
 
-  // lanes > 1, or no flat array: closure-based reads.
+  if (lanes === 1 && flat !== null) {
+    // Hot single-lane path: typed-array reads, no closures, no Proxy traps.
+    const startIndex = findNearestBinarySearchFlat(
+      flat,
+      lastIndex,
+      scrollOffset,
+    )
+    let endIndex = startIndex
+    const limit = scrollOffset + outerSize
+    while (
+      endIndex < lastIndex &&
+      flat[endIndex * 2]! + flat[endIndex * 2 + 1]! < limit
+    ) {
+      endIndex++
+    }
+    return { startIndex, endIndex }
+  }
+
+  // Fallback (lanes > 1 or no flat array): closure-based reads.
   const getStart = (index: number) => measurements[index]!.start
   let startIndex = findNearestBinarySearch(0, lastIndex, getStart, scrollOffset)
   let endIndex = startIndex
