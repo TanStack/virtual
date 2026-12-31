@@ -1584,8 +1584,7 @@ export class Virtualizer<
       this.maybeNotify()
     } else if (
       this.pendingScrollAnchor === null &&
-      (!this.isScrolling ||
-        (this.options.anchorTo === 'end' && this.isAtEnd()))
+      (!this.isScrolling || (this.options.anchorTo === 'end' && this.isAtEnd()))
     ) {
       this._adoptSilentReset()
     }
