@@ -472,3 +472,89 @@ test('a list measured smaller after it was drawn still renders its last viewport
     35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
   ])
 })
+
+// ─── getVirtualItems over the lazy single-lane items ─────────────────────────
+
+const makeFixedList = (lanes = 1) =>
+  new Virtualizer({
+    count: 60,
+    lanes,
+    overscan: 0,
+    estimateSize: () => 30,
+    initialRect: { width: 300, height: 90 },
+    initialOffset: 45,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+test('getVirtualItems returns the measured items, already built or not', () => {
+  const v = makeFixedList()
+  const first = v.getVirtualItems()
+  expect(first.map((item) => item.index)).toEqual([1, 2, 3, 4])
+
+  // Rows 2 to 4 are built, row 5 is not.
+  v.scrollOffset = 75
+  const second = v.getVirtualItems()
+  expect(second.map((item) => item.index)).toEqual([2, 3, 4, 5])
+  second.slice(0, 3).forEach((item, k) => expect(item).toBe(first[k + 1]))
+  expect(second[3]).toEqual({
+    index: 5,
+    key: 5,
+    start: 150,
+    size: 30,
+    end: 180,
+    lane: 0,
+  })
+  second.forEach((item) =>
+    expect(item).toBe(v['getMeasurements']()[item.index]),
+  )
+})
+
+test('getVirtualItems shifts copies of the items while a correction is held', () => {
+  const v = makeFixedList()
+  const first = v.getVirtualItems()
+
+  // Rows 2 to 4 are built, row 5 is not.
+  v.scrollOffset = 75
+  v['_holdOffset'] = 20
+  expect(v.getVirtualItems()).toEqual(
+    [2, 3, 4, 5].map((index) => ({
+      index,
+      key: index,
+      start: index * 30 - 20,
+      size: 30,
+      end: index * 30 + 10,
+      lane: 0,
+    })),
+  )
+
+  v['_holdOffset'] = 0
+  const released = v.getVirtualItems()
+  expect(released.map((item) => item.start)).toEqual([60, 90, 120, 150])
+  released.slice(0, 3).forEach((item, k) => expect(item).toBe(first[k + 1]))
+})
+
+test('getVirtualItems does not return items built before a resize', () => {
+  const v = makeFixedList()
+  const before = v.getVirtualItems()
+  v.resizeItem(2, 40)
+  const after = v.getVirtualItems()
+  expect(after.map(({ start, end }) => [start, end])).toEqual([
+    [30, 60],
+    [60, 100],
+    [100, 130],
+    [130, 160],
+  ])
+  expect(after[0]).toBe(before[0])
+})
+
+test('getVirtualItems does not return single-lane items after lanes changes', () => {
+  const v = makeFixedList()
+  v.getVirtualItems()
+  v.setOptions({ ...v.options, lanes: 2 })
+  expect(v.getVirtualItems()).toEqual(makeFixedList(2).getVirtualItems())
+  expect(v.getVirtualItems().map((item) => item.lane)).toContain(1)
+  expect(v['_singleLaneMeasurements']).toBeNull()
+})
