@@ -1957,7 +1957,10 @@ export class Virtualizer<
         // The write below can end or replace the command where scroll events
         // are delivered synchronously, so it is retired through `state`.
         const state = this.scrollState
-        state.reached = true
+        // A short sizer can leave the target in overscan but outside the viewport.
+        state.reached =
+          !this._isShortOfLayout(state, targetOffset) ||
+          this._isIndexVisible(state.index!, targetOffset)
         if (this.getScrollOffset() !== targetOffset) {
           // A correction too small to unsettle the command can be waiting
           // for room.
@@ -3239,6 +3242,15 @@ export class Virtualizer<
       ...this._getAlignedOffset(toOffset, align, item.size),
       align,
     }
+  }
+
+  private _isIndexVisible = (index: number, offset: number) => {
+    const item = this.measurementsCache[Math.min(index, this.options.count - 1)]
+    return (
+      item !== undefined &&
+      item.end > offset &&
+      item.start < offset + this.getSize()
+    )
   }
 
   private _isShortOfLayout = (

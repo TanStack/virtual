@@ -3509,6 +3509,62 @@ test.each([
   },
 )
 
+test('onSettled: a clamped row in overscan alone is not reached', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frames } = setupHandDrivenScroll({ overscan: 1 })
+
+  // The viewport ends at 700, exactly where row 14 begins.
+  el.scrollHeight = 700
+  v.scrollToIndex(14, { align: 'start', onSettled })
+  scroll(el.scrollTop, true)
+  frames(2)
+  await microtasks()
+
+  expect(v.scrollOffset).toBe(500)
+  expect(v.getVirtualIndexes()).toContain(14)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+})
+
+test('onSettled: the final write can move a smooth scroll past the row', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frames } = setupHandDrivenScroll({
+    count: 15,
+    paddingStart: 0.8,
+    paddingEnd: 19.4,
+  })
+  el.scrollHeight = 720
+  v.scrollToIndex(14, { align: 'end', behavior: 'smooth', onSettled })
+  scroll(510, true)
+  // Travelling back from 520, within a pixel but not yet at the final write.
+  el.scrollTop = 501.3
+  scroll(el.scrollTop, true)
+  frames(2)
+  await microtasks()
+
+  expect(el.scrollTop).toBe(500.6)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+})
+
+test('onSettled: a resize can move the row out of view without moving the target offset', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll()
+
+  el.scrollHeight = 700
+  v.scrollToIndex(13, { align: 'end', onSettled })
+  scroll(el.scrollTop, true)
+  frame()
+  // Row 13 moves from 650 to 750, but the target stays at 500.
+  v.resizeItem(12, 150)
+  frame()
+  await microtasks()
+
+  expect(v.scrollOffset).toBe(500)
+  expect(onSettled).toHaveBeenCalledTimes(1)
+  expect(onSettled).toHaveBeenCalledWith(false)
+})
+
 test('onSettled: a clamped index target whose row is still in view reports true', async () => {
   const onSettled = vi.fn()
   const { v, el, scroll, settle } = setupHandDrivenScroll()
@@ -3575,12 +3631,12 @@ test('onSettled: a smooth clamped command settles so a later above-viewport resi
   scroll(500, true)
   await microtasks()
 
-  // Reconcile settles it after the stable frames, as on main, rather than
-  // leaving it in `smoothLanded` until the safety valve.
+  // The row is still offscreen. Finish on the usual frame so later resizes
+  // can be compensated instead of leaving the command in `smoothLanded`.
   frames(2)
   await microtasks()
   expect(onSettled).toHaveBeenCalledTimes(1)
-  expect(onSettled).toHaveBeenCalledWith(true)
+  expect(onSettled).toHaveBeenCalledWith(false)
   expect(v['scrollState']).toBeNull()
 
   // A row growing above the viewport then compensates the viewport.
