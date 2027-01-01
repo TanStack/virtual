@@ -9,5 +9,5 @@
 
 ## 🚀 Release Impact
 
-- [ ] This change affects published code, and I have generated a [changeset](https://github.com/changesets/changesets/blob/main/docs/adding-a-changeset.md).
+- [ ] This change affects published code, and I have generated a [changeset](https://changesets.dev/guide/writing-changesets).
 - [ ] This change is docs/CI/dev-only (no release).

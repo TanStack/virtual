@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { effectScope, nextTick, shallowRef } from 'vue'
+import { computed, createApp, effectScope, h, nextTick, shallowRef } from 'vue'
 import { useVirtualizer, useWindowVirtualizer } from '../src'
 import type { EffectScope } from 'vue'
+import type { Rect, VirtualizerOptions } from '../src'
 
 describe('scroll element lifecycle', () => {
   let scope: EffectScope
@@ -113,6 +114,115 @@ describe('scroll element lifecycle', () => {
     scope.stop()
     expect(cleanupRect).toHaveBeenCalledTimes(1)
     expect(cleanupOffset).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('updates after a render', () => {
+  let unmount = () => {}
+
+  afterEach(() => unmount())
+
+  // Ten 50px rows in a 200px element, scrolled to the end.
+  function mountList(
+    listOptions: Partial<VirtualizerOptions<HTMLElement, Element>> = {},
+  ) {
+    const items = shallowRef(Array.from({ length: 10 }, (_, i) => i))
+    const scrollElement = shallowRef<HTMLElement | null>(null)
+    let reportRect: (rect: Rect) => void = () => {}
+    let virtualizer!: ReturnType<typeof useVirtualizer<HTMLElement, Element>>
+
+    const app = createApp({
+      setup() {
+        virtualizer = useVirtualizer<HTMLElement, Element>(
+          computed(() => {
+            const keys = items.value
+            return {
+              count: keys.length,
+              estimateSize: () => 50,
+              getItemKey: (index: number) => keys[index]!,
+              getScrollElement: () => scrollElement.value,
+              observeElementRect: (_, cb) => {
+                reportRect = cb
+                cb({ width: 100, height: 200 })
+              },
+              ...listOptions,
+            }
+          }),
+        )
+        return () =>
+          h('div', { ref: scrollElement }, [
+            h('div', {
+              style: { height: `${virtualizer.value.getTotalSize()}px` },
+            }),
+          ])
+      },
+    })
+    app.mount(document.createElement('div'))
+    unmount = () => app.unmount()
+
+    const element = scrollElement.value!
+    const sizer = element.firstElementChild as HTMLElement
+    Object.defineProperties(element, {
+      clientHeight: { value: 200 },
+      scrollHeight: { get: () => parseInt(sizer.style.height) },
+    })
+
+    return {
+      items,
+      element,
+      virtualizer,
+      reportRect: (rect: Rect) => reportRect(rect),
+      scrollTo: (offset: number) => {
+        element.scrollTop = offset
+        element.dispatchEvent(new Event('scroll'))
+      },
+    }
+  }
+
+  test('writes the offset of a prepend once the list has its new height', async () => {
+    const writes: Array<{ offset: number; max: number }> = []
+    const { items, element, scrollTo } = mountList({
+      anchorTo: 'end',
+      scrollToFn: (offset) => {
+        writes.push({
+          offset,
+          max: element.scrollHeight - element.clientHeight,
+        })
+      },
+    })
+    await nextTick()
+    scrollTo(300)
+    await nextTick()
+    writes.length = 0
+
+    items.value = [-4, -3, -2, -1, ...items.value]
+    await nextTick()
+
+    expect(writes).toEqual([{ offset: 500, max: 500 }])
+  })
+
+  test('shows the first rows when a KeepAlive returns the element at the top', async () => {
+    vi.useFakeTimers()
+    try {
+      const { element, virtualizer, reportRect, scrollTo } = mountList()
+      await nextTick()
+      scrollTo(300)
+      vi.runAllTimers()
+      await nextTick()
+      expect(virtualizer.value.range?.startIndex).toBe(6)
+
+      // KeepAlive takes the element out of the document and puts it back. The
+      // browser resets its position without a scroll event.
+      reportRect({ width: 0, height: 0 })
+      await nextTick()
+      element.scrollTop = 0
+      reportRect({ width: 100, height: 200 })
+      await nextTick()
+
+      expect(virtualizer.value.range?.startIndex).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

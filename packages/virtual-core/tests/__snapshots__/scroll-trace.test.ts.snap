@@ -22,6 +22,17 @@ exports[`scroll behaviour snapshot > anchorEnd ios27 1`] = `
 ]
 `;
 
+exports[`scroll behaviour snapshot > anchorEnd safari 1`] = `
+[
+  "0: 18c514d9 9f5049a7 7f40911b 089797a9 ff81f68f 0f97a17c 19780154 6afcd50b e981d043 d20a653b",
+  "10: e875ba23 df788d53 3961e558 9763bdff e045e8ec b8ce0123 629266ee cbab0528 0b62ee9b 5c182ec3",
+  "20: 493166ce 18590d63 0f3d928e 5f3de09b cb37f086 a4a86bd4 37086ba4 ca6ff1e5 89aa2488 e75bb4f5",
+  "30: c79f643b b53d5e48 a1de40e5 f525176c 39eb131e e4c81ef6 dc2d43ac c444d23e 74417db3 f91267d9",
+  "40: ac97bd45 e24f0b32 37adcaab 109623d8 0d4e9e75 4ba25f4f 898c7a6a fd9e78d7 417758f6 874bd310",
+  "50: 067f89c3 2c8fa487 7c43b4ef 85a998b1 6630bbe5 1145f1d2 930093f8 2a77e608 b37ec1df 4ee3c030",
+]
+`;
+
 exports[`scroll behaviour snapshot > anchorEnd web 1`] = `
 [
   "0: 5b13c018 1d4b170e 2dd06b35 91a7bfb7 5fa9485f be87f528 74ad095d 7d04e433 0f08ee8a e04ff9b4",
@@ -52,6 +63,17 @@ exports[`scroll behaviour snapshot > base ios27 1`] = `
   "30: 0224b245 4411279a 95d678ca c82617b0 f48b2860 70c90716 3695befe ccebe8ee 85005286 0886bceb",
   "40: e6e9d155 e9c71bbc 6580b4ba a762b56d 06f524c6 5e90cca0 9d6e9366 0b191e10 99793724 1a41660b",
   "50: ca6b1fc6 01c76453 17ba34b4 7df7133c 9fcd5185 7cce0951 5dd18225 1841edc4 8632a12b b20ed954",
+]
+`;
+
+exports[`scroll behaviour snapshot > base safari 1`] = `
+[
+  "0: 0609fe67 30a8c70f 4e6bc9e1 596409da 45045a96 6cc1b17b bcc2c9b2 8a59b6b5 c95b9399 3975f32c",
+  "10: e7eb5751 984b0bde 52ace2c3 44fc747a 856c6c10 c1e903e0 0dc11a04 248ab995 85c5f1f4 b4a66f3a",
+  "20: 9f85055b 7f8c5c63 5d434922 fbbfe3f0 d4691a1a df016eb7 501eb3ef b498975f 14aab683 dca3b6a9",
+  "30: 386439a4 98623f5f cdc170ca 0707f57c 24939721 4ebbc094 6449b925 7b667db6 3c9c9175 f3a522d6",
+  "40: b2e56cc9 ef805d82 29a7d341 4ba6d1d2 ba015e27 a119934a 783813ea 081f90b3 9d8182c5 027bcf23",
+  "50: 07af80bd c29fe52b 6aa7b9ad 8e2f81cd de60f5ae 8b4651f9 ba0f34d2 4046abf5 ea31a4bc e93df090",
 ]
 `;
 
@@ -88,6 +110,17 @@ exports[`scroll behaviour snapshot > commitPerRow ios27 1`] = `
 ]
 `;
 
+exports[`scroll behaviour snapshot > commitPerRow safari 1`] = `
+[
+  "0: 3617f7ec 54007b4c 201e697d 39737223 53ea5cac 8a22d233 f01caf58 06a91c17 e3b9cbae cc68fe9a",
+  "10: e3ac0c65 9e8ea093 10c47fe7 aa206cab 838d2de0 6e0a4864 0a151def 35f7a84a 41227234 e6621ddc",
+  "20: eaec3b3b 0187f8b6 0dba9a6c 31e2a0b1 9bcc459f da5a5c38 bc27bc0e 88f6a0f6 55405963 d5f2adc6",
+  "30: b72aff63 083f7102 db606779 f25494fd 7358f20f 8a881855 976d62f5 2fe1cc05 84b71445 6f4b4bfa",
+  "40: 33ba9ff4 f9ecc26c 389ea3dd 379d8ca7 f4746c96 af14028e 6c36b607 30f13038 469df76c b9e3bb0a",
+  "50: 063c4851 08fb764c 02917b73 b431fb37 211a447d 6e19f619 125ce7bf 77962e3f 87e35413 e856840e",
+]
+`;
+
 exports[`scroll behaviour snapshot > commitPerRow web 1`] = `
 [
   "0: 270a2a90 cfb454f9 fe1d1860 676d0ed0 f2fade58 e511037d a45d140b cdeb96e9 c73f2e5e 0828421a",
@@ -118,6 +151,17 @@ exports[`scroll behaviour snapshot > horizontal ios27 1`] = `
   "30: 0224b245 4411279a 95d678ca c82617b0 f48b2860 70c90716 3695befe ccebe8ee 85005286 0886bceb",
   "40: e6e9d155 e9c71bbc 6580b4ba a762b56d 06f524c6 5e90cca0 9d6e9366 0b191e10 99793724 1a41660b",
   "50: ca6b1fc6 01c76453 17ba34b4 7df7133c 9fcd5185 7cce0951 5dd18225 1841edc4 8632a12b b20ed954",
+]
+`;
+
+exports[`scroll behaviour snapshot > horizontal safari 1`] = `
+[
+  "0: 0609fe67 30a8c70f 4e6bc9e1 596409da 45045a96 6cc1b17b bcc2c9b2 8a59b6b5 c95b9399 3975f32c",
+  "10: e7eb5751 984b0bde 52ace2c3 44fc747a 856c6c10 c1e903e0 0dc11a04 248ab995 85c5f1f4 b4a66f3a",
+  "20: 9f85055b 7f8c5c63 5d434922 fbbfe3f0 d4691a1a df016eb7 501eb3ef b498975f 14aab683 dca3b6a9",
+  "30: 386439a4 98623f5f cdc170ca 0707f57c 24939721 4ebbc094 6449b925 7b667db6 3c9c9175 f3a522d6",
+  "40: b2e56cc9 ef805d82 29a7d341 4ba6d1d2 ba015e27 a119934a 783813ea 081f90b3 9d8182c5 027bcf23",
+  "50: 07af80bd c29fe52b 6aa7b9ad 8e2f81cd de60f5ae 8b4651f9 ba0f34d2 4046abf5 ea31a4bc e93df090",
 ]
 `;
 
@@ -154,6 +198,17 @@ exports[`scroll behaviour snapshot > lanes ios27 1`] = `
 ]
 `;
 
+exports[`scroll behaviour snapshot > lanes safari 1`] = `
+[
+  "0: 03b06954 c108e8a3 84156161 56bcc80e bb975d5f 0a7ea761 dd6e32bc 4271fc12 e39c4ff1 72b19f03",
+  "10: 4fa0f788 4e875990 f75fbd98 d6f4c0ff 06dd93d6 00908f40 c42694a6 3c61d934 29780a83 a29055e6",
+  "20: 1dc75c4f de088111 e7057688 268a041e 96a38a76 3c317ef8 a0b88c15 fa8d894b 74f05ba3 e3b62e0a",
+  "30: b261332a b6ee0632 4f29e1d5 3eea3cec fb5857de a339a513 a5a1e912 e82bea15 981e6c20 120a95d2",
+  "40: b26fc6f1 12748840 7319146d 7f75f133 48cb04cb 7a1db41b 17e77bad e724075f 4952e707 6f278a07",
+  "50: a86253ef b3bfdb56 9e1a8507 76caadc0 3ed5d755 e72d17d3 a4a6da72 18041065 ab41d76b 16c762f0",
+]
+`;
+
 exports[`scroll behaviour snapshot > lanes web 1`] = `
 [
   "0: 412fd268 b3452ea2 3bc77b9f 7b0331d3 4aa2ca8e 401cd27f f71583df c52bd103 474ed751 6b0f3bf8",
@@ -184,6 +239,17 @@ exports[`scroll behaviour snapshot > margin ios27 1`] = `
   "30: 07c5d176 cbb0b8c9 1254f70c c8b50e38 828a2611 eead4b1f eb607d20 cef31af9 7020c5c8 cd948e5e",
   "40: f65ceaaf 8cc7d7bf ce12ddc6 0257e6d0 d44eea0b fe41d6d0 020af927 9f9c58b2 bdc4f936 c17b4dd6",
   "50: af2547a4 6ee3c4c0 c6fa983e b492edc5 e8141f84 ac842eba ece93218 95424c35 80d71aa6 e6c7e5b7",
+]
+`;
+
+exports[`scroll behaviour snapshot > margin safari 1`] = `
+[
+  "0: 4f3367b7 45f878b5 36de06f6 ae9279ba 516c88f6 0999df68 28a82064 62b4f6ee 18ae52f6 0eab6b05",
+  "10: f055b3ed 61061bc9 5fc8496b fbdc37df f0887987 60119a49 93f01a1a 67e405c5 fe21ef9a e13ff8ec",
+  "20: 1e30199f 6d35e9d3 d538e012 7cdf749d d065ed3b e7ac2e48 c0ccc660 2806cf7f 89528048 29bff77f",
+  "30: 5eecd24b 2bbea31e 0e62e7de b16a7c4c 282ae441 a0932340 ca428700 8effefc4 f1621e46 1448ecad",
+  "40: 9c8e81fa 593224ce 23bb35f7 030adeb0 eccb4cd2 12e9a27d ab5d9271 81c98d23 72b9ce50 c7f30cee",
+  "50: 8baf0dbe 77cd96fc f48c10dd 51cbe7af 968de73e ff38b6a7 8194fd40 65f17c98 ce52cad3 9a8f4f87",
 ]
 `;
 
@@ -220,6 +286,17 @@ exports[`scroll behaviour snapshot > padding ios27 1`] = `
 ]
 `;
 
+exports[`scroll behaviour snapshot > padding safari 1`] = `
+[
+  "0: 9876a7d9 913fcf16 e07cc93d 6270d8c4 7d28d91e ca515b7e 059efa28 e493345d d4e16b40 c7323ac8",
+  "10: 19609a4f bb4670a9 4be2c1cf 6442621e e0a29705 e6db292d ae2dfd4b a620b16b b9a60e6e a41488b9",
+  "20: c1d2974e c69f0da2 5251ba3d 90a87db1 529ae594 f179c61a e8975d56 98f285dc 6251a335 096c7196",
+  "30: 6513ec94 56aad165 4e422609 ef458aed 238fc01d 7e43d161 d45b78ae 26c9ffd4 a5e71bed 46c78d08",
+  "40: 7c6b3130 cbeb167f e72b271f 5e20e33a 890f820e 12efa84b 5e8ec421 63342cfd f3d6a17e 75f49949",
+  "50: 07aed122 42313974 ac38e704 b8d42dfa ae14f08e 316fddcd 2609f9f8 c275daf7 fd1627c9 d7ae5532",
+]
+`;
+
 exports[`scroll behaviour snapshot > padding web 1`] = `
 [
   "0: 9757fcbb 0e884eb3 c932aff3 17e1790e ddaeb68a 50d760f3 0ea81ab5 769f592b 99af21c9 9f96932f",
@@ -253,6 +330,17 @@ exports[`scroll behaviour snapshot > predicate ios27 1`] = `
 ]
 `;
 
+exports[`scroll behaviour snapshot > predicate safari 1`] = `
+[
+  "0: 2ec9e85e f9de8d0c 2fcf81a5 e2c5011f cc3820ca eef16d26 35b2c2cb 674290eb fd86d48c 861f1ed3",
+  "10: ac4d7cb9 ef23e097 619fe8f8 2c719de6 8aedc627 9b8957f7 c38f99e7 9b535e1c 5d2e0065 0163bfab",
+  "20: 222b0143 3052d31b 8a7122dd 34407b94 fef4d5a0 aec8afca 78eb5ef3 9568a070 339fc81c ed6f179a",
+  "30: 166356ca 85d9e46a f0e20c71 62891bfd c9c4c05b 20307ccd 34400778 63effb58 5d01d27e d5fd96d6",
+  "40: 5ba9be07 c617931c 378e3b30 3b4cae38 ca86e877 896ffff5 38c197af 04107525 27dd1de2 32a8c05e",
+  "50: 3d637a86 cb56cf29 5db81d32 50dfa60c 8fcb33cd de1fd1f4 3607e503 18b6d670 6ad487fd 9692610c",
+]
+`;
+
 exports[`scroll behaviour snapshot > predicate web 1`] = `
 [
   "0: 52f6b8e0 7582ecf7 74077773 c0590e5f 77ce6d1d 45a8c314 c13853b2 64562395 1e693c9d c344b62c",
@@ -261,6 +349,17 @@ exports[`scroll behaviour snapshot > predicate web 1`] = `
   "30: a646456c 681562a3 9500f434 a4ec74ff c8156b0f 2815d832 d088fa51 333bb06c 9e4e9bec c5057cf7",
   "40: 357dbd46 d9b359af 28f1f53b 0eb5e993 123f8e2a 03a1759f 83b18626 d720eab7 8f58e377 c3c2140d",
   "50: 3b219acb 42b1eaa1 cb52272b b6abbc59 c2fbe1fe 84937fa5 48cdf56d 0ab9d71e c9de4f1d aadf8cd0",
+]
+`;
+
+exports[`scroll behaviour snapshot > short safari 1`] = `
+[
+  "0: 4e9f5ee8 7e683ede d0f9fb6e ec6c6778 d8f80bf4 c947d2e9 91615314 dc874bf4 361a62a1 9f7d7462",
+  "10: 2dee7357 df8f9908 87a6e51e b333eeff 7f65a3fb 7ff8c5c5 7f30e81f 491c2399 5cc36bab 2f267f40",
+  "20: c8d0d0ea 39ec303c 2caf56ba 328fd08d 65bd7ebc 10f7410d 1b8b023f 8e7ce353 e6709b1b 3bc3a9e9",
+  "30: d51dc233 ec137033 2ff04e41 a211cb8f 84300563 86b29e26 31681b95 ee6d2f08 41ff7004 8ad1121f",
+  "40: 7eecfa65 84148be0 8255f46d e44879a1 ab51ab08 71be80ed 87fc6f3a 07f24a96 a4e14235 b95d88e3",
+  "50: 259bc096 2b0b7be7 9c1c8bd7 28925a00 33a098ee c7285087 5448cd7a 97ff5059 ccadde3c 28090045",
 ]
 `;
 
@@ -283,6 +382,17 @@ exports[`scroll behaviour snapshot > smooth ios27 1`] = `
   "30: f884c54c 860cfdc2 8081e730 c82617b0 82ae2632 3d4e2230 3bb301f6 633dc970 59e8665b be57ced1",
   "40: 79518113 9d24f51f 4fb9bc3c 1c24b6e2 8b266de8 8b69617d 5447b529 09258091 a7995482 e93cd8fe",
   "50: 9d195454 10f9e850 7538ec71 0612d72d 9fcd5185 267e89b5 d96b7b7c 9a6ad582 bd6410eb 581b39a3",
+]
+`;
+
+exports[`scroll behaviour snapshot > smooth safari 1`] = `
+[
+  "0: 299309e6 30a8c70f 3167b162 e0928d0f be35dd35 561a6ea3 ef6d789a f03d7527 c0e9c7ea afc45aba",
+  "10: 740dcc77 8d909d8e 6a7d7189 e1066ec6 de2fb145 2664a185 7789edde 5dfb45af 023b81d5 410f38a4",
+  "20: 1bc89f36 bed816e5 7cc3b9c3 41db7ee1 e56c4ea9 a3fde471 3d444b6c f37cbb4b 2b817943 19f44bdc",
+  "30: 7e45a1ed 7407b12c 9be9cb4e c2a31dc0 34646e6b a842c5d1 b3b239c7 155ad718 9968d899 a61d8602",
+  "40: 8bc119d7 c6483ef8 750c93c9 56aa0fdf 6a7c9297 c694f7da b47c74d2 0554ede0 73a11415 9c990e26",
+  "50: f3d0bb34 aed95b1e a05a73f5 8e2f81cd 2efcb822 c3bd4281 ba0f34d2 59a0934c abfebc1b 651ab837",
 ]
 `;
 
@@ -316,6 +426,17 @@ exports[`scroll behaviour snapshot > variable ios27 1`] = `
   "30: b4a3c054 e7c5b1b8 c9dd3bd3 d341ee7d 81791c25 006455db a58dee3d 42daef34 069dd4e5 a2880508",
   "40: a28562f9 e25902ba 25e40a31 0bd98d66 3871b405 80cdf91e 776367ae e9d978ae 07d01d43 f63f4dd3",
   "50: ab05b671 83e27b4a 0c23c12d 29d13e8d ab5eda77 7c8b8c45 0fc5ba9f dfa18869 2b432e1b 2726937d",
+]
+`;
+
+exports[`scroll behaviour snapshot > variable safari 1`] = `
+[
+  "0: 497500ca 6d6f7238 643b8a12 0408ab93 43ddc748 dbec1d93 cdca81dd 7f11506b d8775ea5 fafa02af",
+  "10: f2d04135 677e04f0 68449b64 c9330614 e68b5918 b83f73e9 980e8005 5c8ef433 b43f3437 4e983ad8",
+  "20: 4272ca26 ee6f3a48 b37f5a22 39b07b1e df29ea32 c76c7196 030df24a 33a15005 388aef01 77265c80",
+  "30: c782c756 0e087ba3 a5acb2ed d974305a 8d3545bb 93d5a0a7 ab8d9d01 a4439923 bad277ad 60b474ee",
+  "40: 35aca1e4 d8465c22 156f5b35 966ce2a4 fa553fb8 db75c016 8367559f 99590b70 5f3987cf abb376b8",
+  "50: db8fac62 5c75881e 44859b74 ddbd6cd5 47323f0c d754b5b4 86ea92b2 8eb1aaf2 c194ae6c 497f16f9",
 ]
 `;
 

@@ -42,16 +42,17 @@ export type ReactVirtualizerOptions<
   useFlushSync?: boolean
   /**
    * Skip React re-renders for scroll-only updates. The virtualizer writes
-   * item positions (`top`/`left`) and the container size (`height`/`width`)
+   * item positions and the container size (`height`/`width`)
    * directly to the DOM, and only re-renders when the visible index range
    * or `isScrolling` changes.
    *
    * Requirements when enabled:
    * - Item elements must be `position: absolute`; in `'transform'` mode they
-   *   must also be anchored with `top: 0` / `left: 0`.
+   *   must also be anchored with `top: 0` and `left: 0`. For horizontal RTL
+   *   lists (`isRtl: true`), use `right: 0` instead of `left: 0`.
    * - Item elements must NOT set the main-axis position in their style — the
-   *   virtualizer owns `top` / `left` in `'position'` mode and `transform` in
-   *   `'transform'` mode.
+   *   virtualizer owns `top`, `left`, or `right` in `'position'` mode and
+   *   `transform` in `'transform'` mode.
    * - The inner size container must receive `virtualizer.containerRef` and
    *   must NOT set `height` / `width` in its style.
    * - For multi-lane layouts (grids / masonry), the cross-axis position
@@ -69,8 +70,8 @@ export type ReactVirtualizerOptions<
    *   Promotes items to their own compositor layer — usually smoother on long
    *   lists, but creates a stacking context and can interfere with
    *   `position: fixed` descendants. Item elements must still be anchored with
-   *   `position: absolute`, `top: 0`, and `left: 0`.
-   * - `'position'`: writes `top` / `left`. Item elements must be
+   *   `position: absolute`, `top: 0`, and `left: 0` (`right: 0` for horizontal RTL).
+   * - `'position'`: writes `top`, `left`, or `right` (horizontal RTL). Items must be
    *   `position: absolute`.
    */
   directDomUpdatesMode?: 'position' | 'transform'
@@ -106,7 +107,7 @@ function useVirtualizerBase<
     // Keyed by the element itself so a remounted node (same key, new DOM
     // node — e.g. when `enabled` is toggled off then on) is treated as fresh
     // and gets its style written.
-    lastPositions: new WeakMap<HTMLElement, number>(),
+    lastPositions: new WeakMap<HTMLElement, { offset: number; rtl: boolean }>(),
     // The range and `isScrolling` of the last render.
     renderedRange: null as {
       startIndex: number
@@ -152,15 +153,20 @@ function useVirtualizerBase<
   ) => {
     const state = directRef.current
     const horizontal = !!instance.options.horizontal
+    const rtl = horizontal && !!instance.options.isRtl
     const next = item.start - instance.options.scrollMargin
-    if (state.lastPositions.get(el) === next) return
-    state.lastPositions.set(el, next)
+    const previous = state.lastPositions.get(el)
+    if (previous?.offset === next && previous.rtl === rtl) return
+    state.lastPositions.set(el, { offset: next, rtl })
     if (state.mode === 'transform') {
       el.style.transform = horizontal
-        ? `translate3d(${next}px, 0, 0)`
+        ? `translate3d(${rtl ? -next : next}px, 0, 0)`
         : `translate3d(0, ${next}px, 0)`
     } else {
-      el.style[horizontal ? 'left' : 'top'] = `${next}px`
+      if (horizontal && previous && previous.rtl !== rtl) {
+        el.style[rtl ? 'left' : 'right'] = ''
+      }
+      el.style[rtl ? 'right' : horizontal ? 'left' : 'top'] = `${next}px`
     }
   }
 

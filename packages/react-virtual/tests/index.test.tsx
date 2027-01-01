@@ -311,6 +311,73 @@ const DirectRows = React.memo(function DirectRows({
   )
 })
 
+test.each(['transform', 'position'] as const)(
+  'directDomUpdates handles RTL list growth and direction changes in %s mode',
+  (mode) => {
+    function List({ count, rtl = true }: { count: number; rtl?: boolean }) {
+      const ref = React.useRef<HTMLDivElement>(null)
+      const virtualizer = useVirtualizer({
+        count,
+        horizontal: true,
+        isRtl: rtl,
+        directDomUpdates: true,
+        directDomUpdatesMode: mode,
+        scrollMargin: 10,
+        getScrollElement: () => ref.current,
+        observeElementRect: (_, cb) => cb({ width: 200, height: 50 }),
+        estimateSize: () => 50,
+        measureElement: () => 50,
+      })
+
+      return (
+        <div dir={rtl ? 'rtl' : 'ltr'} ref={ref}>
+          <div
+            ref={virtualizer.containerRef}
+            style={{ position: 'relative', minWidth: '100%' }}
+          >
+            {virtualizer.getVirtualItems().map((item) => (
+              <div
+                key={item.key}
+                data-index={item.index}
+                data-testid={`item-${item.index}`}
+                ref={virtualizer.measureElement}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  ...(mode === 'transform' && { [rtl ? 'right' : 'left']: 0 }),
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )
+    }
+
+    const position =
+      mode === 'position'
+        ? { right: '50px' }
+        : { transform: 'translate3d(-50px, 0, 0)' }
+    const { rerender } = render(<List count={3} />)
+    expect(screen.getByTestId('item-1')).toHaveStyle(position)
+    rerender(<List count={10} />)
+    const item = screen.getByTestId('item-1')
+    expect(item).toHaveStyle(position)
+
+    rerender(<List count={10} rtl={false} />)
+    expect(screen.getByTestId('item-1')).toBe(item)
+    expect(item.style.right).toBe('')
+    expect(item).toHaveStyle(
+      mode === 'position'
+        ? { left: '50px' }
+        : { transform: 'translate3d(50px, 0, 0)' },
+    )
+    rerender(<List count={10} />)
+    expect(screen.getByTestId('item-1')).toBe(item)
+    expect(item.style.left).toBe('')
+    expect(item).toHaveStyle(position)
+  },
+)
+
 test('directDomUpdates positions a row a child mounts without the owner', () => {
   let setVisible: (visible: boolean) => void = () => {}
 

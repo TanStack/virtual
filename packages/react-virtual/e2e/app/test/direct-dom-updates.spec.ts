@@ -5,6 +5,33 @@ const COUNT = 1000
 
 for (const mode of ['position', 'transform'] as const) {
   test.describe(`directDomUpdates mode=${mode}`, () => {
+    test('anchors short and overflowing RTL lists to the right', async ({
+      page,
+    }) => {
+      await page.goto(`/direct-dom-updates/?mode=${mode}&rtl=1`)
+      const scroller = page.locator('#scroll-container')
+      const edgeGap = (index: number, edge: 'left' | 'right') =>
+        page.getByTestId(`item-${index}`).evaluate((item, side) => {
+          const viewport = item
+            .closest('#scroll-container')!
+            .getBoundingClientRect()
+          return viewport[side] - item.getBoundingClientRect()[side]
+        }, edge)
+
+      await expect.poll(() => edgeGap(0, 'right')).toBe(0)
+      await page.getByRole('button', { name: 'Grow list' }).click()
+      await expect(page.locator('#inner')).toHaveCSS(
+        'width',
+        `${COUNT * ITEM_SIZE}px`,
+      )
+      await expect.poll(() => edgeGap(0, 'right')).toBe(0)
+
+      await scroller.evaluate((el) => {
+        el.scrollLeft = -el.scrollWidth
+      })
+      await expect.poll(() => edgeGap(COUNT - 1, 'left')).toBe(0)
+    })
+
     test('sets container size and positions items via direct DOM updates', async ({
       page,
     }) => {

@@ -14,12 +14,16 @@ const App = () => {
   // no direct DOM writes at all (neither item positions nor container size),
   // leaving the consumer to own them — while still skipping re-renders.
   const noContainer = params.get('noContainer') === '1'
+  const rtl = params.get('rtl') === '1'
+  const [count, setCount] = React.useState(rtl ? 3 : COUNT)
 
   const renderCount = React.useRef(0)
   renderCount.current += 1
 
   const rowVirtualizer = useVirtualizer({
-    count: COUNT,
+    count,
+    horizontal: rtl,
+    isRtl: rtl,
     getScrollElement: () => parentRef.current,
     estimateSize: () => ITEM_SIZE,
     overscan: 2,
@@ -37,16 +41,21 @@ const App = () => {
       >
         Scroll to 500
       </button>
+      {rtl && <button onClick={() => setCount(COUNT)}>Grow list</button>}
 
       <div
         ref={parentRef}
         id="scroll-container"
-        style={{ height: 400, overflow: 'auto' }}
+        dir={rtl ? 'rtl' : undefined}
+        style={{ height: 400, width: rtl ? 200 : undefined, overflow: 'auto' }}
       >
         <div
           ref={noContainer ? undefined : rowVirtualizer.containerRef}
           id="inner"
-          style={{ position: 'relative', width: '100%' }}
+          style={{
+            position: 'relative',
+            ...(rtl ? { minWidth: '100%' } : { width: '100%' }),
+          }}
         >
           {rowVirtualizer.getVirtualItems().map((v) => (
             <div
@@ -56,10 +65,11 @@ const App = () => {
               data-index={v.index}
               style={{
                 position: 'absolute',
-                left: 0,
-                width: '100%',
+                left: rtl ? undefined : 0,
+                right: rtl && mode === 'transform' ? 0 : undefined,
+                top: rtl || mode === 'transform' ? 0 : undefined,
+                width: rtl ? ITEM_SIZE : '100%',
                 height: ITEM_SIZE,
-                ...(mode === 'transform' ? { top: 0 } : null),
               }}
             >
               Row {v.index}
