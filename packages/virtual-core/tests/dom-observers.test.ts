@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   Virtualizer,
   elementScroll,
@@ -406,6 +406,183 @@ test('cleanup resets the scroll flags on unmount', () => {
   expect(virtualizer.isScrolling).toBe(false)
   expect(virtualizer.scrollDirection).toBe(null)
 })
+
+type App = {
+  el: HTMLElement | null
+  options: { enabled?: boolean }
+  update: () => void
+  unmount: () => void
+}
+
+// The first size is read in the middle of an attach, and a custom observer or
+// `scrollToFn` can report the offset there too. `onChange` runs in each.
+describe.each(['size', 'offset', 'write'])(
+  'letting go of the element in `onChange`, called by the first %s',
+  (moment) => {
+    function attach(letGo: (app: App) => void) {
+      let acted = false
+      // `onChange` calls since then.
+      let notified = 0
+      const live: Array<HTMLElement> = []
+      const writes: Array<HTMLElement | null> = []
+      const app: App = {
+        el: document.createElement('div'),
+        options: {},
+        update: () => {
+          v.setOptions({
+            ...v.options,
+            initialOffset: undefined,
+            ...app.options,
+          })
+          v._willUpdate()
+        },
+        unmount: () => v._didMount()(),
+      }
+      // Each of them reports a change, which calls `onChange`.
+      let now = ''
+      const report = (from: string, change: () => void) => {
+        now = from
+        change()
+        now = ''
+      }
+      const follow = (from: string, change: () => void) => {
+        const el = v.scrollElement!
+        live.push(el)
+        report(from, change)
+        return () => {
+          live.splice(live.indexOf(el), 1)
+        }
+      }
+      let scroll = (_offset: number) => {}
+      const v: Virtualizer<HTMLElement, Element> = new Virtualizer({
+        count: 100,
+        estimateSize: () => 50,
+        getScrollElement: () => app.el,
+        observeElementRect: (_, cb) =>
+          follow('size', () => cb({ width: 400, height: 400 })),
+        observeElementOffset: ({ scrollElement }, cb) => {
+          scroll = (offset) => {
+            scrollElement!.scrollTop = offset
+            cb(offset, true)
+          }
+          return follow('offset', () => scroll(500))
+        },
+        scrollToFn: (_offset, _options, instance) => {
+          writes.push(instance.scrollElement)
+          report('write', () => scroll(1000))
+        },
+        onChange: () => {
+          if (acted) notified++
+          if (acted || now !== moment) return
+          acted = true
+          letGo(app)
+          notified = 0
+        },
+      })
+      v._willUpdate()
+      expect(acted).toBe(true)
+      return { app, v, live, writes, notified: () => notified }
+    }
+
+    test.each<[string, (app: App) => void]>([
+      ['unmounting', (app) => app.unmount()],
+      [
+        'disabling the list',
+        (app) => {
+          app.options.enabled = false
+          app.update()
+        },
+      ],
+      [
+        'removing the element',
+        (app) => {
+          app.el = null
+          app.update()
+        },
+      ],
+    ])('%s leaves nothing attached', (_, letGo) => {
+      const { v, live, writes, notified } = attach(letGo)
+      expect(v.scrollElement).toBe(null)
+      expect(live).toEqual([])
+      // Only a write that came before it.
+      expect(writes).toHaveLength(moment === 'write' ? 1 : 0)
+      expect(notified()).toBe(0)
+    })
+
+    test.each<[string, (app: App) => void]>([
+      [
+        'changing the element',
+        (app) => {
+          app.el = document.createElement('div')
+          app.update()
+        },
+      ],
+      [
+        'mounting again on the same element',
+        (app) => {
+          app.unmount()
+          app.update()
+        },
+      ],
+    ])('%s follows it once', (_, letGo) => {
+      const { app, v, live, writes } = attach(letGo)
+      expect(v.scrollElement).toBe(app.el)
+      expect(live).toEqual([app.el, app.el])
+      expect(writes.at(-1)).toBe(app.el)
+      expect(writes).toHaveLength(moment === 'write' ? 2 : 1)
+
+      app.unmount()
+      expect(live).toEqual([])
+    })
+  },
+)
+
+// The append came with another element, which goes away while it attaches.
+test.each(['unmount', 'disable', 'remove the element'])(
+  'a follow does not outlive an attach that %s ended',
+  (how) => {
+    const make = (scrollTop: number) =>
+      Object.assign(document.createElement('div'), { scrollTop })
+    const [first, second, third] = [make(4800), make(200), make(700)]
+    let el: HTMLElement | null = first
+    let ended = false
+    let scroll = (_offset: number) => {}
+    const v: Virtualizer<HTMLElement, Element> = new Virtualizer({
+      count: 100,
+      estimateSize: () => 50,
+      anchorTo: 'end',
+      followOnAppend: true,
+      getScrollElement: () => el,
+      observeElementRect: (_, cb) => cb({ width: 400, height: 200 }),
+      observeElementOffset: (_, cb) => {
+        scroll = (offset) => cb(offset, true)
+      },
+      scrollToFn: (offset) => {
+        el!.scrollTop = offset
+        scroll(offset)
+      },
+      onChange: (_, sync) => {
+        if (el !== second || !sync || ended) return
+        ended = true
+        if (how === 'unmount') return v._didMount()()
+        if (how === 'remove the element') el = null
+        update({ enabled: how !== 'disable' })
+      },
+    })
+    const update = (options: Partial<typeof v.options>) => {
+      v.setOptions({ ...v.options, initialOffset: undefined, ...options })
+      v._willUpdate()
+    }
+    update({})
+    el = second
+    update({ count: 101 })
+    expect(ended).toBe(true)
+
+    el = third
+    update({ enabled: true, followOnAppend: false })
+    expect(third.scrollTop).toBe(700)
+  },
+)
 
 test('observeElementOffset: cleanup drops the queued isScrolling reset', () => {
   vi.useFakeTimers()
