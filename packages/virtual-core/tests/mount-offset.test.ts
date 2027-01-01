@@ -348,19 +348,262 @@ describe('an attached element reset to 0 without a scroll event', () => {
     expect(v.scrollDirection).toBe('backward')
   })
 
+  const captureRaf = () => {
+    const callbacks: Array<FrameRequestCallback> = []
+    let nextId = 1
+    const pending = new Map<number, FrameRequestCallback>()
+    const requestSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb) => {
+        const id = nextId++
+        pending.set(id, cb)
+        return id
+      })
+    const cancelSpy = vi
+      .spyOn(window, 'cancelAnimationFrame')
+      .mockImplementation((id) => {
+        pending.delete(id)
+      })
+    const flush = () => {
+      callbacks.length = 0
+      for (const cb of pending.values()) callbacks.push(cb)
+      pending.clear()
+      for (const cb of callbacks) cb(0)
+    }
+    const restore = () => {
+      requestSpy.mockRestore()
+      cancelSpy.mockRestore()
+    }
+    return { flush, pending, restore }
+  }
+
   test('keeps the offset of a list anchored to the end', () => {
-    // It still has to count as at the end, or it stops following appends.
+    const raf = captureRaf()
+    try {
+      // It still has to count as at the end, or it stops following appends.
+      const { el, v, writes } = mountAt(4600, {
+        anchorTo: 'end',
+        followOnAppend: true,
+      })
+      el.scrollTop = 0
+      v._willUpdate()
+      expect(v.isAtEnd()).toBe(true)
+      expect(el.scrollTop).toBe(0)
+      raf.flush()
+      expect(el.scrollTop).toBe(4600)
+
+      v.setOptions({ ...v.options, count: 101 })
+      v._willUpdate()
+      expect(writes().at(-1)).toBe(4600)
+    } finally {
+      raf.restore()
+    }
+  })
+
+  test('scrolls an end-anchored list at the end back to the end on the next frame', () => {
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
+      el.scrollTop = 0
+      v._willUpdate()
+
+      expect(el.scrollTop).toBe(0)
+      raf.flush()
+
+      expect(v.isAtEnd()).toBe(true)
+      expect(el.scrollTop).toBe(4600)
+      expect(writes().at(-1)).toBe(4600)
+      expect(v['_lastSeenOffset']).toBe(4600)
+    } finally {
+      raf.restore()
+    }
+  })
+
+  test('leaves an end-anchored list at the top after scrollTo(0, 0) in the same turn', () => {
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
+      // App calls el.scrollTo(0, 0) and updates state before the scroll event fires.
+      el.scrollTop = 0
+      v._willUpdate()
+      el.dispatchEvent(new Event('scroll'))
+      raf.flush()
+
+      expect(el.scrollTop).toBe(0)
+      expect(v.scrollOffset).toBe(0)
+      expect(writes()).toEqual([0])
+    } finally {
+      raf.restore()
+    }
+  })
+
+  test('restores an end-anchored list after an iOS touch tail closes following a silent reset', () => {
+    vi.useFakeTimers()
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
+      // Let the mount scroll event's debounce settle before the silent reset.
+      vi.advanceTimersByTime(200)
+      el.dispatchEvent(new Event('touchstart'))
+      el.dispatchEvent(new Event('touchend'))
+      v['_canWriteScroll'] = () => false
+
+      el.scrollTop = 0
+      v._willUpdate()
+      raf.flush()
+      expect(el.scrollTop).toBe(0)
+
+      v['_canWriteScroll'] = () => true
+      vi.advanceTimersByTime(250)
+      raf.flush()
+
+      expect(el.scrollTop).toBe(4600)
+      expect(writes().at(-1)).toBe(4600)
+    } finally {
+      raf.restore()
+      vi.useRealTimers()
+    }
+  })
+
+  test('ignores a queued end restore frame after cleanup', () => {
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
+      el.scrollTop = 0
+      v._willUpdate()
+      expect(raf.pending.size).toBe(1)
+
+      v['cleanup']()
+      raf.flush()
+      expect(writes()).toEqual([0])
+    } finally {
+      raf.restore()
+    }
+  })
+
+  test('restores an end-anchored list silently reset during scroll debounce', () => {
+    vi.useFakeTimers()
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4500, { anchorTo: 'end' })
+      el.scrollTop = 4600
+      el.dispatchEvent(new Event('scroll'))
+      expect(v.isScrolling).toBe(true)
+
+      el.scrollTop = 0
+      v._willUpdate()
+      expect(raf.pending.size).toBe(1)
+
+      raf.flush()
+      expect(el.scrollTop).toBe(4600)
+      expect(writes().at(-1)).toBe(4600)
+    } finally {
+      raf.restore()
+      vi.useRealTimers()
+    }
+  })
+
+  test('restores an end-anchored list to the new end when scrollHeight grows before the frame runs', () => {
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
+      el.scrollTop = 0
+      v._willUpdate()
+      expect(raf.pending.size).toBe(1)
+
+      setScrollHeight(el, 5100)
+      raf.flush()
+
+      expect(el.scrollTop).toBe(4700)
+      expect(writes().at(-1)).toBe(4700)
+      expect(v['_lastSeenOffset']).toBe(4700)
+    } finally {
+      raf.restore()
+    }
+  })
+
+  test('keeps a queued end restore when scrollHeight grows and another update runs before the frame', () => {
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
+      el.scrollTop = 0
+      v._willUpdate()
+      expect(raf.pending.size).toBe(1)
+
+      setScrollHeight(el, 5100)
+      v._willUpdate()
+      expect(v.scrollOffset).toBe(4600)
+
+      raf.flush()
+      expect(el.scrollTop).toBe(4700)
+      expect(writes().at(-1)).toBe(4700)
+      expect(v['_lastSeenOffset']).toBe(4700)
+    } finally {
+      raf.restore()
+    }
+  })
+
+  test('ignores a queued end restore and adopts 0 when anchorTo switches away from end', () => {
+    const raf = captureRaf()
+    try {
+      const { el, v, writes } = mountAt(4600, { anchorTo: 'end' })
+      el.scrollTop = 0
+      v._willUpdate()
+      expect(raf.pending.size).toBe(1)
+
+      v.setOptions({ ...v.options, anchorTo: 'start' })
+      v._willUpdate()
+      expect(v.scrollOffset).toBe(0)
+      raf.flush()
+      expect(el.scrollTop).toBe(0)
+      expect(writes()).toEqual([0])
+    } finally {
+      raf.restore()
+    }
+  })
+
+  test('starts an end-anchored list from 0 when reading history', () => {
+    const raf = captureRaf()
+    try {
+      const onChange = vi.fn()
+      const { el, v, writes } = mountAt(1000, {
+        anchorTo: 'end',
+        onChange,
+      })
+      expect(v.getVirtualItems()[0]!.index).toBeGreaterThan(10)
+      onChange.mockClear()
+
+      el.scrollTop = 0
+      v._willUpdate()
+      raf.flush()
+
+      expect(v.scrollOffset).toBe(0)
+      expect(v.getVirtualItems()[0]!.index).toBe(0)
+      expect(onChange).toHaveBeenCalledTimes(1)
+      expect(writes()).toEqual([0])
+      expect(v['_lastSeenOffset']).toBe(0)
+    } finally {
+      raf.restore()
+    }
+  })
+
+  test('does not touch an end-anchored list when a prepend is pending and unwritable', () => {
     const { el, v, writes } = mountAt(4600, {
       anchorTo: 'end',
-      followOnAppend: true,
+      getItemKey: (i: number) => i,
+    })
+    v.getVirtualItems()
+    v['_canWriteScroll'] = () => false
+    v.setOptions({
+      ...v.options,
+      count: 110,
+      getItemKey: (i: number) => i - 10,
     })
     el.scrollTop = 0
     v._willUpdate()
-    expect(v.isAtEnd()).toBe(true)
 
-    v.setOptions({ ...v.options, count: 101 })
-    v._willUpdate()
-    expect(writes().at(-1)).toBe(4600)
+    expect(writes()).toEqual([0])
+    expect(v.scrollOffset).toBe(5100)
   })
 
   test('keeps the row a prepend in the same update anchors', () => {

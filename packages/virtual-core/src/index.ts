@@ -1582,8 +1582,10 @@ export class Virtualizer<
       // list can change the range again.
       this._readTrailing(this._elementMaxScrollOffset())
       this.maybeNotify()
-    } else if (!this.isScrolling && this.options.anchorTo !== 'end') {
-      // A list anchored to the end goes back there at its next append.
+    } else if (
+      this.pendingScrollAnchor === null &&
+      (!this.isScrolling || (this.options.anchorTo === 'end' && this.isAtEnd()))
+    ) {
       this._adoptSilentReset()
     }
 
@@ -1787,15 +1789,58 @@ export class Virtualizer<
 
   // Moving the scroll element in the DOM, as React does to reorder keyed
   // siblings, puts it back at 0 without a scroll event, and the rows of the
-  // old position stay rendered out of view. Start from 0 then. With no
-  // room to scroll, it is clamped and reports that itself, or it is hidden
-  // and gets its position back when it shows.
+  // old position stay rendered out of view. Start from 0 then, or scroll an
+  // end-anchored list that was at the end back there so it keeps following
+  // appends. With no room to scroll, it is clamped and reports that itself,
+  // or it is hidden and gets its position back when it shows.
   private _adoptSilentReset = () => {
     if (
       (this._lastSeenOffset ?? 0) <= 1 ||
       this._readElementOffset() !== 0 ||
       (this._elementMaxScrollOffset() ?? 0) <= 0
     ) {
+      return
+    }
+    if (this.options.anchorTo === 'end') {
+      if (this._holdOffset !== 0) {
+        return
+      }
+      const win = this.targetWindow
+      const el = this.scrollElement
+      if (win === null || !el) {
+        return
+      }
+      const wasAtEnd = this.isAtEnd()
+      // Defer to the next frame so a real scroll event from `scrollTo(0, 0)`
+      // in the same turn arrives first and wins, while a silent DOM-move reset
+      // is still restored before paint. Keep element + wasAtEnd in the closure
+      // rather than private state on Virtualizer (#1523).
+      win.requestAnimationFrame(() => {
+        if (
+          this.scrollElement !== el ||
+          !this.options.enabled ||
+          this.pendingScrollAnchor !== null ||
+          this.options.anchorTo !== 'end' ||
+          this._holdOffset !== 0 ||
+          (this._lastSeenOffset ?? 0) <= 1 ||
+          this._readElementOffset() !== 0 ||
+          (this._elementMaxScrollOffset() ?? 0) <= 0
+        ) {
+          return
+        }
+        if (wasAtEnd) {
+          if (this._canWriteScroll()) {
+            this.scrollToEnd({ behavior: 'auto' })
+          }
+          return
+        }
+        if (this.isScrolling) {
+          return
+        }
+        this._lastSeenOffset = 0
+        this.scrollOffset = this._toLayoutOffset(0)
+        this.maybeNotify()
+      })
       return
     }
     this._lastSeenOffset = 0
@@ -1847,6 +1892,13 @@ export class Virtualizer<
       trigger === 'commit'
     ) {
       this._retryClampedAdjustment(trigger)
+    }
+    if (
+      (trigger === 'tailClosed' || trigger === 'wheelEnded') &&
+      !this.isScrolling &&
+      this.pendingScrollAnchor === null
+    ) {
+      this._adoptSilentReset()
     }
   }
 
