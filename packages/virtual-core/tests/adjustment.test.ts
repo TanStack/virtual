@@ -437,7 +437,7 @@ describe('a scrollToFn that reports its write back synchronously', () => {
     v['applyScrollAdjustment'](40)
     expect(scrollToFn).toHaveBeenCalledTimes(1)
     expect(v.scrollOffset).toBe(640)
-    expect(v['pendingWrite']).toBeNull()
+    expect(v['_writes'].pending).toBeNull()
   })
 
   test('a negative adjustment lands on its target once', () => {

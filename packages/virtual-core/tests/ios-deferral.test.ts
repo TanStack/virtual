@@ -1387,7 +1387,7 @@ test('Phase 2a: browser-rounded scrollTop after self-write is reconciled to inte
 
   // Simulate a self-write to 123.5 (subpixel target).
   v.scrollToOffset(123.5, { behavior: 'auto' })
-  expect(v['pendingWrite']?.target ?? null).toBe(123.5)
+  expect(v['_writes'].pending?.target ?? null).toBe(123.5)
 
   // Browser fires a scroll event reporting 123 (integer-rounded).
   scrollCallback!(123, false)
@@ -1395,7 +1395,7 @@ test('Phase 2a: browser-rounded scrollTop after self-write is reconciled to inte
   // We should have reconciled the offset back to the intended 123.5,
   // not stored the browser's rounded 123.
   expect(v.scrollOffset).toBe(123.5)
-  expect(v['pendingWrite']?.target ?? null).toBeNull()
+  expect(v['_writes'].pending?.target ?? null).toBeNull()
 })
 
 test('Phase 2a: user-initiated scroll (large delta) is NOT reconciled to intended value', () => {
@@ -1422,13 +1422,13 @@ test('Phase 2a: user-initiated scroll (large delta) is NOT reconciled to intende
   })
   v._willUpdate()
   v.scrollToOffset(100, { behavior: 'auto' })
-  expect(v['pendingWrite']?.target ?? null).toBe(100)
+  expect(v['_writes'].pending?.target ?? null).toBe(100)
 
   // User then scrolls way past — browser reports 500. Diff (400) > 1.5 px
   // tolerance, so we trust the browser-reported value.
   scrollCallback!(500, true)
   expect(v.scrollOffset).toBe(500)
-  expect(v['pendingWrite']?.target ?? null).toBeNull()
+  expect(v['_writes'].pending?.target ?? null).toBeNull()
 })
 
 // ─── Phase 2b: scrollTopMax elastic-overscroll clamp ─────────────────────────
@@ -1551,7 +1551,7 @@ test('Phase 2a: a second self-write replaces the intended target', () => {
   v._willUpdate()
   v.scrollToOffset(100, { behavior: 'auto' })
   v.scrollToOffset(200.7, { behavior: 'auto' })
-  expect(v['pendingWrite']?.target ?? null).toBe(200.7)
+  expect(v['_writes'].pending?.target ?? null).toBe(200.7)
   // First scrollTo's offset (100) was overwritten — a scroll event near it
   // would NOT reconcile.
   scrollCallback!(101, true)
@@ -2205,7 +2205,7 @@ test('iOS deferral: a clamped compensation is not retried while a touch owns the
     // to 300 because the consumer has not committed the 570px sizer yet.
     v.resizeItem(0, 120)
     expect(scrollToFn).toHaveBeenCalledTimes(1)
-    expect(v['_clampedAdjustment']).toEqual({ target: 370, maxAtWrite: 300 })
+    expect(v['_writes'].clamped).toEqual({ target: 370, maxAtWrite: 300 })
     scrollToFn.mockClear()
 
     // A finger comes down before the consumer's commit lands.
@@ -2213,7 +2213,7 @@ test('iOS deferral: a clamped compensation is not retried while a touch owns the
     el.scrollHeight = 570
     v._willUpdate()
     expect(scrollToFn).not.toHaveBeenCalled()
-    expect(v['_clampedAdjustment']).not.toBeNull()
+    expect(v['_writes'].clamped).not.toBeNull()
 
     // A tap: the write waits for its tail too.
     touch('touchend')
@@ -2223,6 +2223,6 @@ test('iOS deferral: a clamped compensation is not retried while a touch owns the
     expireTouchTail()
     expect(scrollToFn).toHaveBeenCalledTimes(1)
     expect(scrollToFn.mock.calls[0]![0]).toBe(370)
-    expect(v['_clampedAdjustment']).toBeNull()
+    expect(v['_writes'].clamped).toBeNull()
   })
 })

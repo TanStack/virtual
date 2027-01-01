@@ -865,7 +865,7 @@ test('#1266: a consumer that grows the sizer synchronously in onChange gets the 
   expect(scrollToFn).toHaveBeenCalledTimes(2)
   expect(scrollToFn.mock.calls[0]![1].adjustments).toBe(70)
   expect(scrollToFn.mock.calls[1]![0]).toBe(200)
-  expect(virtualizer['_clampedAdjustment']).toBeNull()
+  expect(virtualizer['_writes'].clamped).toBeNull()
 })
 
 test('#1258: both retry sites firing in one sync pass write exactly once', () => {
@@ -888,7 +888,7 @@ test('#1258: both retry sites firing in one sync pass write exactly once', () =>
 
   expect(scrollToFn).toHaveBeenCalledTimes(2)
   expect(scrollToFn.mock.calls[1]![0]).toBe(200)
-  expect(virtualizer['_clampedAdjustment']).toBeNull()
+  expect(virtualizer['_writes'].clamped).toBeNull()
 })
 
 test('#1258: a partially grown sizer re-issues and stays pending until the target fits', () => {
@@ -901,28 +901,28 @@ test('#1258: a partially grown sizer re-issues and stays pending until the targe
   virtualizer._willUpdate()
   expect(scrollToFn).toHaveBeenCalledTimes(2)
   expect(scrollToFn.mock.calls[1]![0]).toBe(200)
-  expect(virtualizer['_clampedAdjustment']).toEqual({
+  expect(virtualizer['_writes'].clamped).toEqual({
     target: 200,
     maxAtWrite: 160,
   })
 
   // The browser clamps that write to the new max; its read-back keeps it pending.
   emitScroll(160)
-  expect(virtualizer['_clampedAdjustment']).not.toBeNull()
+  expect(virtualizer['_writes'].clamped).not.toBeNull()
   ;(scrollElement as any).scrollHeight = 400
   virtualizer._willUpdate()
   expect(scrollToFn).toHaveBeenCalledTimes(3)
   expect(scrollToFn.mock.calls[2]![0]).toBe(200)
-  expect(virtualizer['_clampedAdjustment']).toBeNull()
+  expect(virtualizer['_writes'].clamped).toBeNull()
 })
 
 test('#1258: cleanup drops a pending clamped write', () => {
   const { virtualizer } = clampedGrowthSetup()
-  expect(virtualizer['_clampedAdjustment']).not.toBeNull()
+  expect(virtualizer['_writes'].clamped).not.toBeNull()
 
   virtualizer['cleanup']()
 
-  expect(virtualizer['_clampedAdjustment']).toBeNull()
+  expect(virtualizer['_writes'].clamped).toBeNull()
 })
 
 // ─── A list that fits the viewport, its offset moved where nothing records it ─

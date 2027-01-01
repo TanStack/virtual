@@ -16,7 +16,7 @@ import { approxEqual } from './utils'
 //                    scroll event reported it
 //   external         anything else: the user, a fling, a smooth animation
 //                    frame
-type ScrollEventKind =
+export type ScrollEventKind =
   | 'spurious'
   | 'readBack'
   | 'clampedReadBack'
@@ -38,7 +38,7 @@ export interface ScrollEventInput {
   scrollOffset: number | null
   // Our last write to the element, until a scroll event reports it, with
   // the scroll maxima below its target the element had since (see
-  // `lowMaxes` on `pendingWrite` in the virtualizer).
+  // `lowMaxes` on `pending` in `ScrollWrites`).
   pendingWrite: {
     target: number
     smooth: boolean
