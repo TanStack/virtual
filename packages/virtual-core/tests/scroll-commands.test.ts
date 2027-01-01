@@ -2291,6 +2291,31 @@ test('a write to a scroll element that went away is not adopted by the next one'
   expect(v.scrollOffset).toBe(1001)
 })
 
+test('a report at rest where our write was reported before a detach ends a scrollToIndex', () => {
+  // At rest, our own write reported a second time does not end a command.
+  // After a detach it is no second report: the user scrolled there. The
+  // built-in observers report the scroll first, which replaces the old
+  // position; a custom one can report at rest alone.
+  let report: ((offset: number, isScrolling: boolean) => void) | null = null
+  const { v, el } = setupHandDrivenScroll({
+    observeElementOffset: (_inst, cb) => {
+      report = cb
+      return () => {}
+    },
+  })
+  v.scrollToOffset(900)
+  report!(900, false)
+  v._didMount()()
+  v._willUpdate()
+
+  v.scrollToIndex(40, { align: 'start' })
+  // The target moves, so an echo would leave the command to reconcile.
+  v.resizeItem(30, 100)
+  el.scrollTop = 900
+  report!(900, false)
+  expect(v['scrollState']).toBeNull()
+})
+
 test('an explicit scroll cancels a pending anchor before layout commit', () => {
   const { v, el, scroll } = setupHandDrivenScroll({
     anchorTo: 'end',

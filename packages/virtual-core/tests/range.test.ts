@@ -444,6 +444,18 @@ test('a shared scroll element already past the list when it attaches keeps only 
   expect(onChange).toHaveBeenCalled()
 })
 
+test('a list that left a shared scroll element no longer counts the content after it', () => {
+  const { virtualizer, report } = sharedScroller()
+  report(2500, true)
+  expect(virtualizer.getVirtualIndexes()).toEqual(lastRows)
+  virtualizer._didMount()()
+  // The next element may hold only this list. Until it attaches, render the
+  // last viewport of rows, as a first render at that offset does.
+  expect(virtualizer.getVirtualIndexes()).toEqual(
+    Array.from({ length: 30 }, (_, i) => i + 51),
+  )
+})
+
 test('a list measured smaller after it was drawn still renders its last viewport of rows', () => {
   // The list has the element to itself. Its rows shrink from 30 to 20 before
   // the next draw, and the element, still drawn 1500px tall, reports 1200.
