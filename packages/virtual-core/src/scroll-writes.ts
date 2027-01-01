@@ -100,15 +100,15 @@ export class ScrollWrites {
   }
 
   // Write the clamped target again if the element has more room than at the
-  // write. Still short (the sizer grew only partially): it is recorded
-  // against the new max, so the next opportunity retries.
+  // write, and return that write. Still short (the sizer grew only
+  // partially): it is recorded against the new max, so the next opportunity
+  // retries.
   retryClamped = () => {
-    if (this.clamped === null) return false
+    if (this.clamped === null) return null
     const { target, maxAtWrite } = this.clamped
     const max = (this.host.elementMax() ?? 0) + this.host.hold()
-    if (max <= maxAtWrite + 0.5) return false
-    this.write(target, { clamp: 'retry' })
-    return true
+    if (max <= maxAtWrite + 0.5) return null
+    return this.write(target, { clamp: 'retry' })
   }
 
   // Record the element's max, in layout coordinates, as one the pending
