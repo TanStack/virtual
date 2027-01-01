@@ -67,7 +67,7 @@ test('resizeItem still compensates a row above the viewport after a layout chang
   virtualizer.resizeItem(0, 80)
   expect(scrollToFn).toHaveBeenCalledWith(
     100,
-    { adjustments: 30, behavior: undefined },
+    { adjustments: 30, behavior: 'instant' },
     virtualizer,
   )
 })
@@ -160,7 +160,7 @@ test.each([1, 2])(
 
     expect(scrollToFn).toHaveBeenCalledWith(
       100,
-      { adjustments: 30, behavior: undefined },
+      { adjustments: 30, behavior: 'instant' },
       virtualizer,
     )
     expect(virtualizer.takeSnapshot()[0]).toMatchObject({ index: 1, size: 80 })

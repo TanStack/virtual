@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { _resetIOSDetectionForTests } from '../src/index'
+import { WheelHold } from '../src/wheel-hold'
 import { makeDeferralHarness } from './helpers'
 
 const SAFARI =
@@ -259,7 +260,7 @@ test.each(['timer', 'top frames'] as const)(
     withUserAgent(SAFARI, () => {
       const h = smoothScrollHeldInBounce()
       endHold === 'timer' ? h.expireTail() : (h.frame(), h.frame())
-      expect([h.v['_wheelTimer'], ...snap(h)]).toEqual([null, [], 600])
+      expect([h.v['_wheelHold'].active(), ...snap(h)]).toEqual([false, [], 600])
       h.scroll(true, 0)
       expectLandedAtTop(h)
     }),
@@ -293,27 +294,30 @@ test('WebKit (#1410): wheel timer expiring mid-travel keeps row shift while smoo
 
     h.expireTail()
     expect([
-      h.v['_wheelTimer'],
+      h.v['_wheelHold'].active(),
       h.v['_holdOffset'],
-      h.v['_wheelReaimOwed'],
+      h.v.scrollState?.wheelReaim,
       h.writes,
       behaviors,
       h.el.scrollTop,
       drawnTop(22),
-    ]).toEqual([null, 600, true, [0], ['smooth'], 500, 0])
+    ]).toEqual([false, 600, 'sent', [0], ['smooth'], 500, 0])
 
     h.writes.length = 0
     behaviors.length = 0
     h.scroll(true, 300)
     expect([
       h.v['_holdOffset'],
-      h.v['_wheelReaimOwed'],
+      h.v.scrollState?.wheelReaim,
       h.writes,
       drawnTop(22),
-    ]).toEqual([600, true, [], 200])
+    ]).toEqual([600, 'sent', [], 200])
 
     h.scroll(true, 150)
-    expect([behaviors, h.v['_wheelReaimOwed']]).toEqual([['auto'], false])
+    expect([behaviors, h.v.scrollState?.wheelReaim]).toEqual([
+      ['instant'],
+      undefined,
+    ])
     h.scroll(true, 0)
     expectLandedAtTop(h)
   }))
@@ -394,10 +398,10 @@ test('WebKit (#1410): target above hold releases hold when element reaches shift
       h.writes,
       behaviors,
       h.v['_holdOffset'],
-      h.v['_wheelReaimOwed'],
+      h.v.scrollState?.wheelReaim,
       h.el.scrollTop,
       h.rowTop(20),
-    ]).toEqual([[1000], ['auto'], 0, false, 1000, 0])
+    ]).toEqual([[1000], ['instant'], 0, undefined, 1000, 0])
   }))
 test('WebKit (#1410): negative hold releases hold when element reaches shifted target', () =>
   withUserAgent(SAFARI, () => {
@@ -429,11 +433,10 @@ test('WebKit (#1410): negative hold releases hold when element reaches shifted t
       h.writes,
       behaviors,
       h.v['_holdOffset'],
-      h.v['_wheelReaimOwed'],
-      h.v['_wheelReaimSent'],
+      h.v.scrollState?.wheelReaim,
       h.el.scrollTop,
       drawnTop(8),
-    ]).toEqual([[600], ['smooth'], -600, true, true, 1000, 0])
+    ]).toEqual([[600], ['smooth'], -600, 'sent', 1000, 0])
 
     h.writes.length = 0
     behaviors.length = 0
@@ -442,11 +445,10 @@ test('WebKit (#1410): negative hold releases hold when element reaches shifted t
       h.writes,
       behaviors,
       h.v['_holdOffset'],
-      h.v['_wheelReaimOwed'],
-      h.v['_wheelReaimSent'],
+      h.v.scrollState?.wheelReaim,
       h.el.scrollTop,
       h.rowTop(0),
-    ]).toEqual([[0], ['auto'], 0, false, false, 0, 0])
+    ]).toEqual([[0], ['instant'], 0, undefined, 0, 0])
   }))
 test('WebKit (#1410): deferred wheel end sends one smooth re-aim once writable again', () =>
   withUserAgent(SAFARI, () => {
@@ -465,36 +467,31 @@ test('WebKit (#1410): deferred wheel end sends one smooth re-aim once writable a
     expect(h.v['_reportedOverscroll']).toBe(true)
 
     h.expireTail()
-    expect([
-      h.writes,
-      h.v['_holdOffset'],
-      h.v['_wheelReaimOwed'],
-      h.v['_wheelReaimSent'],
-    ]).toEqual([[], 600, true, false])
+    expect([h.writes, h.v['_holdOffset'], h.v.scrollState?.wheelReaim]).toEqual(
+      [[], 600, 'owed'],
+    )
 
     h.scroll(true, 500)
     expect([
       h.writes,
       behaviors,
       h.v['_holdOffset'],
-      h.v['_wheelReaimOwed'],
-      h.v['_wheelReaimSent'],
+      h.v.scrollState?.wheelReaim,
       h.el.scrollTop,
-    ]).toEqual([[0], ['smooth'], 600, true, true, 500])
+    ]).toEqual([[0], ['smooth'], 600, 'sent', 500])
 
     h.writes.length = 0
     behaviors.length = 0
     h.scroll(true, 300)
-    expect([h.writes, h.v['_holdOffset'], h.v['_wheelReaimOwed']]).toEqual([
-      [],
-      600,
-      true,
-    ])
+    expect([h.writes, h.v['_holdOffset'], h.v.scrollState?.wheelReaim]).toEqual(
+      [[], 600, 'sent'],
+    )
 
     h.scroll(true, 150)
-    expect([behaviors, h.v['_wheelReaimOwed'], h.v['_wheelReaimSent']]).toEqual(
-      [['auto'], false, false],
-    )
+    expect([behaviors, h.v.scrollState?.wheelReaim]).toEqual([
+      ['instant'],
+      undefined,
+    ])
     h.scroll(true, 0)
     expectLandedAtTop(h)
   }))
@@ -506,7 +503,7 @@ test('WebKit (#1410): wheel hold ending during smooth offset scroll leaves it al
     h.el._dispatch('wheel')
     prepend(h)
     h.expireTail()
-    expect([h.writes, h.v['_wheelReaimOwed']]).toEqual([[], false])
+    expect([h.writes, h.v.scrollState?.wheelReaim]).toEqual([[], undefined])
   }))
 test('WebKit (#1410): new wheel event in bounce clears owed re-aim until next end', () =>
   withUserAgent(SAFARI, () => {
@@ -523,7 +520,7 @@ test('WebKit (#1410): cancel, disable, or clearing hold drops owed re-aim', () =
     for (const drop of ['cancel', 'disable', 'clear'] as const) {
       const h = smoothScrollHeldInBounce()
       h.expireTail()
-      expect(h.v['_wheelReaimOwed']).toBe(true)
+      expect(h.v.scrollState?.wheelReaim).toBe('owed')
       if (drop === 'cancel') h.v.cancelScroll()
       else if (drop === 'disable') {
         h.v.setOptions({ ...h.v.options, enabled: false })
@@ -533,7 +530,7 @@ test('WebKit (#1410): cancel, disable, or clearing hold drops owed re-aim', () =
         h.scroll(true, 0)
         expect(h.writes).toEqual([])
       }
-      expect(h.v['_wheelReaimOwed']).toBe(false)
+      expect(h.v.scrollState?.wheelReaim).toBeUndefined()
     }
   }))
 
@@ -552,12 +549,12 @@ test('WebKit: a new scroll element drops the wheel state', () => {
     h.scroll(true, 0)
     prepend(h)
     h.el._dispatch('wheel')
-    expect(h.v['_wheelTimer']).not.toBeNull()
-    expect(h.v['_edgeFlushFrame']).not.toBeNull()
+    expect(h.v['_wheelHold'].active()).toBe(true)
+    expect(h.v['_wheelHold']['_topFrameId']).not.toBeNull()
     h.v.setOptions({ ...h.v.options, enabled: false })
     h.v._willUpdate()
-    expect(h.v['_wheelTimer']).toBeNull()
-    expect(h.v['_edgeFlushFrame']).toBeNull()
+    expect(h.v['_wheelHold'].active()).toBe(false)
+    expect(h.v['_wheelHold']['_topFrameId']).toBeNull()
   })
 })
 
@@ -581,4 +578,80 @@ test('jsdom is not WebKit: corrections under wheel input are written at once', (
   h.el._dispatch('wheel')
   h.v.resizeItem(0, 70)
   expect(h.writes).toEqual([2020])
+})
+
+describe('WheelHold', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const make = ({ atTop = false } = {}) => {
+    const target = new EventTarget()
+    const host = {
+      getWindow: () => window,
+      atTop: vi.fn(() => atTop),
+      onEnded: vi.fn(),
+    }
+    const hold = new WheelHold(host)
+    const unlisten = hold.listen(target)
+    const wheel = () => target.dispatchEvent(new Event('wheel'))
+    return { hold, host, unlisten, wheel }
+  }
+
+  test('ends 150ms after the last wheel event', () => {
+    const { hold, host, wheel } = make()
+    expect(hold.active()).toBe(false)
+    wheel()
+    vi.advanceTimersByTime(100)
+    wheel()
+    vi.advanceTimersByTime(149)
+    // A scroll event does not extend it.
+    hold.checkTop()
+    expect(hold.active()).toBe(true)
+    expect(host.onEnded).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(hold.active()).toBe(false)
+    expect(host.onEnded).toHaveBeenCalledTimes(1)
+  })
+
+  test('at the top it ends after two frames, and the timer reports nothing more', () => {
+    const { hold, host, wheel } = make({ atTop: true })
+    wheel()
+    vi.advanceTimersToNextFrame()
+    expect(hold.active()).toBe(true)
+    vi.advanceTimersToNextFrame()
+    expect(hold.active()).toBe(false)
+    vi.advanceTimersByTime(1000)
+    expect(host.onEnded).toHaveBeenCalledTimes(1)
+  })
+
+  test('the timer ends it within the two frames: the frame reports nothing more', () => {
+    const { hold, host, wheel } = make({ atTop: true })
+    host.atTop.mockReturnValueOnce(false)
+    wheel()
+    vi.advanceTimersByTime(149)
+    hold.checkTop()
+    vi.advanceTimersByTime(1)
+    expect(host.onEnded).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1000)
+    expect(host.onEnded).toHaveBeenCalledTimes(1)
+  })
+
+  test('end() and the returned unlisten drop it without a report', () => {
+    const { hold, host, unlisten, wheel } = make({ atTop: true })
+    wheel()
+    hold.end()
+    expect(hold.active()).toBe(false)
+    vi.advanceTimersByTime(1000)
+    wheel()
+    unlisten()
+    expect(hold.active()).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    wheel()
+    expect(hold.active()).toBe(false)
+    expect(host.onEnded).not.toHaveBeenCalled()
+  })
 })
