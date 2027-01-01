@@ -15,6 +15,7 @@ import {
   isWebKit,
   momentumOverridesWrites,
 } from './ios-gesture'
+import { ScrollWrites } from './scroll-writes'
 import { WheelHold } from './wheel-hold'
 import type { ScrollPhase, ScrollSample } from './scroll-classifier'
 
@@ -630,7 +631,7 @@ export class Virtualizer<
   // `scrollOffset`, which always carries the corrected layout position, and
   // where the element is. While it is non-zero the rows and the total size
   // are exposed shifted by `-_holdOffset`, so every adapter renders the
-  // reader's row where it was, writes subtract it (`_scrollToOffset`) and
+  // reader's row where it was, writes subtract it (`ScrollWrites`) and
   // scroll events add it back (the handler in `_willUpdate`). Released by
   // `_flushHoldIfReady`: the rows re-render in layout coordinates and the
   // element moves by the same amount in one paint.
@@ -701,7 +702,7 @@ export class Virtualizer<
     // write has yet to report: that moved it.
     tailStillMoving: () => {
       const state = this.scrollState
-      if (state?.phase !== 'queued' || this.pendingWrite !== null) {
+      if (state?.phase !== 'queued' || this._writes.pending !== null) {
         return false
       }
       const now = this._readElementOffset()
@@ -733,45 +734,18 @@ export class Virtualizer<
   // coordinates. The tail compares it with the element (`tailStillMoving`
   // above).
   private _lastElementOffset: number | null = null
-  // Our last write to the element, from `_scrollToOffset` until the next
-  // scroll event reports it (the only place it is cleared). Until then
-  // `scrollOffset` may still hold the old position.
-  //
-  // - `target`: where the write puts the element (offset + the adjustment
-  //   passed to `scrollToFn`).
-  //   Safari (and Chrome/Firefox under certain DPRs) round writes to whole
-  //   pixels: wrote 12345.5, read back 12346. A read-back within 1.5px of
-  //   `target` is taken as our own and adopts the exact value, so reconcile
-  //   does not see a moved target and write again; a user scroll has moved
-  //   further by the time it reports.
-  // - `smooth`: the write animates, so until it lands the element is
-  //   somewhere between the old offset and `target`.
-  // - `lowMaxes`: for a command's instant write, each scroll max below
-  //   `target` the element had since the write. A command's target is
-  //   clamped to the max at the write, but the sizer can shrink under it
-  //   before the report (rows measured smaller, a count change) and grow
-  //   back, so the read-back is the max the browser clamped to then rather
-  //   than the element's current one. Read wherever the sizer can have
-  //   been committed (`_noteClampMax`).
-  private pendingWrite: {
-    target: number
-    smooth: boolean
-    lowMaxes?: Array<number>
-  } | null = null
-  // Where the last scroll event reported our own write, until a report
-  // anywhere else. The browser reports the write again when the element
-  // comes to rest (`restEcho`).
-  private _ownWriteAt: number | null = null
-  // A compensation write from `applyScrollAdjustment` whose target exceeded
-  // the element's scroll max at the moment of the write. The browser clamps
-  // such a write because the consumer's sizer has not grown yet: an
-  // end-anchored item growing at the bottom only extends `scrollHeight` to
-  // its own end, so with `paddingEnd > 0` the clamp lands exactly
-  // `paddingEnd` short of the target (#1258). `_willUpdate` re-issues the
-  // write once the sizer has caught up; the clamped read-back keeps it
-  // pending, any other scroll event (a real gesture) cancels it.
-  private _clampedAdjustment: { target: number; maxAtWrite: number } | null =
-    null
+  // Our writes to the element, their read-backs and the clamp retry (see
+  // `ScrollWrites`).
+  private _writes = new ScrollWrites({
+    scrollTo: (offset, options) => {
+      this.options.scrollToFn(offset, options, this)
+      // Where the write left the element: clamped, ignored, or not landed yet.
+      const seen = this._readElementOffset()
+      if (seen !== null) this._lastSeenOffset = seen
+    },
+    elementMax: () => this._elementMaxScrollOffset(),
+    hold: () => this._holdOffset,
+  })
   shouldAdjustScrollPositionOnItemSizeChange:
     | undefined
     | ((
@@ -1054,7 +1028,7 @@ export class Virtualizer<
         merged.scrollMargin === prevOptions.scrollMargin &&
         this.scrollState === null &&
         this.pendingScrollAnchor === null &&
-        this._clampedAdjustment === null
+        this._writes.clamped === null
 
       if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
@@ -1231,10 +1205,10 @@ export class Virtualizer<
       return true
     } else {
       const offset = this.getScrollOffset()
-      this._clampedAdjustment = this._clampedBy(offset + delta)
-      const write = this._scrollToOffset(offset, {
+      const write = this._writes.write(offset, {
         adjustments: delta,
         behavior,
+        clamp: 'retry',
       })
       // A write past the top is clamped to 0 by the browser, and from an
       // element already there no scroll event follows (#1229): record what
@@ -1257,9 +1231,9 @@ export class Virtualizer<
       // runs after this in `resizeItem`). Same idea as the eager
       // `scrollOffset` adjustment for prepend in `setOptions` (#1176). A
       // `scrollToFn` that reports the write synchronously has already set
-      // `scrollOffset` to the read-back (and cleared `pendingWrite`).
+      // `scrollOffset` to the read-back (and cleared the pending write).
       if (this.scrollOffset !== null) {
-        if (this.pendingWrite === write) this.scrollOffset += delta
+        if (this._writes.pending === write) this.scrollOffset += delta
         // Clamp only the lower bound: a negative offset is unreachable, and
         // on an unscrollable element (content fits the viewport) no scroll
         // event ever fires to correct it, permanently skewing
@@ -1331,10 +1305,7 @@ export class Virtualizer<
     this._trailing = 0
     // (The gesture and the wheel hold were ended with their listeners, in the
     // unsubs above.)
-    this._clampedAdjustment = null
-    // A write to the old element will never be read back.
-    this.pendingWrite = null
-    this._ownWriteAt = null
+    this._writes.reset()
     // An attach runs `cleanup` too, with nothing attached: keep the record.
     if (this.scrollElement !== null) this._detachedFrom = this.scrollElement
     this.scrollElement = null
@@ -1433,17 +1404,18 @@ export class Virtualizer<
           // Everything below works in layout coordinates.
           offset = this._toLayoutOffset(offset)
 
-          const kind = this._classifyScrollEvent(
+          const kind = this._writes.classify(
             offset,
             isScrolling,
             elementMax,
+            this.scrollOffset,
           )
           if (kind === 'spurious') return
 
           if (kind === 'readBack') {
             // Adopt the exact target over the browser's rounded value (see
-            // `pendingWrite`).
-            offset = this.pendingWrite!.target
+            // `ScrollWrites`).
+            offset = this._writes.pending!.target
           } else if (
             kind === 'clampedReadBack' &&
             this.scrollState?.index != null &&
@@ -1467,32 +1439,7 @@ export class Virtualizer<
           ) {
             this.scrollState = null
           }
-          this.pendingWrite = null
-          // Remember where our own write was reported. Its echo at rest
-          // leaves that as it is; any other report clears it.
-          if (
-            kind === 'readBack' ||
-            kind === 'clampedReadBack' ||
-            kind === 'clampedEcho'
-          ) {
-            this._ownWriteAt = offset
-          } else if (kind !== 'restEcho') {
-            this._ownWriteAt = null
-          }
-
-          // A pending clamped compensation write (#1258) survives only its
-          // own read-back, which the browser reports at the scroll max we
-          // saw at write time. Anything else is a real gesture (or the write
-          // landing after all), so drop it rather than yank the user later.
-          // Not `kind !== 'clampedEcho'`: the classifier ranks `readBack` and
-          // `clampedReadBack` first, and either can also sit at that max, so
-          // the record must survive them too.
-          if (
-            this._clampedAdjustment !== null &&
-            Math.abs(offset - this._clampedAdjustment.maxAtWrite) >= 1.5
-          ) {
-            this._clampedAdjustment = null
-          }
+          this._writes.reported(kind, offset)
 
           // If the offset hasn't moved, this is the echo of our own
           // adjustment write — `applyScrollAdjustment` already folded it
@@ -1577,7 +1524,9 @@ export class Virtualizer<
         if (isWebKit()) this.unsubs.push(this._wheelHold.listen(target))
       }
 
-      this._scrollToOffset(this.getScrollOffset())
+      // A row measured in `onChange` since the attach began can have recorded
+      // a clamp, for the same offset.
+      this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
       // The rect observer has notified already; reading what follows the
       // list can change the range again.
       this._readTrailing(this._elementMaxScrollOffset())
@@ -1601,7 +1550,7 @@ export class Virtualizer<
         // against the old layout: retarget it at the anchored offset (or
         // retire it when that offset needs no retry), so it cannot undo
         // the correction below.
-        this._clampedAdjustment = this._clampedBy(this.getScrollOffset())
+        this._writes.clamped = this._writes.clampedBy(this.getScrollOffset())
         // scrollOffset was eagerly adjusted in setOptions so the
         // virtualizer already computed the correct range during render.
         // Now sync the browser's actual scroll position to match.
@@ -1627,10 +1576,10 @@ export class Virtualizer<
           // A smooth scroll that has already landed (reconcile not yet
           // retired it) still gets the anchor sync.
           // The clamp retry recorded above would write over the animation.
-          this._clampedAdjustment = null
+          this._writes.clamped = null
         } else {
           this._followAnchor(anchor.delta)
-          this._scrollToOffset(this.getScrollOffset())
+          this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
         }
       } else {
         // The follow replaces any command in flight. For one already heading
@@ -1650,33 +1599,13 @@ export class Virtualizer<
     this._runWaitingWrites('commit')
   }
 
-  // Classify a scroll event (see `ScrollEventKind`) from the state as it was
-  // before the event. `offset` is the reported position in layout
-  // coordinates; `elementMax` is the element's own max, read only while
-  // scrolling (null otherwise).
-  private _classifyScrollEvent = (
-    offset: number,
-    isScrolling: boolean,
-    elementMax: number | null,
-  ) =>
-    classifyScrollEvent({
-      offset,
-      isScrolling,
-      elementMax,
-      holdOffset: this._holdOffset,
-      scrollOffset: this.scrollOffset,
-      pendingWrite: this.pendingWrite,
-      clampedMaxAtWrite: this._clampedAdjustment?.maxAtWrite ?? null,
-      ownWriteAt: this._ownWriteAt,
-    })
-
   // Re-issue a compensation write the browser clamped because the sizer had
   // not grown yet (#1258, #1266). Called after `notify` in `resizeItem`,
   // which covers consumers that size the container synchronously inside
   // `onChange` (direct DOM updates, flushSync renders — where no re-render
   // may follow at all), and from `_willUpdate` for consumers that size it
   // during an asynchronous render. Both the clamped read-back and the
-  // absence of one leave `_clampedAdjustment` set, so timing does not matter.
+  // absence of one leave the record set, so timing does not matter.
   // While the element cannot take a write (`_canWriteScroll`) the record is
   // kept for the next opportunity, the latest being the tail closing.
   private _retryClampedAdjustment = (trigger: WriteTrigger) => {
@@ -1687,19 +1616,8 @@ export class Virtualizer<
     ) {
       return
     }
-    const clamped = this._clampedAdjustment
-    if (clamped !== null) {
-      const { target, maxAtWrite } = clamped
-      const max = this.getMaxScrollOffset()
-      if (max > maxAtWrite + 0.5) {
-        // Still short (the sizer grew only partially): stay pending against
-        // the new max so the next opportunity retries.
-        this._clampedAdjustment =
-          target > max + 0.5 ? { target, maxAtWrite: max } : null
-        this._scrollToOffset(target)
-        return
-      }
-    }
+    if (this._writes.retryClamped()) return
+    const clamped = this._writes.clamped
     // A position past the end of a list that fits can also have no record:
     // the attach write of an offset that rows measured before the attach
     // moved (there was no element to record against), or a correction whose
@@ -1719,16 +1637,16 @@ export class Virtualizer<
       // `scrollOffset` keeps the clamped target until some unrelated scroll
       // event, and a command written to 0 afterwards can never read back, its
       // target being where the element already is.
-      this._clampedAdjustment = null
+      this._writes.clamped = null
       const moved = this.scrollOffset !== null && this.scrollOffset > 0
       if (moved) {
         this.scrollOffset = 0
       }
       if (
-        this.pendingWrite !== null &&
-        approxEqual(this.pendingWrite.target, target)
+        this._writes.pending !== null &&
+        approxEqual(this._writes.pending.target, target)
       ) {
-        this.pendingWrite.target = 0
+        this._writes.pending.target = 0
       }
       // An offset command's target moved with the correction
       // (`_followOffsetTarget`). Left there, reconcile would wait at 0 for
@@ -1759,14 +1677,13 @@ export class Virtualizer<
     const offset = this.getScrollStateTarget(state)
     state.lastTargetOffset = offset
     state.targetClamped = this._isShortOfLayout(state, offset)
-    // The hold flushed just before can leave a clamp retry (#1258); it
-    // would write its old target over this command.
-    this._clampedAdjustment = null
     state.phase = initialScrollPhase(
       behavior,
       state.index != null && approxEqual(offset, this.getScrollOffset()),
     )
-    this._scrollToOffset(offset, { behavior })
+    // (The write drops a clamp retry the hold flushed just before can leave,
+    // #1258.)
+    this._writes.write(offset, { behavior })
     this.scheduleScrollReconcile()
   }
 
@@ -1929,8 +1846,7 @@ export class Virtualizer<
     const target = this.getCommandWrittenOffset() ?? this.getScrollOffset()
     // A consumer that sizes the container after this write gets the retry
     // (#1258).
-    this._clampedAdjustment = this._clampedBy(target)
-    this._scrollToOffset(target)
+    this._writes.write(target, { clamp: 'retry' })
   }
 
   private rafId: number | null = null
@@ -2037,7 +1953,9 @@ export class Virtualizer<
         const state = this.scrollState
         state.reached = true
         if (this.getScrollOffset() !== targetOffset) {
-          this._scrollToOffset(targetOffset, { behavior: 'instant' })
+          // A correction too small to unsettle the command can be waiting
+          // for room.
+          this._writes.write(targetOffset, { clamp: 'keep' })
         }
         if (this.scrollState === state) this.scrollState = null
         return
@@ -2078,10 +1996,7 @@ export class Virtualizer<
         // 'smoothFinishing' stays as it is (its animation may still report)
         // until reconcile sees it at the target; 'instant' stays instant.
 
-        // A clamp retry recorded before this write would write its old
-        // target over it.
-        this._clampedAdjustment = null
-        this._scrollToOffset(targetOffset, {
+        this._writes.write(targetOffset, {
           behavior: keepSmooth ? 'smooth' : 'instant',
         })
       } else if (
@@ -2090,11 +2005,10 @@ export class Virtualizer<
         // else would bring the element back.
         this.scrollState.index != null &&
         this.scrollState.phase === 'instant' &&
-        this.pendingWrite === null &&
+        this._writes.pending === null &&
         this._canWriteScroll()
       ) {
-        this._clampedAdjustment = null
-        this._scrollToOffset(targetOffset, { behavior: 'instant' })
+        this._writes.write(targetOffset)
       }
     }
 
@@ -3005,19 +2919,12 @@ export class Virtualizer<
 
   // Record the element's max, in layout coordinates, as one a command's
   // pending instant write may be clamped to (see `lowMaxes` on
-  // `pendingWrite`). Called where the sizer can have been committed: after
+  // `ScrollWrites`). Called where the sizer can have been committed: after
   // a notify, for a consumer that sizes it in `onChange`, and in
   // `_willUpdate`. The element cannot clamp below its own 0, which is the
   // hold in layout coordinates.
   private _noteClampMax = () => {
-    if (!this._awaitingCommandReadBack()) return
-    const elementMax = this._elementMaxScrollOffset()
-    if (elementMax === null) return
-    const write = this.pendingWrite!
-    const max = Math.max(elementMax, 0) + this._holdOffset
-    if (max >= write.target) return
-    const lowMaxes = (write.lowMaxes ??= [])
-    if (lowMaxes[lowMaxes.length - 1] !== max) lowMaxes.push(max)
+    if (this._awaitingCommandReadBack()) this._writes.noteMax()
   }
 
   // The element's scroll range in layout coordinates: while a correction is
@@ -3029,10 +2936,10 @@ export class Virtualizer<
   // is ahead of the element. The element is `_holdOffset` behind while a
   // correction is held, and a prepend's anchor delta behind from
   // `setOptions` (which moved `scrollOffset` by it) until `_willUpdate`
-  // writes or holds it. Writes (`_scrollToOffset`) and the clamp record
-  // (`_clampedBy`) deliberately subtract the hold alone, not this whole
-  // lead: by the time they run, the anchor delta is already in
-  // `scrollOffset`, and writing that layout position is what closes it.
+  // writes or holds it. Writes and the clamp record (`ScrollWrites`)
+  // deliberately subtract the hold alone, not this whole lead: by the time
+  // they run, the anchor delta is already in `scrollOffset`, and writing that
+  // layout position is what closes it.
   private _toLayoutOffset = (elementOffset: number) => {
     let offset = elementOffset + this._holdOffset
     if (this.pendingScrollAnchor?.kind === 'anchor') {
@@ -3149,15 +3056,6 @@ export class Virtualizer<
     }
     const elementMax = this._elementMaxScrollOffset()
     return elementMax !== null && elementMax <= 0.5
-  }
-
-  // A compensation write past the element's current max (the sizer has not
-  // grown yet) is clamped by the browser; record it for the retry (#1258).
-  private _clampedBy = (target: number) => {
-    const elementMax = this._elementMaxScrollOffset()
-    if (elementMax === null) return null
-    const maxAtWrite = elementMax + this._holdOffset
-    return target > maxAtWrite + 0.5 ? { target, maxAtWrite } : null
   }
 
   private getVirtualDistanceFromEnd = (
@@ -3485,9 +3383,10 @@ export class Virtualizer<
     }
     // A new explicit command supersedes layout-driven work queued before it.
     // Clear both before any iOS deferral so a later commit/retry cannot
-    // overwrite the user's newer scroll intent.
+    // overwrite the user's newer scroll intent. The command's own write drops
+    // the clamp too, but a queued one is not written yet.
     this.pendingScrollAnchor = null
-    this._clampedAdjustment = null
+    this._writes.clamped = null
 
     const tail = this._iosGesture.tail()
     if (kind === 'absolute' && tail !== null) {
@@ -3546,15 +3445,13 @@ export class Virtualizer<
     // the hold short, the write clamps at the element's 0, and the read-back
     // looks like a scroll away from the target (#1405). Write the hold first
     // where a write is possible now (the command has closed a tap's tail),
-    // as for the wheel above. Its clamp retry would write over the command.
-    // The target was clamped to a max that included the hold; a consumer
-    // that commits the sizer after the notify leaves the element its old
-    // max, so clamp it again, as for a command issued now. Reconcile
-    // retargets an index or end target once the sizer grows.
+    // as for the wheel above. The target was clamped to a max that included
+    // the hold; a consumer that commits the sizer after the notify leaves the
+    // element its old max, so clamp it again, as for a command issued now.
+    // Reconcile retargets an index or end target once the sizer grows.
     if (offset < this._holdOffset && this._canWriteScroll()) {
       this.scrollState = null
       this._runWaitingWrites('command')
-      this._clampedAdjustment = null
       offset = Math.min(offset, Math.max(this.getMaxScrollOffset(), 0))
     }
     this.scrollState = {
@@ -3570,7 +3467,7 @@ export class Virtualizer<
       ),
       onSettled,
     }
-    this._scrollToOffset(offset, { behavior })
+    this._writes.write(offset, { behavior })
     this.scheduleScrollReconcile()
   }
 
@@ -3713,31 +3610,6 @@ export class Virtualizer<
     return snapshot
   }
 
-  private _scrollToOffset = (
-    offset: number,
-    {
-      adjustments,
-      behavior = 'instant',
-    }: { adjustments?: number; behavior?: ScrollBehavior } = {},
-  ) => {
-    const write = {
-      target: offset + (adjustments ?? 0),
-      smooth: behavior === 'smooth',
-    }
-    this.pendingWrite = write
-    // The element sits `_holdOffset` behind the layout while a correction
-    // is held; `target` and the read-back stay in layout coordinates.
-    this.options.scrollToFn(
-      offset - this._holdOffset,
-      { behavior, adjustments },
-      this,
-    )
-    // Where the write left the element: clamped, ignored, or not landed yet.
-    const seen = this._readElementOffset()
-    if (seen !== null) this._lastSeenOffset = seen
-    return write
-  }
-
   // Where the in-flight command's last instant write put the element, until
   // its scroll event arrives; the rows on screen are still the ones rendered
   // for the old `scrollOffset`. Null after a smooth write (the element is
@@ -3745,9 +3617,9 @@ export class Virtualizer<
   // ignored (no read-back) does not outlive its command.
   private getCommandWrittenOffset = () =>
     this.scrollState !== null &&
-    this.pendingWrite !== null &&
-    !this.pendingWrite.smooth
-      ? this.pendingWrite.target
+    this._writes.pending !== null &&
+    !this._writes.pending.smooth
+      ? this._writes.pending.target
       : null
 
   // A scroll command (or reconcile) wrote a new position that neither a
