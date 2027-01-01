@@ -632,7 +632,7 @@ export class Virtualizer<
   // where the element is. While it is non-zero the rows and the total size
   // are exposed shifted by `-_holdOffset`, so every adapter renders the
   // reader's row where it was, writes subtract it (`ScrollWrites`) and
-  // scroll events add it back (the handler in `_willUpdate`). Released by
+  // scroll events add it back (`_onScroll`). Released by
   // `_flushHoldIfReady`: the rows re-render in layout coordinates and the
   // element moves by the same amount in one paint.
   private _holdOffset = 0
@@ -1331,206 +1331,7 @@ export class Virtualizer<
         return
       }
 
-      this.scrollElement = scrollElement
-
-      if (this.scrollElement && 'ownerDocument' in this.scrollElement) {
-        this.targetWindow = this.scrollElement.ownerDocument.defaultView
-      } else {
-        this.targetWindow = this.scrollElement?.window ?? null
-      }
-
-      // Start where the element already is (#1479). A render can read the
-      // default `initialOffset` before the element attaches, and the mount
-      // write below would send the element back to it.
-      if (!this._ownInitialOffset) {
-        const offset = this._readElementOffset()
-        if (offset !== null) this.scrollOffset = offset
-      } else if (
-        scrollElement === this._detachedFrom &&
-        this.scrollOffset !== null
-      ) {
-        // Back on the element it let go of, as React StrictMode does right
-        // after the mount. Something can scroll it in between (Next.js resets
-        // the window on navigation, #646): start there. An element still
-        // where it was last seen did not move, and the cached offset stays:
-        // a clamped mount write, or a correction held back for a touch.
-        const offset = this._readElementOffset()
-        if (
-          offset !== null &&
-          this._lastSeenOffset !== null &&
-          Math.abs(offset - this._lastSeenOffset) > 1
-        ) {
-          this.scrollOffset = offset
-        }
-      }
-      this._detachedFrom = null
-
-      this.elementsCache.forEach((cached) => {
-        this.observer.observe(cached)
-      })
-
-      let observing = false
-      this.unsubs.push(
-        this.options.observeElementRect(this, (rect) => {
-          // A list hidden with `display: none` reports 0x0. Under
-          // useCachedMeasurements keep the size it holds, or `initialRect`, so
-          // its rows stay (#823), as rows keep theirs, or `estimateSize`.
-          if (this.options.useCachedMeasurements) return
-          this.scrollRect = rect
-          this.maybeNotify()
-          // A render inside a delivery can detach rows without a ref-null
-          // callback (Solid never makes one). Drop them as the row observer
-          // does. The first call is the initial read, not a delivery, and
-          // rows that are not attached yet stay observed through it.
-          if (observing) this.measureElement(null)
-        }),
-      )
-      observing = true
-
-      this.unsubs.push(
-        this.options.observeElementOffset(this, (offset, isScrolling) => {
-          // Past the top is never a resting position. Past the bottom is
-          // judged only while scrolling: at rest the element has clamped,
-          // and a stale sizer makes no bounce.
-          const elementMax = isScrolling ? this._elementMaxScrollOffset() : null
-          this._readTrailing(elementMax)
-          const wasOverscrolled = this._reportedOverscroll
-          this._reportedOverscroll =
-            offset < 0 || (elementMax !== null && offset > elementMax + 1)
-          const elementOffset = offset
-          this._lastElementOffset = elementOffset
-          // Read, not `offset`: a custom observer can report another position.
-          this._lastSeenOffset = this._readElementOffset()
-          // Everything below works in layout coordinates.
-          offset = this._toLayoutOffset(offset)
-
-          const kind = this._writes.classify(
-            offset,
-            isScrolling,
-            elementMax,
-            this.scrollOffset,
-          )
-          if (kind === 'spurious') return
-
-          if (kind === 'readBack') {
-            // Adopt the exact target over the browser's rounded value (see
-            // `ScrollWrites`).
-            offset = this._writes.pending!.target
-          } else if (
-            kind === 'clampedReadBack' &&
-            this.scrollState?.index != null &&
-            // Not `elementMax`: an adapter can report the read-back at rest.
-            offset < this.getMaxScrollOffset() - 1.5
-          ) {
-            // Our write, clamped at a max the sizer has since grown back
-            // from: reconcile writes the target again, even when the layout
-            // came back to the same end.
-            this.scrollState.lastTargetOffset = offset
-            this.scrollState.targetClamped = true
-          } else if (
-            externalRetiresCommand({
-              kind,
-              offset,
-              command: this.scrollState,
-              target: () => this.getScrollStateTarget(this.scrollState!),
-              prevOffset: this.getScrollOffset(),
-              maxOffset: () => this.getMaxScrollOffset(),
-            })
-          ) {
-            this.scrollState = null
-          }
-          this._writes.reported(kind, offset)
-
-          // If the offset hasn't moved, this is the echo of our own
-          // adjustment write — `applyScrollAdjustment` already folded it
-          // into `scrollOffset`. There's no direction to infer, so leave
-          // it alone; a real gesture always moves the offset.
-          const prevOffset = this.getScrollOffset()
-          const prevDirection = this.scrollDirection
-          this.scrollDirection = isScrolling
-            ? prevOffset === offset
-              ? this.scrollDirection
-              : prevOffset < offset
-                ? 'forward'
-                : 'backward'
-            : null
-          this.scrollOffset = offset
-          this.isScrolling = isScrolling
-
-          // A finger that lands on a fling fires no touch events (#1307), so
-          // while a command waits for the fling, the scroll events are all
-          // that show the user taking over: the scroll turns back, or speeds
-          // up (`flingSpedUp`). Momentum does neither inside the scroll
-          // range; a bounce does both, so no part of one counts.
-          const queued = this.scrollState
-          if (
-            queued?.phase === 'queued' &&
-            kind === 'external' &&
-            isScrolling
-          ) {
-            if (wasOverscrolled || this._reportedOverscroll) {
-              queued.samples = []
-            } else {
-              const t = this.now()
-              queued.samples = [
-                ...(queued.samples ?? []).filter(
-                  (sample) => t - sample.t <= 200,
-                ),
-                { t, offset: elementOffset },
-              ]
-              if (
-                (prevDirection !== null &&
-                  this.scrollDirection !== prevDirection) ||
-                flingSpedUp(queued.samples)
-              ) {
-                this.scrollState = null
-              }
-            }
-          }
-          if (
-            this._iosGesture.onScroll({
-              isScrolling,
-              ownReadBack: kind === 'readBack',
-              moved: offset !== prevOffset,
-              // Neither our write's read-back nor a frame of our smooth
-              // animation: the user or a fling moved it.
-              external:
-                kind === 'external' &&
-                this.scrollState?.phase !== 'smooth' &&
-                this.scrollState?.phase !== 'smoothFinishing',
-            }) &&
-            // The user scrolls: a command still waiting for the tail is
-            // theirs to override, like a written one would be.
-            this.scrollState?.phase === 'queued'
-          ) {
-            this.scrollState = null
-          }
-
-          // A held correction is written once a write is possible.
-          this._runWaitingWrites('scroll')
-          this._wheelHold.checkTop()
-
-          if (this.scrollState) {
-            this.scheduleScrollReconcile()
-          }
-          this.maybeNotify()
-        }),
-      )
-
-      // Touch event listeners (iOS-aware deferral).
-      if ('addEventListener' in this.scrollElement) {
-        const target = this.scrollElement as unknown as EventTarget
-        this.unsubs.push(this._iosGesture.listen(target))
-        if (isWebKit()) this.unsubs.push(this._wheelHold.listen(target))
-      }
-
-      // A row measured in `onChange` since the attach began can have recorded
-      // a clamp, for the same offset.
-      this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
-      // The rect observer has notified already; reading what follows the
-      // list can change the range again.
-      this._readTrailing(this._elementMaxScrollOffset())
-      this.maybeNotify()
+      this._attach(scrollElement)
     } else if (
       this.pendingScrollAnchor === null &&
       (!this.isScrolling || (this.options.anchorTo === 'end' && this.isAtEnd()))
@@ -1597,6 +1398,211 @@ export class Virtualizer<
     // consumer has committed the new total size by now, so a clamped
     // compensation write may have room (#1258).
     this._runWaitingWrites('commit')
+  }
+
+  // Take the element: start at its position or write ours to it, and follow
+  // its size, its scroll events and its gestures until `cleanup`.
+  private _attach = (scrollElement: TScrollElement) => {
+    this.scrollElement = scrollElement
+
+    if (this.scrollElement && 'ownerDocument' in this.scrollElement) {
+      this.targetWindow = this.scrollElement.ownerDocument.defaultView
+    } else {
+      this.targetWindow = this.scrollElement?.window ?? null
+    }
+
+    // Start where the element already is (#1479). A render can read the
+    // default `initialOffset` before the element attaches, and the mount
+    // write below would send the element back to it.
+    if (!this._ownInitialOffset) {
+      const offset = this._readElementOffset()
+      if (offset !== null) this.scrollOffset = offset
+    } else if (
+      scrollElement === this._detachedFrom &&
+      this.scrollOffset !== null
+    ) {
+      // Back on the element it let go of, as React StrictMode does right
+      // after the mount. Something can scroll it in between (Next.js resets
+      // the window on navigation, #646): start there. An element still
+      // where it was last seen did not move, and the cached offset stays:
+      // a clamped mount write, or a correction held back for a touch.
+      const offset = this._readElementOffset()
+      if (
+        offset !== null &&
+        this._lastSeenOffset !== null &&
+        Math.abs(offset - this._lastSeenOffset) > 1
+      ) {
+        this.scrollOffset = offset
+      }
+    }
+    this._detachedFrom = null
+
+    this.elementsCache.forEach((cached) => {
+      this.observer.observe(cached)
+    })
+
+    let observing = false
+    this.unsubs.push(
+      this.options.observeElementRect(this, (rect) => {
+        // A list hidden with `display: none` reports 0x0. Under
+        // useCachedMeasurements keep the size it holds, or `initialRect`, so
+        // its rows stay (#823), as rows keep theirs, or `estimateSize`.
+        if (this.options.useCachedMeasurements) return
+        this.scrollRect = rect
+        this.maybeNotify()
+        // A render inside a delivery can detach rows without a ref-null
+        // callback (Solid never makes one). Drop them as the row observer
+        // does. The first call is the initial read, not a delivery, and
+        // rows that are not attached yet stay observed through it.
+        if (observing) this.measureElement(null)
+      }),
+    )
+    observing = true
+
+    this.unsubs.push(
+      // Not `this._onScroll` itself: a custom observer can tell its
+      // subscriptions apart by the function.
+      this.options.observeElementOffset(this, (offset, isScrolling) => {
+        this._onScroll(offset, isScrolling)
+      }),
+    )
+
+    // Touch event listeners (iOS-aware deferral).
+    if ('addEventListener' in this.scrollElement) {
+      const target = this.scrollElement as unknown as EventTarget
+      this.unsubs.push(this._iosGesture.listen(target))
+      if (isWebKit()) this.unsubs.push(this._wheelHold.listen(target))
+    }
+
+    // A row measured in `onChange` since the attach began can have recorded
+    // a clamp, for the same offset.
+    this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
+    // The rect observer has notified already; reading what follows the
+    // list can change the range again.
+    this._readTrailing(this._elementMaxScrollOffset())
+    this.maybeNotify()
+  }
+
+  // The element reports its position, scrolling or at rest.
+  private _onScroll = (offset: number, isScrolling: boolean) => {
+    // Past the top is never a resting position. Past the bottom is
+    // judged only while scrolling: at rest the element has clamped,
+    // and a stale sizer makes no bounce.
+    const elementMax = isScrolling ? this._elementMaxScrollOffset() : null
+    this._readTrailing(elementMax)
+    const wasOverscrolled = this._reportedOverscroll
+    this._reportedOverscroll =
+      offset < 0 || (elementMax !== null && offset > elementMax + 1)
+    const elementOffset = offset
+    this._lastElementOffset = elementOffset
+    // Read, not `offset`: a custom observer can report another position.
+    this._lastSeenOffset = this._readElementOffset()
+    // Everything below works in layout coordinates.
+    offset = this._toLayoutOffset(offset)
+
+    const kind = this._writes.classify(
+      offset,
+      isScrolling,
+      elementMax,
+      this.scrollOffset,
+    )
+    if (kind === 'spurious') return
+
+    if (kind === 'readBack') {
+      // Adopt the exact target over the browser's rounded value (see
+      // `ScrollWrites`).
+      offset = this._writes.pending!.target
+    } else if (
+      kind === 'clampedReadBack' &&
+      this.scrollState?.index != null &&
+      // Not `elementMax`: an adapter can report the read-back at rest.
+      offset < this.getMaxScrollOffset() - 1.5
+    ) {
+      // Our write, clamped at a max the sizer has since grown back
+      // from: reconcile writes the target again, even when the layout
+      // came back to the same end.
+      this.scrollState.lastTargetOffset = offset
+      this.scrollState.targetClamped = true
+    } else if (
+      externalRetiresCommand({
+        kind,
+        offset,
+        command: this.scrollState,
+        target: () => this.getScrollStateTarget(this.scrollState!),
+        prevOffset: this.getScrollOffset(),
+        maxOffset: () => this.getMaxScrollOffset(),
+      })
+    ) {
+      this.scrollState = null
+    }
+    this._writes.reported(kind, offset)
+
+    // If the offset hasn't moved, this is the echo of our own
+    // adjustment write — `applyScrollAdjustment` already folded it
+    // into `scrollOffset`. There's no direction to infer, so leave
+    // it alone; a real gesture always moves the offset.
+    const prevOffset = this.getScrollOffset()
+    const prevDirection = this.scrollDirection
+    this.scrollDirection = isScrolling
+      ? prevOffset === offset
+        ? this.scrollDirection
+        : prevOffset < offset
+          ? 'forward'
+          : 'backward'
+      : null
+    this.scrollOffset = offset
+    this.isScrolling = isScrolling
+
+    // A finger that lands on a fling fires no touch events (#1307), so
+    // while a command waits for the fling, the scroll events are all
+    // that show the user taking over: the scroll turns back, or speeds
+    // up (`flingSpedUp`). Momentum does neither inside the scroll
+    // range; a bounce does both, so no part of one counts.
+    const queued = this.scrollState
+    if (queued?.phase === 'queued' && kind === 'external' && isScrolling) {
+      if (wasOverscrolled || this._reportedOverscroll) {
+        queued.samples = []
+      } else {
+        const t = this.now()
+        queued.samples = [
+          ...(queued.samples ?? []).filter((sample) => t - sample.t <= 200),
+          { t, offset: elementOffset },
+        ]
+        if (
+          (prevDirection !== null && this.scrollDirection !== prevDirection) ||
+          flingSpedUp(queued.samples)
+        ) {
+          this.scrollState = null
+        }
+      }
+    }
+    if (
+      this._iosGesture.onScroll({
+        isScrolling,
+        ownReadBack: kind === 'readBack',
+        moved: offset !== prevOffset,
+        // Neither our write's read-back nor a frame of our smooth
+        // animation: the user or a fling moved it.
+        external:
+          kind === 'external' &&
+          this.scrollState?.phase !== 'smooth' &&
+          this.scrollState?.phase !== 'smoothFinishing',
+      }) &&
+      // The user scrolls: a command still waiting for the tail is
+      // theirs to override, like a written one would be.
+      this.scrollState?.phase === 'queued'
+    ) {
+      this.scrollState = null
+    }
+
+    // A held correction is written once a write is possible.
+    this._runWaitingWrites('scroll')
+    this._wheelHold.checkTop()
+
+    if (this.scrollState) {
+      this.scheduleScrollReconcile()
+    }
+    this.maybeNotify()
   }
 
   // Re-issue a compensation write the browser clamped because the sizer had
@@ -3362,7 +3368,7 @@ export class Virtualizer<
   //
   // An index or end target that is already at its offset starts a smooth
   // scroll as landed; an offset target never does, so its first scroll
-  // event is read as the user's (see the scroll handler in `_willUpdate`).
+  // event is read as the user's (see `_onScroll`).
   private _startScroll(
     target: Pick<ScrollState, 'index' | 'align' | 'toEnd' | 'autoEdge'>,
     offset: number,
