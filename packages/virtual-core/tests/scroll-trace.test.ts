@@ -354,12 +354,73 @@ function runTrace(
       config,
       platform,
       makeSteps(seed, platform, config.smooth ?? 0.3, config.weights),
+      key(config, platform, seed),
     )
   } finally {
     delete (navigator as any).userAgent
     delete (globalThis as any).CSS
     _resetIOSDetectionForTests()
   }
+}
+
+// ─── What a detach leaves behind ─────────────────────────────────────────────
+//
+// After each detach every field is back to what a fresh instance has, so the
+// next element starts clean. These are the ones that stay, and why. A new
+// field fails here until `cleanup` resets it or it is added with its reason.
+const SURVIVES: Record<string, string> = {
+  // Coming back to an element.
+  _detachedFrom: 'tells the same element from a new one on attach',
+  _lastSeenOffset: 'tells on attach whether that element moved meanwhile',
+  scrollOffset: 'the position an attach goes back to',
+  scrollRect: 'the rows render for it until the next element reports its own',
+  range: 'the rows at that position, for a render in between',
+  elementsCache: 'the mounted rows, which an attach observes again',
+
+  // The rows and their sizes, kept whatever the element.
+  itemSizeCache: 'the measured sizes',
+  itemSizeCacheVersion: 'counts the changes to them',
+  measurementsCache: 'the layout built from them',
+  _singleLaneMeasurements: 'the same layout as a flat buffer',
+  builtMeasurementOptions: 'the options that layout was built with',
+  builtItemSizeCacheVersion: 'the sizes that layout was built with',
+  pendingResizes: 'sizes measured since, which the next build takes in',
+  pendingMin: 'the first row that build starts from',
+  laneAssignments: 'the lane each row is in',
+  laneLastIndex: 'the last row of each lane in that layout',
+  prevLanes: 'the lane count last seen, to notice a change',
+  initialMeasurementsCacheApplied: 'that snapshot is read once',
+
+  // Not tied to the element.
+  _ownInitialOffset: 'whether the last `setOptions` had an `initialOffset`',
+  _drawnListEnd: 'the last draw, which can come before the first attach',
+  _dropQueued: 'its own microtask resets it, and none runs inside a trace',
+
+  // Read only while a command waits for a fling. That takes a scroll event
+  // from the new element, which has replaced it by then.
+  _lastElementOffset: 'never read before it is replaced',
+}
+
+// Each instance makes its own functions, so any two count as equal. What one
+// closes over (the result a memo keeps) cannot be seen here, and neither can
+// what is in a WeakMap or WeakSet.
+expect.addEqualityTesters([
+  (a, b) =>
+    typeof a === 'function' && typeof b === 'function' ? true : undefined,
+])
+
+function expectDetached(
+  v: Virtualizer<any, any>,
+  config: Config,
+  where: string,
+) {
+  const fresh = new Virtualizer<any, any>(v.options)
+  config.setup?.(fresh)
+  const reset = (of: Virtualizer<any, any>) =>
+    Object.fromEntries(
+      Object.entries(of).filter(([field]) => !(field in SURVIVES)),
+    )
+  expect(reset(v), `detached in ${where}`).toEqual(reset(fresh))
 }
 
 type Row = {
@@ -372,6 +433,7 @@ function simulate(
   config: Config,
   platform: Platform,
   steps: Array<Step>,
+  name: string,
 ): Array<string> {
   const ios = platform === 'ios' || platform === 'ios27'
   const ios27 = platform === 'ios27'
@@ -584,6 +646,10 @@ function simulate(
   })
   config.setup?.(v)
   let unmount = v._didMount()
+  const detach = () => {
+    unmount()
+    expectDetached(v, config, name)
+  }
 
   // What a framework adapter does on render: read the items, mount and
   // measure their rows, run the update hook, and size the container.
@@ -787,7 +853,7 @@ function simulate(
         break
       }
       case 'reattach':
-        unmount()
+        detach()
         extra = `[${listening()}]`
         unmount = v._didMount()
         extra += ` ${render()} [${listening()}]`
@@ -861,7 +927,7 @@ function simulate(
     scroll(false)
   }
   record('settled', render())
-  unmount()
+  detach()
   return trace
 }
 
