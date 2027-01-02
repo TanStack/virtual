@@ -112,6 +112,7 @@ function useVirtualizerBase<
     renderedRange: null as {
       startIndex: number
       endIndex: number
+      covering: string
       isScrolling: boolean
     } | null,
   })
@@ -208,7 +209,8 @@ function useVirtualizerBase<
           !rendered ||
           rendered.isScrolling !== instance.isScrolling ||
           rendered.startIndex !== range?.startIndex ||
-          rendered.endIndex !== range?.endIndex
+          rendered.endIndex !== range?.endIndex ||
+          rendered.covering !== range?.covering.join()
       }
 
       if (shouldRerender) {
@@ -291,6 +293,7 @@ function useVirtualizerBase<
     directRef.current.renderedRange = range && {
       startIndex: range.startIndex,
       endIndex: range.endIndex,
+      covering: range.covering.join(),
       isScrolling: instance.isScrolling,
     }
   }

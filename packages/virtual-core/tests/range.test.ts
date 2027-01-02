@@ -113,11 +113,88 @@ test('multi-lane range stops at the viewport when a lane has no more items', () 
   })
 
   const indexes = virtualizer.getVirtualIndexes()
-  // Item 0 is still on screen, and the range is contiguous, so it starts at 0.
+  // Item 0 is still on screen. It comes in by itself instead of pulling
+  // items 1..5000, which all end above the viewport, into the range.
+  expect(virtualizer.range!.covering).toEqual([0])
   expect(indexes[0]).toBe(0)
+  expect(indexes[1]).toBe(virtualizer.range!.startIndex)
+  expect(virtualizer.range!.startIndex).toBeGreaterThan(4900)
+  expect(indexes.length).toBeLessThan(80)
+  expect(new Set(indexes).size).toBe(indexes.length)
   expect(indexes[indexes.length - 1]).toBeGreaterThanOrEqual(5012)
   expect(indexes[indexes.length - 1]).toBeLessThan(5020)
   expect(virtualizer.getTotalSize()).toBe(1_000_000)
+})
+
+test('multi-lane covering item is kept when its lane only has the last item in the block', () => {
+  // Item 0 fills lane 0 to 5000 and items 1..100 fill lane 1 to 5000, so
+  // item 101 is lane 0's only other item. It ends the range, and no walk
+  // reads it, but item 0 still covers the viewport at 4000.
+  const virtualizer = new Virtualizer({
+    count: 102,
+    lanes: 2,
+    overscan: 0,
+    estimateSize: (index) => (index === 0 ? 5_000 : 50),
+    initialRect: { width: 400, height: 600 },
+    initialOffset: 4_000,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  const indexes = virtualizer.getVirtualIndexes()
+  expect(virtualizer.getMeasurements()[101]!.lane).toBe(0)
+  expect(virtualizer.range!.endIndex).toBe(101)
+  expect(virtualizer.range!.covering).toEqual([0])
+  expect(indexes[0]).toBe(0)
+})
+
+test('multi-lane covering items are added to a custom rangeExtractor', () => {
+  const rangeExtractor = vi.fn(defaultRangeExtractor)
+  const virtualizer = new Virtualizer({
+    count: 10_000,
+    lanes: 2,
+    overscan: 0,
+    estimateSize: (index) => (index === 0 ? 1_000_000 : 50),
+    rangeExtractor,
+    initialRect: { width: 400, height: 600 },
+    initialOffset: 250_000,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  const indexes = virtualizer.getVirtualIndexes()
+  // The extractor sees only the contiguous block.
+  expect(rangeExtractor.mock.calls[0]![0].startIndex).toBeGreaterThan(4900)
+  expect(indexes[0]).toBe(0)
+  expect(virtualizer.getVirtualItems()[0]).toMatchObject({
+    index: 0,
+    lane: 0,
+    start: 0,
+    size: 1_000_000,
+  })
+})
+
+test('multi-lane range has no covering items while every lane is near', () => {
+  const virtualizer = new Virtualizer({
+    count: 1_000,
+    lanes: 3,
+    overscan: 0,
+    estimateSize: (index) => 40 + ((index * 37) % 5) * 20,
+    initialRect: { width: 600, height: 400 },
+    initialOffset: 5_000,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+
+  const indexes = virtualizer.getVirtualIndexes()
+  expect(virtualizer.range!.covering).toEqual([])
+  expect(indexes.at(-1)! - indexes[0]! + 1).toBe(indexes.length)
 })
 
 test('defaultRangeExtractor: single item range', () => {
