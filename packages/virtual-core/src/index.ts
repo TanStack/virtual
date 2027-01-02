@@ -1008,14 +1008,17 @@ export class Virtualizer<
           (merged.getItemKey(0) !== prevFirstKey ||
             merged.getItemKey(nextCount - 1) !== prevLastKey))
 
-      // A paddingStart change shifts every item by the same delta without
-      // touching the edge keys, so it needs the same anchor to keep the item
+      // Changing paddingStart or gap shifts rows without changing the edge
+      // keys, so it needs the same anchor to keep the item
       // at the scroll offset in place (#1366). Not scrollMargin: the content
       // it measures is outside the sizer, and Chromium and Firefox scroll
       // anchoring already moves the element for it, so anchoring here too
       // shifts the rows twice once that scroll event is in.
-      const didPaddingStartChange =
-        merged.paddingStart !== prevOptions.paddingStart
+      const didSpacingChange =
+        merged.paddingStart !== prevOptions.paddingStart ||
+        (merged.gap !== prevOptions.gap &&
+          this.scrollState?.index == null &&
+          this.pendingScrollAnchor?.kind !== 'follow')
 
       // A new `getItemKey` rebuilds the layout from the first row: sizes are
       // looked up under the new keys, and every row without a measured size
@@ -1032,7 +1035,7 @@ export class Virtualizer<
         this.pendingScrollAnchor === null &&
         this._writes.clamped === null
 
-      if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
+      if (didEdgeKeysChange || didSpacingChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
         let item =
           prevCount > 0
@@ -1405,6 +1408,17 @@ export class Virtualizer<
   // Take the element: start at its position or write ours to it, and follow
   // its size, its scroll events and its gestures until `cleanup`.
   private _attach = (scrollElement: TScrollElement) => {
+    // `onChange` can run in the middle of this, and the app can unmount,
+    // disable the list or change its element there. `cleanup` starts a new
+    // `unsubs`: this attach is over then, and what it still subscribes ends at
+    // once.
+    const unsubs = this.unsubs
+    const attached = () => this.unsubs === unsubs
+    const follow = (unsub: void | (() => void)) => {
+      if (attached()) unsubs.push(unsub)
+      else if (unsub) unsub()
+    }
+
     this.scrollElement = scrollElement
 
     if (this.scrollElement && 'ownerDocument' in this.scrollElement) {
@@ -1444,7 +1458,7 @@ export class Virtualizer<
     })
 
     let observing = false
-    this.unsubs.push(
+    follow(
       this.options.observeElementRect(this, (rect) => {
         // A list hidden with `display: none` reports 0x0. Under
         // useCachedMeasurements keep the size it holds, or `initialRect`, so
@@ -1460,14 +1474,16 @@ export class Virtualizer<
       }),
     )
     observing = true
+    if (!attached()) return
 
-    this.unsubs.push(
+    follow(
       // Not `this._onScroll` itself: a custom observer can tell its
       // subscriptions apart by the function.
       this.options.observeElementOffset(this, (offset, isScrolling) => {
         this._onScroll(offset, isScrolling)
       }),
     )
+    if (!attached()) return
 
     // Touch event listeners (iOS-aware deferral).
     if ('addEventListener' in this.scrollElement) {
@@ -1479,6 +1495,7 @@ export class Virtualizer<
     // A row measured in `onChange` since the attach began can have recorded
     // a clamp, for the same offset.
     this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
+    if (!attached()) return
     // The rect observer has notified already; reading what follows the
     // list can change the range again.
     this._readTrailing(this._elementMaxScrollOffset())
@@ -1873,7 +1890,11 @@ export class Virtualizer<
     if (this.scrollOffset !== null && this.scrollOffset < 0) {
       this.scrollOffset = 0
     }
+    const unsubs = this.unsubs
     this.notify(trigger !== 'commit')
+    // The app can unmount, disable the list or change its element in
+    // `onChange`. `cleanup` starts a new `unsubs` and has dropped the hold.
+    if (this.unsubs !== unsubs) return
     // A command whose write has not been reported back yet owns the target:
     // `scrollOffset` is still the pre-command position until its read-back,
     // and a command that closes the touch tail makes a write possible with
@@ -2944,6 +2965,26 @@ export class Virtualizer<
     const measurements = this.getMeasurements()
     if (measurements.length === 0) {
       return undefined
+    }
+    if (this.options.lanes > 1) {
+      // Lanes lay rows out independently, so `start` is only ordered within
+      // a lane. After a resize a later row can start above an earlier one,
+      // and a binary search over index order lands on the wrong row, so walk
+      // every row: the covering row with the latest start wins, else the
+      // nearest start below the offset, else the first row.
+      let covering: VirtualItem<TKey> | undefined
+      let nearest: VirtualItem<TKey> | undefined
+      for (const item of measurements) {
+        if (item.start > offset) continue
+        if (item.end > offset) {
+          if (covering === undefined || item.start > covering.start) {
+            covering = item
+          }
+        } else if (nearest === undefined || item.start > nearest.start) {
+          nearest = item
+        }
+      }
+      return covering ?? nearest ?? measurements[0]
     }
     // Same fast-path as calculateRange: read start values directly from the
     // typed array during binary search to skip the Proxy.get materialization
