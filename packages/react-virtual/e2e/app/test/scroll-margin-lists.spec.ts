@@ -2,10 +2,10 @@ import { expect, test } from '@playwright/test'
 
 // Checks the helper in the `scrollMargin` docs. Two lists share a scroller
 // with a 40px header between them (3000-3040). The reader is in the second
-// list when the header grows to 80px. Above the visible area the helper (or,
-// in Chromium and Firefox with `overflow-anchor: auto`, the browser) keeps
-// the rows in place, without doing it twice. A header in view moves the rows,
-// as Chromium does without a virtualizer.
+// list when the header grows to 80px. Above the visible area the helper keeps
+// the rows in place, and with `overflow-anchor: auto` the browser doesn't do
+// it a second time. A header in view moves the rows, as Chromium does without
+// a virtualizer.
 for (const anchor of ['auto', 'none'] as const) {
   for (const [where, start, expected] of [
     ['above the visible area', 4090, 0],

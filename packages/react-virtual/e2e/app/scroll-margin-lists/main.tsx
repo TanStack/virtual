@@ -14,17 +14,17 @@ const overflowAnchor =
 
 // The helper as the docs show it.
 function keepScrollOnResize(scroller: HTMLElement, el: HTMLElement) {
-  const nativeAnchoring =
-    CSS.supports('overflow-anchor', 'auto') &&
-    getComputedStyle(scroller).overflowAnchor !== 'none'
+  // The browser must not move it as well.
+  scroller.style.overflowAnchor = 'none'
   let height = el.getBoundingClientRect().height
   const observer = new ResizeObserver(() => {
     const rect = el.getBoundingClientRect()
     const delta = rect.height - height
     height = rect.height
-    if (nativeAnchoring || delta === 0) return
+    if (delta === 0) return
     // Only content that was entirely above the visible area.
-    if (rect.bottom - delta <= scroller.getBoundingClientRect().top) {
+    const top = Math.max(0, scroller.getBoundingClientRect().top)
+    if (rect.bottom - delta <= top) {
       scroller.scrollTop += delta
     }
   })
