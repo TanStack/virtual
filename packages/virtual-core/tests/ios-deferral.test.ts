@@ -2260,15 +2260,18 @@ test('a capped list keeps a fling 1:1 and holds a resize until the tail ends', (
 test('a released correction uses the same shift for the render and the write', () => {
   withFakeIOSUserAgent(() => {
     let top = 0
+    const scrollToFn = vi.fn(
+      (offset: number, _: unknown, list: Virtualizer) => {
+        ;(list.scrollElement as HTMLElement).scrollTop = offset
+      },
+    )
     const { v, el, scroll, touch, expireTouchTail } = makeIOSTouchVirtualizer(
       { scrollTop: 0, scrollHeight: 100_000 },
       {
         count: 10_000,
         maxScrollSize: 100_000,
         initialRect: { width: 300, height: 200 },
-        scrollToFn: (offset: number, _: unknown, list: Virtualizer) => {
-          ;(list.scrollElement as HTMLElement).scrollTop = offset
-        },
+        scrollToFn,
         onChange: (list: Virtualizer) => {
           top = list.getVirtualItems()[0]!.start
         },
@@ -2276,10 +2279,14 @@ test('a released correction uses the same shift for the render and the write', (
     )
     scroll(49_900, true)
     touch('touchstart')
-    v.resizeItem(0, 1050)
+    // More than the thumb hides (half of one of its pixels).
+    v.resizeItem(0, 10_050)
     const before = top - el.scrollTop
     touch('touchend')
+    scroll(el.scrollTop, false)
+    scrollToFn.mockClear()
     expireTouchTail()
+    expect(scrollToFn).toHaveBeenCalledTimes(1)
     expect(top - el.scrollTop).toBe(before)
   })
 })

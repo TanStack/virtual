@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import { _resetIOSDetectionForTests, Virtualizer } from '../src/index'
 import { makeMockScrollElement, withFakeIOSUserAgent } from './helpers'
-import type { VirtualizerOptions } from '../src/index'
+import type { VirtualItem, VirtualizerOptions } from '../src/index'
 
 // Lists longer than their scroll element (`maxScrollSize`). A row is where the
 // reader sees it at `start - scrollTop`, whatever the two are.
@@ -289,6 +289,31 @@ test('a wheel is followed when the cap is set late, and when the app stops its e
   v._didMount()()
   expect(el._hasListener('wheel')).toBe(false)
   expect(v['_wheelLeft']).toBeUndefined()
+})
+
+test('the thumb moves the rows of a capped list within the same range too', () => {
+  let rows: Array<VirtualItem> = []
+  const onChange = vi.fn(
+    (list: Virtualizer<HTMLDivElement, HTMLDivElement>) => {
+      rows = list.getVirtualItems()
+    },
+  )
+  const { v, el, scroll, settle } = makeLargeList({ onChange })
+  v.scrollToOffset(312_025)
+  settle()
+  const place = el.scrollTop
+  v.scrollToOffset(300_025)
+  settle()
+  // The wheel gets there first, from a place it leaves the thumb at.
+  makeWheel(el)({ deltaY: 12_000 })
+  scroll(el.scrollTop + 12_000)
+  const { range } = v
+  onChange.mockClear()
+  scroll(place)
+  expect(v.range).toEqual(range)
+  expect(onChange).toHaveBeenCalledTimes(1)
+  expect(rows[0]!.start - el.scrollTop).toBeLessThanOrEqual(0)
+  expect(rows.at(-1)!.end - el.scrollTop).toBeGreaterThanOrEqual(500)
 })
 
 // A zoom, a wheel the app prevents, one turned sideways or over a scroller in a
@@ -755,6 +780,23 @@ test('a capped list with the initialOffset of its element starts where that is',
   isMounted = true
   v._willUpdate()
   expect(v.scrollOffset).toBe(249_750)
+})
+
+test('a numeric initialOffset of a capped list is a place in the list, also where its element is', () => {
+  const el = makeMockScrollElement({
+    scrollTop: 10_000,
+    clientHeight: 500,
+    scrollHeight: 100_000,
+  })
+  let isMounted = false
+  const { v } = makeLargeList({
+    getScrollElement: () => (isMounted ? el : null),
+    initialOffset: 10_000,
+  })
+  v.getVirtualItems()
+  isMounted = true
+  v._willUpdate()
+  expect(v.scrollOffset).toBe(10_000)
 })
 
 // ─── commands ──────────────────────────────────────────────────────────────────
@@ -1270,6 +1312,21 @@ test.each([80, 30])(
     })
   },
 )
+
+test('a row that shrinks keeps a capped viewport full when nothing renders after it', () => {
+  let rows: Array<VirtualItem> = []
+  const { v, el, settle } = makeLargeList({
+    onChange: (list) => {
+      rows = list.getVirtualItems()
+    },
+  })
+  v.resizeItem(9990, 5000)
+  v.scrollToOffset(9990 * 50 + 4000)
+  settle()
+  v.resizeItem(9990, 50)
+  expect(rows.at(-1)).toMatchObject({ index: 9999 })
+  expect(rows.at(-1)!.end - el.scrollTop).toBe(500)
+})
 
 test('measure() keeps a capped viewport full when nothing renders after it', () => {
   // Direct DOM updates draw in `onChange`.

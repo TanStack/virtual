@@ -1521,12 +1521,13 @@ export class Virtualizer<
 
   // Choose the shift of a capped list for where it starts. An offset that is
   // the element's own position was read from there (without `initialOffset`, or
-  // by the one of a window list): a place on the element, not in the layout.
+  // by the one of a window list): a place on the element, not in the layout. A
+  // number the app gave is one in the layout.
   private _attachCapped = () => {
     const track = this._track()
     const at = this._readElementOffset()
     if (track === null || at === null) return
-    if (this.getScrollOffset() === at) {
+    if (this.getScrollOffset() === at && this.options.initialOffset !== at) {
       this.scrollOffset = at + track.fromElement(at)
     }
     this._holdOffset = track.fromLayout(this.getScrollOffset())
@@ -1559,6 +1560,10 @@ export class Virtualizer<
 
     const shift = this._jumpShift(kind, elementOffset, offset)
     offset += shift - this._holdOffset
+    // (The rows move, in the same range too: `maybeNotify` below has to.)
+    if (shift !== this._holdOffset) {
+      this.maybeNotify.updateDeps([isScrolling, null, null])
+    }
     this._holdOffset = shift
 
     if (kind === 'readBack') {
@@ -2999,9 +3004,11 @@ export class Virtualizer<
       // A consumer that grows the sizer synchronously inside `onChange`
       // (direct DOM updates) may never re-render when the range is
       // unchanged, so retry a clamped write here rather than only in
-      // `_willUpdate` (#1266). (Not in a shifted list: no write waits there,
-      // and looking for its end would rebuild the layout for every row.)
-      if (!this._isShifted()) this._runWaitingWrites('resize')
+      // `_willUpdate` (#1266). (In a shifted list only if `onChange` has read
+      // the new layout: looking for its end would rebuild it for every row.)
+      if (!this._isShifted() || this.pendingResizes.length === 0) {
+        this._runWaitingWrites('resize')
+      }
     } else if (!this.options.useCachedMeasurements) {
       // Measured at its estimate. The layout doesn't change, but record the
       // measurement, or a later resize is taken for the first one. A size

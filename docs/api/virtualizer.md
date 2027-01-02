@@ -345,7 +345,7 @@ const list = useVirtualizer({
 })
 ```
 
-8 million pixels works in Chromium, Firefox and WebKit, at every zoom level we tried, up to 1500%. (From about 420% Chromium makes the element shorter than that, and the list uses what it gets.) Stay well below 17.8 million: Firefox drops a taller height altogether.
+8 million pixels works in Chromium, Firefox and WebKit, at every zoom level we tried, up to 1500%. (Above a `devicePixelRatio` of about 4.2, for example at 420% zoom, Chromium makes the element shorter than that, and the list uses what it gets. Content after the list is then cut off, so with such content use 2 million.) Stay well below 17.8 million: Firefox drops a taller height altogether.
 
 Use `getTotalSize()` for the spacer and `item.start - scrollMargin` to position each row. Set `overflow: clip` on the spacer: a row past its end would extend the scroll range, and a list that loads more rows could then keep loading by itself. Use one capped list per scroll axis, with a cap many times the height (or width) of the viewport. Other content in the same scroller is scrolled at its real size.
 
