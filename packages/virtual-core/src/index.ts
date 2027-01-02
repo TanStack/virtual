@@ -1844,7 +1844,11 @@ export class Virtualizer<
     if (this.scrollOffset !== null && this.scrollOffset < 0) {
       this.scrollOffset = 0
     }
+    const unsubs = this.unsubs
     this.notify(trigger !== 'commit')
+    // The app can unmount, disable the list or change its element in
+    // `onChange`. `cleanup` starts a new `unsubs` and has dropped the hold.
+    if (this.unsubs !== unsubs) return
     // A command whose write has not been reported back yet owns the target:
     // `scrollOffset` is still the pre-command position until its read-back,
     // and a command that closes the touch tail makes a write possible with
