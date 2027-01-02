@@ -1958,7 +1958,16 @@ export class Virtualizer<
 
     const targetChanged = targetOffset !== this.scrollState.lastTargetOffset
 
-    if (!targetChanged && approxEqual(targetOffset, this.getScrollOffset())) {
+    // An offset can fall past the end as rows measure smaller. Wait for
+    // both the layout and the element: the sizer may still be catching up.
+    const landingOffset =
+      this.scrollState.index == null &&
+      targetOffset > this.getScrollOffset() &&
+      approxEqual(this.getVirtualDistanceFromEnd(), 0)
+        ? Math.min(targetOffset, this.getMaxScrollOffset())
+        : targetOffset
+
+    if (!targetChanged && approxEqual(landingOffset, this.getScrollOffset())) {
       // At the target: a travelling smooth scroll has landed, and a
       // finishing one is now an instant scroll.
       if (this.scrollState.phase === 'smooth') {
@@ -1979,10 +1988,10 @@ export class Virtualizer<
         // are delivered synchronously, so it is retired through `state`.
         const state = this.scrollState
         state.reached = true
-        if (this.getScrollOffset() !== targetOffset) {
+        if (this.getScrollOffset() !== landingOffset) {
           // A correction too small to unsettle the command can be waiting
           // for room.
-          this._writes.write(targetOffset, { clamp: 'keep' })
+          this._writes.write(landingOffset, { clamp: 'keep' })
         }
         if (this.scrollState === state) this.scrollState = null
         return

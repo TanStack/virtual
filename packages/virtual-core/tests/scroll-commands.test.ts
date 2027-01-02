@@ -3022,6 +3022,45 @@ test.each([
   },
 )
 
+test.each(['scrollToOffset', 'scrollBy'] as const)(
+  'onSettled: a smooth %s reaches the new end when rows measure smaller',
+  async (command) => {
+    const onSettled = vi.fn()
+    const { v, el, scroll, frame } = setupHandDrivenScroll()
+    v[command](4800, { behavior: 'smooth', onSettled })
+    v.resizeItem(99, 20)
+
+    // The animation has crossed the new end, but the old sizer is still drawn.
+    el.scrollTop = 4770
+    scroll(el.scrollTop, true)
+    frame()
+    await microtasks()
+    expect(onSettled).not.toHaveBeenCalled()
+
+    // The element is now at its maximum without another scroll event.
+    el.scrollHeight = v.getTotalSize()
+    v._willUpdate()
+    frame()
+    await microtasks()
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+  },
+)
+
+test('onSettled: scrollToOffset before the new sizer commits settles at the shorter end', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll()
+  v.resizeItem(0, 20)
+  v.scrollToOffset(v.getTotalSize(), { onSettled })
+  el.scrollHeight = v.getTotalSize()
+  v._willUpdate()
+  el.scrollTop = 4770
+  scroll(el.scrollTop, true)
+  frame()
+  await microtasks()
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
+
 test('onSettled: a command to where the list already is reports true without a scroll event', async () => {
   const onSettled = vi.fn()
   const { v, el, scroll, frame } = setupHandDrivenScroll()
