@@ -41,11 +41,22 @@ function createVirtualizerBase<
   // The caller's options, without the defaults core merges in: passing those
   // back would make an omitted `initialOffset` look explicit to core.
   let currentOptions = initialOptions
+  let subscribed = false
 
   // eslint-disable-next-line prefer-const
   let virtualizerWritable: Writable<
     Virtualizer<TScrollElement, TItemElement, TKey>
   >
+
+  const updateStore = () => {
+    virtualizerWritable.set(virtualizer)
+    // After Svelte has updated the DOM: `bind:this` may assign the scroll
+    // element only then, and a scroll write made before it is clamped to the
+    // old height of the list.
+    tick().then(() => {
+      if (subscribed) virtualizer._willUpdate()
+    })
+  }
 
   const setOptions = (
     options: Partial<VirtualizerOptions<TScrollElement, TItemElement, TKey>>,
@@ -63,7 +74,7 @@ function createVirtualizerBase<
         instance: Virtualizer<TScrollElement, TItemElement, TKey>,
         sync: boolean,
       ) => {
-        virtualizerWritable.set(instance)
+        updateStore()
         resolvedOptions.onChange?.(instance, sync)
       },
     })
@@ -72,17 +83,12 @@ function createVirtualizerBase<
     // but scroll position stayed the same). Without this, the store only
     // updates when onChange fires (on range change), so changes like a new
     // count that don't shift the visible range would not trigger a re-render.
-    virtualizerWritable.set(virtualizer)
+    updateStore()
   }
 
   virtualizerWritable = writable(virtualizer, () => {
+    subscribed = true
     setOptions({})
-    let subscribed = true
-    // The store is usually subscribed before `bind:this` assigns the scroll
-    // element, so read it again once Svelte has updated the DOM.
-    tick().then(() => {
-      if (subscribed) virtualizer._willUpdate()
-    })
     const cleanup = virtualizer._didMount()
     return () => {
       subscribed = false
