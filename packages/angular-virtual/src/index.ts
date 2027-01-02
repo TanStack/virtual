@@ -212,6 +212,7 @@ export function injectVirtualizer<
   > & {
     scrollElement: ElementRef<TScrollElement> | TScrollElement | undefined
   },
+  extensions?: AngularExtensionOptions,
 ): AngularVirtualizer<TScrollElement, TItemElement, TKey> {
   return injectVirtualizerBase<TScrollElement, TItemElement, TKey>(() => {
     const _options = options()
@@ -229,7 +230,7 @@ export function injectVirtualizer<
       },
       ..._options,
     }
-  })
+  }, extensions)
 }
 
 function isElementRef<T extends Element>(
@@ -249,6 +250,7 @@ export function injectWindowVirtualizer<
     | 'observeElementOffset'
     | 'scrollToFn'
   >,
+  extensions?: AngularExtensionOptions,
 ): AngularVirtualizer<Window, TItemElement, TKey> {
   return injectVirtualizerBase<Window, TItemElement, TKey>(() => {
     const resolvedOptions = options()
@@ -265,5 +267,5 @@ export function injectWindowVirtualizer<
           : 0,
       ...resolvedOptions,
     }
-  })
+  }, extensions)
 }

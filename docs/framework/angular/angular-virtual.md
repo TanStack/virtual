@@ -14,6 +14,7 @@ function injectVirtualizer<TScrollElement, TItemElement = unknown>(
     Omit<VirtualizerOptions<TScrollElement, TItemElement>, 'getScrollElement'>,
     'observeElementRect' | 'observeElementOffset' | 'scrollToFn'
   > & { scrollElement: ElementRef<TScrollElement> | TScrollElement | undefined },
+  extensions?: { injector?: Injector },
 ): AngularVirtualizer<TScrollElement, TItemElement>
 ```
 
@@ -42,7 +43,23 @@ function injectWindowVirtualizer<TItemElement = unknown>(
     | 'observeElementOffset'
     | 'scrollToFn'
   >,
+  extensions?: { injector?: Injector },
 ): AngularVirtualizer<Window, TItemElement>
 ```
 
 This function returns a window-based `AngularVirtualizer` instance configured to work with the window as the scrollElement.
+
+## Using outside an injection context
+
+Both `injectVirtualizer` and `injectWindowVirtualizer` must normally be called in an injection context (for example a field initializer or the constructor). To create a virtualizer elsewhere, such as in `ngOnInit` or inside an `afterNextRender` callback, pass an `injector` as the second argument:
+
+```ts
+private injector = inject(Injector)
+
+ngOnInit() {
+  this.virtualizer = injectVirtualizer(
+    () => ({ scrollElement: this.scrollElement(), count: 100, estimateSize: () => 35 }),
+    { injector: this.injector },
+  )
+}
+```
