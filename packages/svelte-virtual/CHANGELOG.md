@@ -1,5 +1,12 @@
 # @tanstack/svelte-virtual
 
+## 3.14.8
+
+### Patch Changes
+
+- Updated dependencies [[`e33aadb`](https://github.com/TanStack/virtual/commit/e33aadb0a3b8a42d2ecf8d86895c649cff03d90d), [`833b71a`](https://github.com/TanStack/virtual/commit/833b71ad77d1e1dff8ff2d3de4f0196d8d3bb97f), [`7946eab`](https://github.com/TanStack/virtual/commit/7946eabedff253344d4b76f8fb3f1252410ffca0), [`660b5d3`](https://github.com/TanStack/virtual/commit/660b5d304745e76b01c62a723cd1bc30058dd31e), [`f8a3e96`](https://github.com/TanStack/virtual/commit/f8a3e96cc7cbf81f48b2ae3fdaca6b70dcea48b3), [`e33a062`](https://github.com/TanStack/virtual/commit/e33a062485be01fa953d549cd7f7fbd54c842edc), [`39ecaa1`](https://github.com/TanStack/virtual/commit/39ecaa1a894a2cd3281c1bfee924c2dd4cbb2180), [`bd79012`](https://github.com/TanStack/virtual/commit/bd79012dafc59d8e0087567a8697fbeaa7fdd0e5), [`6b26f41`](https://github.com/TanStack/virtual/commit/6b26f41e6450c6ef83d0caf074f94c79840c6936)]:
+  - @tanstack/virtual-core@3.22.6
+
 ## 3.14.7
 
 ### Patch Changes
