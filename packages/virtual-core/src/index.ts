@@ -1014,7 +1014,9 @@ export class Virtualizer<
       // shifts the rows twice once that scroll event is in.
       const didSpacingChange =
         merged.paddingStart !== prevOptions.paddingStart ||
-        merged.gap !== prevOptions.gap
+        (merged.gap !== prevOptions.gap &&
+          this.scrollState?.index == null &&
+          this.pendingScrollAnchor?.kind !== 'follow')
 
       // A new `getItemKey` rebuilds the layout from the first row: sizes are
       // looked up under the new keys, and every row without a measured size
