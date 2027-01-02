@@ -1429,6 +1429,17 @@ export class Virtualizer<
   // Take the element: start at its position or write ours to it, and follow
   // its size, its scroll events and its gestures until `cleanup`.
   private _attach = (scrollElement: TScrollElement) => {
+    // `onChange` can run in the middle of this, and the app can unmount,
+    // disable the list or change its element there. `cleanup` starts a new
+    // `unsubs`: this attach is over then, and what it still subscribes ends at
+    // once.
+    const unsubs = this.unsubs
+    const attached = () => this.unsubs === unsubs
+    const follow = (unsub: void | (() => void)) => {
+      if (attached()) unsubs.push(unsub)
+      else if (unsub) unsub()
+    }
+
     this.scrollElement = scrollElement
 
     if (this.scrollElement && 'ownerDocument' in this.scrollElement) {
@@ -1482,7 +1493,7 @@ export class Virtualizer<
     })
 
     let observing = false
-    this.unsubs.push(
+    follow(
       this.options.observeElementRect(this, (rect) => {
         // A list hidden with `display: none` reports 0x0. Under
         // useCachedMeasurements keep the size it holds, or `initialRect`, so
@@ -1498,14 +1509,16 @@ export class Virtualizer<
       }),
     )
     observing = true
+    if (!attached()) return
 
-    this.unsubs.push(
+    follow(
       // Not `this._onScroll` itself: a custom observer can tell its
       // subscriptions apart by the function.
       this.options.observeElementOffset(this, (offset, isScrolling) => {
         this._onScroll(offset, isScrolling)
       }),
     )
+    if (!attached()) return
 
     // Touch event listeners (iOS-aware deferral).
     if ('addEventListener' in this.scrollElement) {
@@ -1518,6 +1531,7 @@ export class Virtualizer<
     // A row measured in `onChange` since the attach began can have recorded
     // a clamp, for the same offset.
     this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
+    if (!attached()) return
     // The rect observer has notified already; reading what follows the
     // list can change the range again.
     this._readTrailing(this._elementMaxScrollOffset())
@@ -1966,9 +1980,11 @@ export class Virtualizer<
     if (this.scrollOffset !== null && this.scrollOffset < 0) {
       this.scrollOffset = 0
     }
+    const unsubs = this.unsubs
     this.notify(trigger !== 'commit')
-    // (A capped list comes by at every rest, also if the app unmounts it then.)
-    if (this.scrollElement === null && this._isCapped()) return
+    // The app can unmount, disable the list or change its element in
+    // `onChange`. `cleanup` starts a new `unsubs` and has dropped the hold.
+    if (this.unsubs !== unsubs) return
     // A command whose write has not been reported back yet owns the target:
     // `scrollOffset` is still the pre-command position until its read-back,
     // and a command that closes the touch tail makes a write possible with
