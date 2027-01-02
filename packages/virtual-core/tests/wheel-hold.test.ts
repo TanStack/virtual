@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { _resetIOSDetectionForTests } from '../src/index'
 import { WheelHold } from '../src/wheel-hold'
-import { makeDeferralHarness } from './helpers'
+import { makeDeferralHarness, makeMockScrollElement } from './helpers'
 
 const SAFARI =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
@@ -235,6 +235,66 @@ test('WebKit: a correction with no wheel input is written at once', () => {
     const h = endAnchoredAt2000()
     h.v.resizeItem(0, 70)
     expect(h.writes).toEqual([2020])
+  })
+})
+
+test.each(['unmounts', 'disables the list', 'removes the element'])(
+  'WebKit: a hold is not written when the app %s in its `onChange`',
+  (how) => {
+    withUserAgent(SAFARI, () => {
+      const h = endAnchoredAt2000()
+      h.el._dispatch('wheel')
+      h.scroll(true, 1900)
+      h.v.resizeItem(0, 70)
+      let ended = false
+      h.v.setOptions({
+        ...h.v.options,
+        onChange: () => {
+          if (ended) return
+          ended = true
+          if (how === 'unmounts') return h.v._didMount()()
+          h.v.setOptions({
+            ...h.v.options,
+            enabled: how !== 'disables the list',
+            getScrollElement: () =>
+              how === 'removes the element' ? null : (h.el as any),
+          })
+          h.v._willUpdate()
+        },
+      })
+
+      h.expireTail()
+      expect(ended).toBe(true)
+      expect(h.writes).toEqual([])
+    })
+  },
+)
+
+test('WebKit: a hold does not cancel a smooth scroll on the element that replaced its own', () => {
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    h.el._dispatch('wheel')
+    h.scroll(true, 1900)
+    h.v.resizeItem(0, 70)
+    const next = makeMockScrollElement({ ...h.el, scrollTop: 0 })
+    const behaviors: Array<string | undefined> = []
+    h.v.setOptions({
+      ...h.v.options,
+      onChange: () => {
+        if (h.v.scrollElement === next) return
+        h.v.setOptions({
+          ...h.v.options,
+          getScrollElement: () => next,
+          scrollToFn: (_, { behavior }) => behaviors.push(behavior),
+        })
+        h.v._willUpdate()
+        h.v.scrollToIndex(50, { behavior: 'smooth' })
+      },
+    })
+
+    h.expireTail()
+    expect(h.v.scrollElement).toBe(next)
+    expect(behaviors.at(-1)).toBe('smooth')
   })
 })
 
