@@ -1274,6 +1274,7 @@ export class Virtualizer<
         this.isScrolling,
         this.range ? this.range.startIndex : null,
         this.range ? this.range.endIndex : null,
+        this._drawnShift(),
       ]
     },
     (isScrolling) => {
@@ -1286,7 +1287,8 @@ export class Virtualizer<
         this.isScrolling,
         this.range ? this.range.startIndex : null,
         this.range ? this.range.endIndex : null,
-      ] as [boolean, number | null, number | null],
+        0,
+      ] as [boolean, number | null, number | null, number],
     },
   )
 
@@ -1519,9 +1521,7 @@ export class Virtualizer<
     // The rect observer has notified already; reading what follows the
     // list can change the range again.
     this._readTrailing(this._elementMaxScrollOffset())
-    // (A shift moves the rows, in the same range too.)
-    if (this._isShifted()) this.notify(false)
-    else this.maybeNotify()
+    this.maybeNotify()
   }
 
   // Choose the shift of a capped list for where it starts. An offset that is
@@ -1568,10 +1568,6 @@ export class Virtualizer<
 
     const shift = this._jumpShift(kind, elementOffset, offset)
     offset += shift - this._holdOffset
-    // (The rows move, in the same range too: `maybeNotify` below has to.)
-    if (shift !== this._holdOffset) {
-      this.maybeNotify.updateDeps([isScrolling, null, null])
-    }
     this._holdOffset = shift
 
     if (kind === 'readBack') {
@@ -2634,7 +2630,12 @@ export class Virtualizer<
         startIndex = range.startIndex
         endIndex = range.endIndex
       }
-      this.maybeNotify.updateDeps([this.isScrolling, startIndex, endIndex])
+      this.maybeNotify.updateDeps([
+        this.isScrolling,
+        startIndex,
+        endIndex,
+        this._drawnShift(),
+      ])
       return [
         this.options.rangeExtractor,
         this.options.overscan,
@@ -3121,6 +3122,10 @@ export class Virtualizer<
       0,
     )
   }
+
+  // For `maybeNotify`: a new shift moves the rows of a capped list, in the same
+  // range too.
+  private _drawnShift = () => (this._isCapped() ? this._holdOffset : 0)
 
   // The list is longer than `maxScrollSize`.
   private _isCapped = () =>

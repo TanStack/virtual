@@ -1292,6 +1292,31 @@ test.each([true, false])(
   },
 )
 
+test.each(['start', 'end'] as const)(
+  'a capped list moved in the DOM draws its only visible row again (anchorTo: %s)',
+  (anchorTo) => {
+    let drawn: number | undefined
+    const { v, scroll, rest, reset, commit, settle } = makeLargeList({
+      anchorTo,
+      count: 100,
+      estimateSize: (i) => (i === 0 ? 20_000 : 2_000),
+      onChange: (instance) => {
+        drawn = instance.getVirtualItems()[0]?.start
+      },
+    })
+    commit()
+    scroll(4_000)
+    rest()
+    commit()
+    expect(drawn).toBeLessThan(0)
+    reset()
+    commit()
+    settle()
+    expect(v.getVirtualItems()).toHaveLength(1)
+    expect(drawn).toBe(0)
+  },
+)
+
 test.each([80, 30])(
   'the last rows measured at %ipx during a touch stay together',
   (size) => {
