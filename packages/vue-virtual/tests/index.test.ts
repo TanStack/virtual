@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { computed, createApp, effectScope, h, nextTick, shallowRef } from 'vue'
+import {
+  computed,
+  createApp,
+  effectScope,
+  h,
+  nextTick,
+  shallowRef,
+  watch,
+} from 'vue'
 import { useVirtualizer, useWindowVirtualizer } from '../src'
 import type { EffectScope } from 'vue'
 import type { Rect, VirtualizerOptions } from '../src'
@@ -125,6 +133,7 @@ describe('updates after a render', () => {
   // Ten 50px rows in a 200px element, scrolled to the end.
   function mountList(
     listOptions: Partial<VirtualizerOptions<HTMLElement, Element>> = {},
+    onSetup = () => {},
   ) {
     const items = shallowRef(Array.from({ length: 10 }, (_, i) => i))
     const scrollElement = shallowRef<HTMLElement | null>(null)
@@ -149,6 +158,7 @@ describe('updates after a render', () => {
             }
           }),
         )
+        onSetup()
         return () =>
           h('div', { ref: scrollElement }, [
             h('div', {
@@ -178,6 +188,29 @@ describe('updates after a render', () => {
       },
     }
   }
+
+  test('scrolls in a watcher that enables a list with an initialOffset', async () => {
+    const enabled = shallowRef(false)
+    const { element, virtualizer } = mountList(
+      {
+        get enabled() {
+          return enabled.value
+        },
+        initialOffset: 100,
+        scrollToFn: (offset) => {
+          const max = element.scrollHeight - element.clientHeight
+          element.scrollTop = Math.min(offset, max)
+        },
+      },
+      () => watch(enabled, () => virtualizer.value.scrollToOffset(250)),
+    )
+    await nextTick()
+
+    enabled.value = true
+    await nextTick()
+
+    expect(element.scrollTop).toBe(250)
+  })
 
   test('writes the offset of a prepend once the list has its new height', async () => {
     const writes: Array<{ offset: number; max: number }> = []
@@ -223,6 +256,185 @@ describe('updates after a render', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+test.each([
+  ['scrollToIndex', [5, { align: 'start' }], 250],
+  ['scrollToOffset', [250], 250],
+  ['scrollToEnd', [], 300],
+  ['scrollBy', [250], 250],
+] as const)(
+  '%s works in a watcher on the change that enables the list',
+  async (method, args, offset) => {
+    const enabled = shallowRef(false)
+    const element = document.createElement('div')
+    Object.defineProperties(element, {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 500 },
+    })
+    const scope = effectScope()
+
+    try {
+      scope.run(() => {
+        const virtualizer = useVirtualizer<HTMLElement, Element>(
+          computed(() => ({
+            count: 10,
+            enabled: enabled.value,
+            getScrollElement: () => element,
+            estimateSize: () => 50,
+            observeElementRect: (_, cb) => cb({ width: 100, height: 200 }),
+            scrollToFn: (top) => {
+              element.scrollTop = top
+            },
+          })),
+        )
+        watch(
+          enabled,
+          () => {
+            ;(virtualizer.value[method] as (...a: any) => void)(...args)
+          },
+          { flush: 'post' },
+        )
+      })
+
+      enabled.value = true
+      await nextTick()
+
+      expect(element.scrollTop).toBe(offset)
+    } finally {
+      scope.stop()
+    }
+  },
+)
+
+test('a scroll command after the scope is disposed does not attach the list', () => {
+  const observeElementOffset = vi.fn()
+  const scope = effectScope()
+  const virtualizer = scope.run(() =>
+    useVirtualizer<HTMLElement, Element>({
+      count: 10,
+      getScrollElement: () => document.body,
+      estimateSize: () => 50,
+      observeElementRect: (_, cb) => cb({ width: 100, height: 200 }),
+      observeElementOffset,
+      scrollToFn: () => {},
+    }),
+  )!
+  scope.stop()
+  observeElementOffset.mockClear()
+
+  virtualizer.value.scrollToOffset(100)
+
+  expect(observeElementOffset).not.toHaveBeenCalled()
+})
+
+describe('a scroll that waits for the render', () => {
+  function setup() {
+    const enabled = shallowRef(false)
+    const element = document.createElement('div')
+    Object.defineProperties(element, {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 500 },
+    })
+    const onSettled = vi.fn()
+    const scope = effectScope()
+    const virtualizer = scope.run(() =>
+      useVirtualizer<HTMLElement, Element>(
+        computed(() => ({
+          count: 10,
+          enabled: enabled.value,
+          getScrollElement: () => element,
+          estimateSize: () => 50,
+          observeElementRect: (_, cb) => cb({ width: 100, height: 200 }),
+          scrollToFn: (top) => {
+            element.scrollTop = top
+          },
+        })),
+      ),
+    )!
+    const enableAndScroll = () => {
+      enabled.value = true
+      virtualizer.value.scrollToOffset(250, { onSettled })
+    }
+    return { element, virtualizer, scope, onSettled, enableAndScroll }
+  }
+
+  test('is cancelled by cancelScroll', async () => {
+    const { element, virtualizer, scope, onSettled, enableAndScroll } = setup()
+
+    enableAndScroll()
+    virtualizer.value.cancelScroll()
+    await nextTick()
+
+    expect(element.scrollTop).toBe(0)
+    expect(onSettled).toHaveBeenCalledExactlyOnceWith(false)
+    scope.stop()
+  })
+
+  test.each([
+    ['scrollToOffset', 100],
+    ['scrollBy', 150],
+  ] as const)('runs before a newer %s', async (method, expected) => {
+    const element = shallowRef<HTMLElement | null>(null)
+    const offsets: Array<number> = []
+    const scope = effectScope()
+    const virtualizer = scope.run(() =>
+      useVirtualizer<HTMLElement, Element>({
+        count: 10,
+        getScrollElement: () => element.value,
+        estimateSize: () => 50,
+        scrollToFn: (offset) => offsets.push(offset),
+      }),
+    )!
+
+    scope.run(() => watch(element, () => virtualizer.value[method](100)))
+
+    virtualizer.value.scrollToOffset(50)
+    element.value = Object.defineProperties(document.createElement('div'), {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 500 },
+    })
+    await nextTick()
+
+    expect(offsets.at(-1)).toBe(expected)
+    scope.stop()
+  })
+
+  test('runs in order with another one', async () => {
+    const { element, virtualizer, scope, enableAndScroll } = setup()
+
+    enableAndScroll()
+    virtualizer.value.scrollBy(50)
+    await nextTick()
+
+    expect(element.scrollTop).toBe(300)
+    scope.stop()
+  })
+
+  test('runs once when a watcher of the virtualizer scrolls', async () => {
+    const { element, virtualizer, scope, enableAndScroll } = setup()
+    const onScroll = vi.fn(() => virtualizer.value.scrollToOffset(250))
+    scope.run(() => watch(virtualizer, onScroll))
+
+    enableAndScroll()
+    await nextTick()
+
+    expect(element.scrollTop).toBe(250)
+    expect(onScroll.mock.calls.length).toBeLessThan(5)
+    scope.stop()
+  })
+
+  test('calls onSettled when the scope is disposed', async () => {
+    const { element, scope, onSettled, enableAndScroll } = setup()
+    element.scrollTop = 120
+
+    enableAndScroll()
+    scope.stop()
+    await nextTick()
+
+    expect(element.scrollTop).toBe(120)
+    expect(onSettled).toHaveBeenCalledExactlyOnceWith(false)
   })
 })
 

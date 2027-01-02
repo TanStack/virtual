@@ -36,6 +36,58 @@ function useVirtualizerBase<
   const virtualizer = new Virtualizer(unref(options))
   const state = shallowRef(virtualizer)
 
+  let updatePending = false
+  const pendingScrolls: Array<{
+    run: () => void
+    onSettled?: (reached: boolean) => void
+  }> = []
+
+  // Not `state`: a watcher of the list that scrolls would run again and again.
+  const scrollQueued = shallowRef()
+
+  // The waiting scrolls run first so all scrolls keep their order.
+  const flush = () => {
+    virtualizer._willUpdate()
+    pendingScrolls.splice(0).forEach(({ run }) => run())
+  }
+
+  // A watcher of the app can scroll before the render. A list without a scroll
+  // element is not drawn yet, so the scroll waits.
+  const methods = [
+    'scrollToIndex',
+    'scrollToOffset',
+    'scrollToEnd',
+    'scrollBy',
+  ] as const
+  for (const method of methods) {
+    const scroll = virtualizer[method] as (...args: Array<any>) => void
+    virtualizer[method] = (...args: Array<any>) => {
+      if (updatePending && !virtualizer.scrollElement) {
+        pendingScrolls.push({
+          run: () => scroll(...args),
+          onSettled: args[args.length - 1]?.onSettled,
+        })
+        triggerRef(scrollQueued)
+        return
+      }
+      if (updatePending) flush()
+      scroll(...args)
+    }
+  }
+
+  // Dropped and not run: the list can have its scroll element by now.
+  const dropPendingScrolls = () => {
+    pendingScrolls.splice(0).forEach(({ onSettled }) => {
+      if (onSettled) queueMicrotask(() => onSettled(false))
+    })
+  }
+
+  const cancelScroll = virtualizer.cancelScroll
+  virtualizer.cancelScroll = () => {
+    dropPendingScrolls()
+    cancelScroll()
+  }
+
   const cleanup = virtualizer._didMount()
 
   watch(
@@ -59,6 +111,7 @@ function useVirtualizerBase<
         },
       })
 
+      updatePending = true
       triggerRef(state)
     },
     {
@@ -69,16 +122,21 @@ function useVirtualizerBase<
   // After the render: a scroll write made before it is clamped to the old
   // height of the list.
   watch(
-    state,
+    [state, scrollQueued],
     () => {
-      virtualizer._willUpdate()
+      updatePending = false
+      flush()
     },
     {
       flush: 'post',
     },
   )
 
-  onScopeDispose(cleanup)
+  onScopeDispose(() => {
+    updatePending = false
+    dropPendingScrolls()
+    cleanup()
+  })
 
   return state
 }
