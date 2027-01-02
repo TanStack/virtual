@@ -1,7 +1,11 @@
-import { describe, test, expect, beforeEach } from 'vitest'
+import { describe, test, expect, beforeEach, vi } from 'vitest'
 import { elementUpdated, fixture, html, waitUntil } from '@open-wc/testing'
 import { LitElement } from 'lit'
-import { VirtualizerController } from '../src'
+import {
+  VirtualizerController,
+  WindowVirtualizerController,
+  observeElementOffset,
+} from '../src'
 import { createRef, ref, Ref } from 'lit/directives/ref.js'
 import { repeat } from 'lit/directives/repeat.js'
 import { customElement } from 'lit/decorators.js'
@@ -185,4 +189,133 @@ test('keeps updating after the host is removed and reinserted', async () => {
     'Virtualizer did not update after the host was reattached',
   )
   expect(el.shadowRoot.querySelector('[data-index="0"]')).toBeNull()
+})
+
+@customElement('cleanup-reconnect-list')
+class CleanupReconnectList extends LitElement {
+  // Set by the test: runs once, inside the offset observer's cleanup.
+  onObserverCleanup: (() => void) | null = null
+
+  virtualizerController = new VirtualizerController<HTMLDivElement, Element>(
+    this,
+    {
+      // Not a Lit `ref`: the outer disconnect would clear it after the nested
+      // connect, which hides the controller's own behavior.
+      getScrollElement: () =>
+        this.renderRoot.querySelector<HTMLDivElement>('.scroll-container'),
+      count,
+      estimateSize: () => 50,
+      observeElementRect: (_, cb) => {
+        cb({ height, width })
+      },
+      observeElementOffset: (instance, cb) => {
+        const unsubscribe = observeElementOffset(instance, cb)
+        return () => {
+          unsubscribe?.()
+          const run = this.onObserverCleanup
+          this.onObserverCleanup = null
+          run?.()
+        }
+      },
+    },
+  )
+
+  render() {
+    const virtualizer = this.virtualizerController.getVirtualizer()
+
+    return html`
+      <div class="scroll-container">
+        ${repeat(
+          virtualizer.getVirtualItems(),
+          (virtualRow) => virtualRow.key,
+          (virtualRow) =>
+            html`<div data-index="${virtualRow.index}">
+              Row ${virtualRow.index}
+            </div>`,
+        )}
+      </div>
+    `
+  }
+}
+
+test('keeps observing when an observer cleanup reinserts the host', async () => {
+  const el = (await fixture(
+    html`<cleanup-reconnect-list></cleanup-reconnect-list>`,
+  )) as CleanupReconnectList
+  await el.updateComplete
+  await el.updateComplete
+  const virtualizer = el.virtualizerController.getVirtualizer()
+  const parent = el.parentNode
+  if (parent == null) {
+    throw new Error('host has no parent')
+  }
+  const next = el.nextSibling
+
+  // The reconnect runs inside `hostDisconnected`, before core has let go of
+  // the old scroll element.
+  let connectedDuringCleanup = false
+  el.onObserverCleanup = () => {
+    parent.insertBefore(el, next)
+    connectedDuringCleanup = el.isConnected
+  }
+  el.remove()
+  expect(connectedDuringCleanup).toBe(true)
+  await el.updateComplete
+
+  const scroller = el.renderRoot.querySelector('.scroll-container')
+  expect(virtualizer.scrollElement).toBe(scroller)
+  if (!(scroller instanceof HTMLElement)) {
+    throw new Error('scroll container was not rendered')
+  }
+  scroller.scrollTop = 1000
+  scroller.dispatchEvent(new Event('scroll'))
+
+  await waitUntil(
+    () => el.shadowRoot?.querySelector('[data-index="20"]'),
+    'Virtualizer did not update after the nested reconnect',
+  )
+  el.remove()
+})
+
+const onWindowListChange = vi.fn()
+
+@customElement('window-list')
+class WindowList extends LitElement {
+  virtualizerController = new WindowVirtualizerController(this, {
+    count,
+    estimateSize: () => 50,
+    onChange: onWindowListChange,
+  })
+}
+
+test('stops listening to the window once the host is removed', async () => {
+  const el = (await fixture(html`<window-list></window-list>`)) as WindowList
+  await el.updateComplete
+  await el.updateComplete
+  const virtualizer = el.virtualizerController.getVirtualizer()
+  const parent = el.parentNode
+  if (parent == null) {
+    throw new Error('host has no parent')
+  }
+
+  // A removed host can still update, for example when data it asked for
+  // arrives after the user navigated away. Lit runs that update, and
+  // `hostUpdated` must not attach the observers again.
+  el.remove()
+  el.requestUpdate()
+  await el.updateComplete
+  // Options set while the host is detached must not attach them either.
+  el.virtualizerController.setOptions({ count: count + 1 })
+  await el.updateComplete
+
+  onWindowListChange.mockClear()
+  window.dispatchEvent(new Event('scroll'))
+  expect(onWindowListChange).not.toHaveBeenCalled()
+  expect(virtualizer.scrollElement).toBeNull()
+
+  parent.appendChild(el)
+  await el.updateComplete
+  expect(virtualizer.scrollElement).toBe(window)
+  expect(virtualizer.options.count).toBe(count + 1)
+  el.remove()
 })

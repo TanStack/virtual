@@ -3,7 +3,7 @@
 
   let virtualListEl: HTMLDivElement
 
-  $: virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: 10000,
     getScrollElement: () => virtualListEl,
     estimateSize: () => 35,

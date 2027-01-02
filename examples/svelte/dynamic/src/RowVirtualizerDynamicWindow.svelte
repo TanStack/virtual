@@ -15,11 +15,12 @@
 
   const count = sentences.length
 
-  $: virtualizer = createWindowVirtualizer<HTMLDivElement>({
+  const virtualizer = createWindowVirtualizer<HTMLDivElement>({
     count,
-    scrollMargin: virtualListEl?.offsetTop ?? 0,
     estimateSize: () => 45,
   })
+
+  $: $virtualizer.setOptions({ scrollMargin: virtualListEl?.offsetTop ?? 0 })
 
   $: items = $virtualizer.getVirtualItems()
 

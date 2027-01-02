@@ -43,16 +43,46 @@ test('a prepend mid-flight does not abandon a smooth scrollToIndex', async ({
   // Ask for index 0 and catch the animation in flight — well clear of both
   // ends, so this asserts on a genuinely mid-scroll prepend.
   await page.click('#smooth-to-0')
+  // Check and prepend in the same frame. A second Playwright round trip
+  // can let the animation finish, in which case preserving the visible row
+  // correctly leaves us five rows (250px) below the new top.
+  await page.waitForFunction(
+    (initial) => {
+      const container = document.querySelector('#scroll-container')
+      const prepend = document.querySelector<HTMLButtonElement>('#prepend')
+      if (!container || !prepend) throw new Error('Missing prepend fixture')
+      const top = container.scrollTop
+      if (top >= initial - 1000 || top <= 500) return false
+      prepend.click()
+      return true
+    },
+    start,
+    { timeout: 5000 },
+  )
   await expect
-    .poll(() => scrollTop(page), { timeout: 5000 })
-    .toBeLessThan(start - 1000)
-  expect(await scrollTop(page)).toBeGreaterThan(500)
-
-  // History arrives while we are still moving.
-  await page.click('#prepend')
+    .poll(() =>
+      page.locator('#scroll-container').evaluate((el) => el.scrollHeight),
+    )
+    .toBe(10250)
 
   // The requested scroll should still complete. Index 0 sits at offset 0 both
   // before and after the prepend (uniform 50px rows), so the destination is
   // unambiguous: the top.
   await expect.poll(() => scrollTop(page), { timeout: 3000 }).toBeLessThan(1.01)
+})
+
+test('a prepend after smooth scrolling preserves the visible message', async ({
+  page,
+}) => {
+  await page.goto('/smooth-prepend/')
+  await waitForEnd(page)
+  await page.click('#smooth-to-0')
+  await expect.poll(() => scrollTop(page), { timeout: 5000 }).toBeLessThan(1.01)
+
+  // Unlike an in-flight prepend, a normal click here should preserve the
+  // current message, which moves down by five 50px rows.
+  await page.click('#prepend')
+  await expect
+    .poll(async () => Math.abs((await scrollTop(page)) - 250))
+    .toBeLessThan(1.01)
 })

@@ -14,7 +14,7 @@
   $: allRows =
     ($query.data && $query.data.pages.flatMap((page) => page.rows)) || []
 
-  $: virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: 0,
     getScrollElement: () => virtualListEl,
     estimateSize: () => 100,
@@ -24,6 +24,9 @@
   $: {
     $virtualizer.setOptions({
       count: $query.hasNextPage ? allRows.length + 1 : allRows.length,
+      // The list renders after the first page loads, so pass the element
+      // again once `bind:this` sets it.
+      getScrollElement: () => virtualListEl,
     })
 
     const [lastItem] = [...$virtualizer.getVirtualItems()].reverse()

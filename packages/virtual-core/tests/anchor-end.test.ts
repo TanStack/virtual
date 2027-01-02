@@ -445,7 +445,7 @@ test.each([
   } else {
     expect(scrollToFn).toHaveBeenCalledTimes(1)
     expect(scrollToFn.mock.calls[0]![0]).toBe(target)
-    expect(scrollToFn.mock.calls[0]![1].behavior).toBeUndefined()
+    expect(scrollToFn.mock.calls[0]![1].behavior).toBe('instant')
   }
 })
 
@@ -490,6 +490,80 @@ test('anchorTo:end stays pinned across consecutive resizes when the scrollTop wr
   expect(scrollToFn).toHaveBeenCalledTimes(1)
   expect(scrollToFn.mock.calls[0]![0]).toBe(120)
   expect(scrollToFn.mock.calls[0]![1].adjustments).toBe(80)
+})
+
+test('anchorTo:end follows several resizes at the end without rebuilding the layout for each', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 800,
+  })
+  const built = (virtualizer as any).builtItemSizeCacheVersion
+
+  virtualizer.resizeItem(17, 70)
+  virtualizer.resizeItem(18, 60)
+  virtualizer.resizeItem(19, 90)
+
+  // Each growth at the end is followed by its own delta, and the end is read
+  // from the pending resizes instead of a rebuilt layout.
+  expect((virtualizer as any).builtItemSizeCacheVersion).toBe(built)
+  expect(scrollToFn.mock.calls.map(([, o]) => o.adjustments)).toEqual([
+    20, 10, 40,
+  ])
+  expect(virtualizer.getTotalSize()).toBe(1070)
+})
+
+test('anchorTo:end follows a resize at the end when the custom predicate reads the total size', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 800,
+  })
+  // Reading the total size rebuilds the layout with the pending resizes.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (_item, _d, v) => {
+    v.getTotalSize()
+    return false
+  }
+
+  virtualizer.resizeItem(17, 30)
+  virtualizer.resizeItem(18, 60)
+
+  expect(scrollToFn.mock.calls.map(([, o]) => o.adjustments)).toEqual([-20, 10])
+  expect(virtualizer.scrollOffset).toBe(790)
+})
+
+test('anchorTo:end compares a first measurement with the row start after an earlier correction', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer } = createChatVirtualizer({ messages, offset: 300 })
+
+  // Row 5 (250..300) is above the fold: its growth moves the offset to 330.
+  virtualizer.resizeItem(5, 80)
+  expect(virtualizer.scrollOffset).toBe(330)
+  // Row 6 now starts at 330, at the fold, so its shrink is not compensated.
+  virtualizer.resizeItem(6, 40)
+  expect(virtualizer.scrollOffset).toBe(330)
+})
+
+test('anchorTo:end keeps the row at the offset when rows are prepended before a pending resize is built', () => {
+  const messages = Array.from({ length: 20 }, (_, i) => ({ id: `m-${i}` }))
+  const { virtualizer, scrollToFn } = createChatVirtualizer({
+    messages,
+    offset: 400,
+  })
+  const readingKey = virtualizer.getVirtualItemForOffset(400)!.key
+  virtualizer.getVirtualItems()
+
+  // A row above the viewport grows (the offset follows it to 430), and the
+  // next render prepends two rows. The stable key callback already returns
+  // the new keys.
+  virtualizer.resizeItem(2, 80)
+  expect(virtualizer.scrollOffset).toBe(430)
+  messages.unshift({ id: 'new-1' }, { id: 'new-0' })
+  virtualizer.setOptions({ ...virtualizer.options, count: messages.length })
+  virtualizer._willUpdate()
+
+  expect(scrollToFn.mock.calls.at(-1)?.[0]).toBe(530)
+  expect(virtualizer.getVirtualItemForOffset(530)?.key).toBe(readingKey)
 })
 
 test('anchorTo:end does not follow streaming growth when user is away from end', () => {
@@ -791,7 +865,7 @@ test('#1266: a consumer that grows the sizer synchronously in onChange gets the 
   expect(scrollToFn).toHaveBeenCalledTimes(2)
   expect(scrollToFn.mock.calls[0]![1].adjustments).toBe(70)
   expect(scrollToFn.mock.calls[1]![0]).toBe(200)
-  expect(virtualizer['_clampedAdjustment']).toBeNull()
+  expect(virtualizer['_writes'].clamped).toBeNull()
 })
 
 test('#1258: both retry sites firing in one sync pass write exactly once', () => {
@@ -814,7 +888,7 @@ test('#1258: both retry sites firing in one sync pass write exactly once', () =>
 
   expect(scrollToFn).toHaveBeenCalledTimes(2)
   expect(scrollToFn.mock.calls[1]![0]).toBe(200)
-  expect(virtualizer['_clampedAdjustment']).toBeNull()
+  expect(virtualizer['_writes'].clamped).toBeNull()
 })
 
 test('#1258: a partially grown sizer re-issues and stays pending until the target fits', () => {
@@ -827,28 +901,28 @@ test('#1258: a partially grown sizer re-issues and stays pending until the targe
   virtualizer._willUpdate()
   expect(scrollToFn).toHaveBeenCalledTimes(2)
   expect(scrollToFn.mock.calls[1]![0]).toBe(200)
-  expect(virtualizer['_clampedAdjustment']).toEqual({
+  expect(virtualizer['_writes'].clamped).toEqual({
     target: 200,
     maxAtWrite: 160,
   })
 
   // The browser clamps that write to the new max; its read-back keeps it pending.
   emitScroll(160)
-  expect(virtualizer['_clampedAdjustment']).not.toBeNull()
+  expect(virtualizer['_writes'].clamped).not.toBeNull()
   ;(scrollElement as any).scrollHeight = 400
   virtualizer._willUpdate()
   expect(scrollToFn).toHaveBeenCalledTimes(3)
   expect(scrollToFn.mock.calls[2]![0]).toBe(200)
-  expect(virtualizer['_clampedAdjustment']).toBeNull()
+  expect(virtualizer['_writes'].clamped).toBeNull()
 })
 
 test('#1258: cleanup drops a pending clamped write', () => {
   const { virtualizer } = clampedGrowthSetup()
-  expect(virtualizer['_clampedAdjustment']).not.toBeNull()
+  expect(virtualizer['_writes'].clamped).not.toBeNull()
 
   virtualizer['cleanup']()
 
-  expect(virtualizer['_clampedAdjustment']).toBeNull()
+  expect(virtualizer['_writes'].clamped).toBeNull()
 })
 
 // ─── A list that fits the viewport, its offset moved where nothing records it ─

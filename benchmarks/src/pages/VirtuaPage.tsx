@@ -7,6 +7,7 @@ import {
   registerHarness,
 } from '../lib/harness'
 import { makeDataset } from '../lib/dataset'
+import { HeavyRow } from '../lib/heavyRow'
 import type { ScenarioInput } from '../scenarios/types'
 
 interface Props {
@@ -30,7 +31,9 @@ export function VirtuaPage({ scenario }: Props) {
 
   useEffect(() => {
     registerHarness({
-      getScrollContainer: () => hostRef.current,
+      // VList scrolls its own root element, not the host.
+      getScrollContainer: () =>
+        (hostRef.current?.firstElementChild as HTMLElement | null) ?? null,
       scrollToIndex: (i, opts) =>
         ref.current?.scrollToIndex(i, {
           align: opts?.align ?? 'start',
@@ -66,13 +69,12 @@ export function VirtuaPage({ scenario }: Props) {
         ref={ref}
         style={{ height: '100%' }}
         data={items}
-        item={({
-          data,
-          index,
-        }: {
-          data: (typeof items)[number]
-          index: number
-        }) => (
+        onScroll={() => {
+          // VList doesn't expose visible range directly; mark progress.
+          measuredSet.current.add(measuredSet.current.size)
+        }}
+      >
+        {(data, index) => (
           <div
             data-index={index}
             className={'item ' + (index % 2 === 0 ? 'even' : '')}
@@ -80,14 +82,14 @@ export function VirtuaPage({ scenario }: Props) {
               minHeight: scenario.dynamic ? undefined : scenario.itemSize,
             }}
           >
-            {data.text}
+            {scenario.heavy ? (
+              <HeavyRow item={data} index={index} />
+            ) : (
+              data.text
+            )}
           </div>
         )}
-        onScroll={() => {
-          // VList doesn't expose visible range directly; mark progress.
-          measuredSet.current.add(measuredSet.current.size)
-        }}
-      />
+      </VList>
     </div>
   )
 }

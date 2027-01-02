@@ -10,6 +10,98 @@ export class Virtualizer<TScrollElement = unknown, TItemElement = unknown> {
 }
 ```
 
+### Using the core without a framework
+
+With `@tanstack/virtual-core` alone, you do what an adapter does for you: pass the DOM functions, attach the virtualizer to its scroll element, and render again on `onChange`. The scroll element needs a fixed size and `overflow: auto`, and the element that holds the rows needs `position: relative`:
+
+```html
+<div id="scroller" style="height: 400px; overflow: auto">
+  <div id="sizer" style="position: relative; width: 100%"></div>
+</div>
+```
+
+```ts
+import {
+  Virtualizer,
+  elementScroll,
+  observeElementOffset,
+  observeElementRect,
+} from '@tanstack/virtual-core'
+
+const scrollElement = document.querySelector<HTMLDivElement>('#scroller')!
+const sizer = document.querySelector<HTMLDivElement>('#sizer')!
+
+const virtualizer = new Virtualizer<HTMLDivElement, HTMLDivElement>({
+  count: 10000,
+  getScrollElement: () => scrollElement,
+  estimateSize: () => 35,
+  observeElementRect,
+  observeElementOffset,
+  scrollToFn: elementScroll,
+  onChange: () => render(),
+})
+
+function render() {
+  sizer.style.height = `${virtualizer.getTotalSize()}px`
+  sizer.replaceChildren(
+    ...virtualizer.getVirtualItems().map((item) => {
+      const row = document.createElement('div')
+      row.textContent = `Row ${item.index}`
+      row.style.position = 'absolute'
+      row.style.top = '0'
+      row.style.width = '100%'
+      row.style.height = `${item.size}px`
+      row.style.transform = `translateY(${item.start}px)`
+      return row
+    }),
+  )
+}
+
+const cleanup = virtualizer._didMount()
+virtualizer._willUpdate()
+render()
+
+// When the list is removed:
+// cleanup()
+```
+
+`_willUpdate()` attaches the virtualizer to the element that `getScrollElement` returns: it reads the element's size and scroll offset and starts to observe them. Until it runs, the virtualizer has no viewport size and `getVirtualItems()` returns an empty array. Call it again if `getScrollElement` can return a different element. The function that `_didMount()` returns removes the listeners and observers.
+
+For a window scroller, use `observeWindowRect`, `observeWindowOffset`, and `windowScroll`, with `getScrollElement: () => window`, and remove the fixed `height` and `overflow` from `#scroller` so the page scrolls instead.
+
+#### Dynamic row sizes
+
+Don't set a fixed `height` on the row. Set `data-index` on each row, and after the rows are in the DOM, pass each one to `virtualizer.measureElement(row)`. A measurement that changes a size calls `onChange` before the loop ends, so don't render from it while you measure. Render again after the loop instead, until a pass changes no size. A row the virtualizer already measured doesn't change, so this stops when no new row comes into the range. Declare the flags before `_willUpdate()` runs, because it calls `onChange` right away:
+
+```ts
+let measuring = false
+let sizeChanged = false
+
+// In the options:
+// onChange: () => (measuring ? (sizeChanged = true) : render()),
+
+function render() {
+  sizer.style.height = `${virtualizer.getTotalSize()}px`
+  const rows = virtualizer.getVirtualItems().map((item) => {
+    const row = document.createElement('div')
+    row.dataset.index = String(item.index)
+    row.textContent = `Row ${item.index}`
+    row.style.position = 'absolute'
+    row.style.top = '0'
+    row.style.width = '100%'
+    row.style.transform = `translateY(${item.start}px)`
+    return row
+  })
+  sizer.replaceChildren(...rows)
+
+  measuring = true
+  sizeChanged = false
+  rows.forEach((row) => virtualizer.measureElement(row))
+  measuring = false
+  if (sizeChanged) render()
+}
+```
+
 ## Required Options
 
 ### `count`
@@ -147,6 +239,8 @@ initialOffset?: number | ((instance: Virtualizer<TScrollElement, TItemElement>) 
 
 The position where the list is scrolled to on render. This is useful if you are rendering the virtualizer in a SSR environment or are conditionally rendering the virtualizer. A function is passed the virtualizer instance, and must not call methods that read the scroll offset, such as `getVirtualItems`.
 
+When it is not set, the virtualizer starts at the position the scroll element already has when it attaches, so mounting into an element that is already scrolled does not move it. An explicit `initialOffset` is written even when the element is scrolled.
+
 ### `getItemKey`
 
 ```tsx
@@ -183,7 +277,7 @@ This function receives visible range indexes and should return array of indexes 
 ```tsx
 scrollToFn?: (
   offset: number,
-  options: { adjustments?: number; behavior?: 'auto' | 'smooth' },
+  options: { adjustments?: number; behavior?: 'auto' | 'smooth' | 'instant' },
   instance: Virtualizer<TScrollElement, TItemElement>,
 ) => void
 ```
@@ -408,9 +502,7 @@ The implementation of this option is driven by the need for a reliable mechanism
 useScrollendEvent: boolean
 ```
 
-Determines whether to use the native scrollend event to detect when scrolling has stopped. If set to false, a debounced fallback is used to reset the isScrolling instance property after isScrollingResetDelay milliseconds. The default value is `false`. 
-
-The implementation of this option is driven by the need for a reliable mechanism to handle scrolling behavior across different browsers. Until all browsers uniformly support the scrollEnd event.
+When enabled, the virtualizer listens for the native `scrollend` event on the scroll target. If the target does not support `scrollend` or this option is disabled, the virtualizer resets `isScrolling` after `isScrollingResetDelay` milliseconds without a scroll event. The default value is `false`.
 
 ### `isRtl`
 
@@ -465,11 +557,24 @@ useCachedMeasurements?: boolean
 
 When enabled, the default `measureElement` implementation skips DOM measurement and returns the previously cached size for each item (falling back to `estimateSize` if no cached size exists).
 
-This is useful when the virtualized list is temporarily hidden (e.g. via `display: none` on a parent element). Without this option, the ResizeObserver fires with size `0` for all items when hidden, resetting all measurements. When the list becomes visible again, items may need to be re-measured, which can cause layout shifts.
+While enabled, the virtualizer also ignores every size the scroll element reports and keeps the size it holds: the last measured one, or `initialRect` if it has none, the same way items keep their cached size or `estimateSize`.
 
-**Usage:** Toggle this option to `true` before hiding the list and back to `false` when showing it. The ResizeObserver remains attached, so real measurements resume automatically when the flag is turned off and elements become visible again.
+This is useful when the virtualized list is temporarily hidden (e.g. via `display: none` on a parent element, like an inactive tab). Without this option, the ResizeObserver reports size `0` for the scroll element and all items when hidden, which unmounts the items and resets all measurements. When the list becomes visible again, items are rendered and measured again, which can cause layout shifts.
 
-> ⚠️ This option only affects the default `measureElement`. If you provide a custom `measureElement`, you are responsible for handling this case yourself.
+**Usage:** turning the option on and off at the right time is up to you:
+
+- Turn it on in the same update that hides the list, and off in the same update that shows it.
+- Sizes reported while the option is on are dropped, not applied later. A ResizeObserver reports a size only when it changes, so if you turn the option off after the list is shown, the virtualizer keeps the old sizes until the next resize.
+- A list that mounts with the option on has no measured size, so it uses `initialRect`. Set it if the list should render items; with the default (`0` x `0`) it renders nothing until the option is off and the next resize comes.
+
+```tsx
+const virtualizer = useVirtualizer({
+  // ...
+  useCachedMeasurements: tab !== currentTab,
+})
+```
+
+> ⚠️ For items, this option only affects the default `measureElement`. If you provide a custom `measureElement`, you are responsible for handling this case yourself.
 
 ## Virtualizer Instance
 

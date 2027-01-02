@@ -13,6 +13,7 @@ import {
 } from '../lib/harness'
 import { makeDataset, type Item } from '../lib/dataset'
 import type { ScenarioInput } from '../scenarios/types'
+import { HeavyRow } from '../lib/heavyRow'
 
 interface Props {
   scenario: ScenarioInput
@@ -22,8 +23,9 @@ function Row({
   index,
   style,
   items,
+  heavy,
   ariaAttributes,
-}: RowComponentProps<{ items: Item[] }>) {
+}: RowComponentProps<{ items: Item[]; heavy: boolean }>) {
   const item = items[index]!
   return (
     <div
@@ -32,7 +34,7 @@ function Row({
       style={style}
       {...ariaAttributes}
     >
-      {item.text}
+      {heavy ? <HeavyRow item={item} index={index} /> : item.text}
     </div>
   )
 }
@@ -49,7 +51,7 @@ export function WindowPage({ scenario }: Props) {
   )
 
   const hostRef = useRef<HTMLDivElement>(null)
-  const listRef = useListRef()
+  const listRef = useListRef(null)
   const dynamic = useDynamicRowHeight({ defaultRowHeight: scenario.itemSize })
 
   useEffect(() => {
@@ -83,11 +85,11 @@ export function WindowPage({ scenario }: Props) {
 
   return (
     <div ref={hostRef} className="scroll-host" data-bench-scroll-host="window">
-      <List<{ items: Item[] }>
+      <List<{ items: Item[]; heavy: boolean }>
         listRef={listRef}
         rowComponent={Row}
         rowCount={items.length}
-        rowProps={{ items }}
+        rowProps={{ items, heavy: !!scenario.heavy }}
         rowHeight={scenario.dynamic ? dynamic : scenario.itemSize}
         defaultHeight={600}
         style={{ height: '100%', width: '100%' }}

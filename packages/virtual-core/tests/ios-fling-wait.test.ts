@@ -182,6 +182,28 @@ test('iOS 27: an element let go of while the fling stops gets its overflow back 
   expect(h.writes).toEqual([])
 })
 
+test('iOS 27: a fling on an element taken back while the last one stops is stopped as well', () => {
+  const h = flingWithStyle()
+  h.run(() => {
+    h.v.scrollToEnd()
+    h.v._didMount()()
+    h.v._willUpdate()
+  })
+  h.touch('touchstart')
+  h.run(() => h.scroll(true, 1510))
+  h.touch('touchend')
+  h.writes.length = 0
+  h.run(() => {
+    h.scroll(true, 1400)
+    h.v.scrollToEnd()
+    expect(h.overflow()).toBe('hidden important')
+    h.frame()
+    h.frame()
+  })
+  expect(h.overflow()).toBe('auto important')
+  expect(h.writes).toEqual([4800])
+})
+
 test('iOS 27: a finger down while the fling stops keeps its gesture, and the command waits for it to lift', () => {
   const h = flingWithStyle()
   h.run(() => {

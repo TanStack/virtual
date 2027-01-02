@@ -311,6 +311,73 @@ const DirectRows = React.memo(function DirectRows({
   )
 })
 
+test.each(['transform', 'position'] as const)(
+  'directDomUpdates handles RTL list growth and direction changes in %s mode',
+  (mode) => {
+    function List({ count, rtl = true }: { count: number; rtl?: boolean }) {
+      const ref = React.useRef<HTMLDivElement>(null)
+      const virtualizer = useVirtualizer({
+        count,
+        horizontal: true,
+        isRtl: rtl,
+        directDomUpdates: true,
+        directDomUpdatesMode: mode,
+        scrollMargin: 10,
+        getScrollElement: () => ref.current,
+        observeElementRect: (_, cb) => cb({ width: 200, height: 50 }),
+        estimateSize: () => 50,
+        measureElement: () => 50,
+      })
+
+      return (
+        <div dir={rtl ? 'rtl' : 'ltr'} ref={ref}>
+          <div
+            ref={virtualizer.containerRef}
+            style={{ position: 'relative', minWidth: '100%' }}
+          >
+            {virtualizer.getVirtualItems().map((item) => (
+              <div
+                key={item.key}
+                data-index={item.index}
+                data-testid={`item-${item.index}`}
+                ref={virtualizer.measureElement}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  ...(mode === 'transform' && { [rtl ? 'right' : 'left']: 0 }),
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )
+    }
+
+    const position =
+      mode === 'position'
+        ? { right: '50px' }
+        : { transform: 'translate3d(-50px, 0, 0)' }
+    const { rerender } = render(<List count={3} />)
+    expect(screen.getByTestId('item-1')).toHaveStyle(position)
+    rerender(<List count={10} />)
+    const item = screen.getByTestId('item-1')
+    expect(item).toHaveStyle(position)
+
+    rerender(<List count={10} rtl={false} />)
+    expect(screen.getByTestId('item-1')).toBe(item)
+    expect(item.style.right).toBe('')
+    expect(item).toHaveStyle(
+      mode === 'position'
+        ? { left: '50px' }
+        : { transform: 'translate3d(50px, 0, 0)' },
+    )
+    rerender(<List count={10} />)
+    expect(screen.getByTestId('item-1')).toBe(item)
+    expect(item.style.left).toBe('')
+    expect(item).toHaveStyle(position)
+  },
+)
+
 test('directDomUpdates positions a row a child mounts without the owner', () => {
   let setVisible: (visible: boolean) => void = () => {}
 
@@ -330,6 +397,37 @@ test('directDomUpdates positions a row a child mounts without the owner', () => 
   })
   expect(screen.queryByTestId('item-2')).not.toBeInTheDocument()
 
+  act(() => setVisible(true))
+
+  expect(screen.getByTestId('item-2')).toHaveStyle({
+    transform: 'translate3d(0, 100px, 0)',
+  })
+})
+
+test('directDomUpdates positions a late row with the same held correction as its neighbors', () => {
+  let setVisible: (visible: boolean) => void = () => {}
+  let list!: ReactVirtualizer<HTMLDivElement, HTMLDivElement>
+  render(
+    <DirectList>
+      {(virtualizer) => {
+        list = virtualizer
+        return (
+          <DirectRows
+            virtualizer={virtualizer}
+            show={(set) => (setVisible = set)}
+          />
+        )
+      }}
+    </DirectList>,
+  )
+
+  // While overscrolled, a correction shifts the rendered rows together.
+  act(() => {
+    list.scrollElement!.scrollTop = -1
+    list.scrollElement!.dispatchEvent(new Event('scroll'))
+    list.shouldAdjustScrollPositionOnItemSizeChange = () => true
+    list.resizeItem(0, 80)
+  })
   act(() => setVisible(true))
 
   expect(screen.getByTestId('item-2')).toHaveStyle({
@@ -441,5 +539,52 @@ test('useWindowVirtualizer seeds a horizontal list from window.scrollX', () => {
       scrollX: { configurable: true, value: 0 },
       scrollY: { configurable: true, value: 0 },
     })
+  }
+})
+
+test('useWindowVirtualizer keeps a scroll reset made between StrictMode mounts', () => {
+  // Next.js scrolls the window to the top once after a navigation commits,
+  // in a layout effect of a parent. StrictMode then runs the list's effects
+  // again, and the reattach must not write the old scrollY back (#646).
+  let scrollY = 3000
+  Object.defineProperty(window, 'scrollY', {
+    configurable: true,
+    get: () => scrollY,
+  })
+  const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(((
+    options: ScrollToOptions,
+  ) => {
+    scrollY = options.top ?? scrollY
+  }) as typeof window.scrollTo)
+
+  function List() {
+    const virtualizer = useWindowVirtualizer({
+      count: 1000,
+      estimateSize: () => 50,
+    })
+    return <div style={{ height: virtualizer.getTotalSize() }} />
+  }
+
+  function Page() {
+    const reset = React.useRef(false)
+    React.useLayoutEffect(() => {
+      if (reset.current) return
+      reset.current = true
+      window.scrollTo({ top: 0 })
+    }, [])
+    return <List />
+  }
+
+  try {
+    render(
+      <React.StrictMode>
+        <Page />
+      </React.StrictMode>,
+    )
+
+    expect(scrollY).toBe(0)
+  } finally {
+    scrollTo.mockRestore()
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
   }
 })

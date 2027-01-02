@@ -13,7 +13,7 @@
     .fill(true)
     .map(() => faker.lorem.sentence(randomNumber(20, 70)))
 
-  $: virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     horizontal: true,
     count: sentences.length,
     getScrollElement: () => virtualListEl,

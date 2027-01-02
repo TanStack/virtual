@@ -1063,6 +1063,249 @@ test('iOS Phase 1: scroll-element swap does not replay a stale deferred adjustme
   })
 })
 
+test('iOS Phase 1: reattaching the same element keeps a held correction', () => {
+  withFakeIOSUserAgent(() => {
+    const scrollToFn = vi.fn()
+    const el = makeMockScrollElement({
+      scrollTop: 100,
+      scrollLeft: 0,
+      scrollHeight: 500,
+      clientHeight: 200,
+      offsetHeight: 200,
+      ownerDocument: {
+        defaultView: {
+          setTimeout: globalThis.setTimeout.bind(globalThis),
+          clearTimeout: globalThis.clearTimeout.bind(globalThis),
+        },
+      },
+    })
+    let attached: any = el
+    // Like the real observer: it reports scroll events, not the subscribe.
+    let report: (offset: number, isScrolling: boolean) => void = () => {}
+    const v = new Virtualizer({
+      count: 10,
+      estimateSize: () => 50,
+      getScrollElement: () => attached,
+      scrollToFn,
+      observeElementRect: () => {},
+      observeElementOffset: (_inst, cb) => {
+        report = cb
+        return () => {}
+      },
+      initialOffset: 100,
+    })
+    v._willUpdate()
+    v['getMeasurements']()
+    // The user scrolls on from the mount position.
+    el.scrollTop = 200
+    report(200, false)
+
+    // A resize above the viewport during a touch is held: the element stays
+    // at 200 and the virtualizer tracks 250 to keep the same row on screen.
+    dispatchTouchEvent(el, 'touchstart')
+    v.resizeItem(0, 100)
+    expect(v['_holdOffset']).toBe(50)
+    expect(v.scrollOffset).toBe(250)
+
+    // Detached and attached again before the hold is written: the element
+    // did not move, so the virtualizer writes the corrected position.
+    attached = null
+    v._willUpdate()
+    attached = el
+    scrollToFn.mockClear()
+    v._willUpdate()
+    expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([250])
+  })
+})
+
+test('iOS Phase 1: reattaching keeps a held correction after a written one', () => {
+  withFakeIOSUserAgent(() => {
+    const el = makeMockScrollElement({
+      scrollTop: 100,
+      scrollLeft: 0,
+      scrollHeight: 500,
+      clientHeight: 200,
+      offsetHeight: 200,
+      ownerDocument: {
+        defaultView: {
+          setTimeout: globalThis.setTimeout.bind(globalThis),
+          clearTimeout: globalThis.clearTimeout.bind(globalThis),
+        },
+      },
+    })
+    let attached: any = el
+    // Lands the write on the element; its scroll event comes later.
+    const scrollToFn = vi.fn(
+      (offset: number, { adjustments = 0 }: { adjustments?: number }) => {
+        el.scrollTop = offset + adjustments
+      },
+    )
+    let report: (offset: number, isScrolling: boolean) => void = () => {}
+    const v = new Virtualizer({
+      count: 10,
+      estimateSize: () => 50,
+      getScrollElement: () => attached,
+      scrollToFn,
+      observeElementRect: () => {},
+      observeElementOffset: (_inst, cb) => {
+        report = cb
+        return () => {}
+      },
+      initialOffset: 100,
+    })
+    v._willUpdate()
+    v['getMeasurements']()
+    report(100, false)
+
+    // A resize above the viewport with no touch is written: the element
+    // moves to 150, and its scroll event has not arrived yet.
+    v.resizeItem(0, 100)
+    const [offset, { adjustments }] = scrollToFn.mock.calls.at(-1)!
+    expect(offset + adjustments).toBe(150)
+    expect(el.scrollTop).toBe(150)
+
+    // The next one comes during a touch and is held.
+    dispatchTouchEvent(el, 'touchstart')
+    v.resizeItem(1, 100)
+    expect(v['_holdOffset']).toBe(50)
+    expect(v.scrollOffset).toBe(200)
+
+    // The element is where the last write put it, so the reattach writes the
+    // held position.
+    attached = null
+    v._willUpdate()
+    attached = el
+    scrollToFn.mockClear()
+    v._willUpdate()
+    expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([200])
+  })
+})
+
+test('iOS Phase 1: reattaching keeps a prepend anchor held at the commit', () => {
+  withFakeIOSUserAgent(() => {
+    const scrollToFn = vi.fn()
+    const el = makeMockScrollElement({
+      scrollTop: 200,
+      scrollLeft: 0,
+      scrollHeight: 500,
+      clientHeight: 200,
+      offsetHeight: 200,
+      ownerDocument: {
+        defaultView: {
+          setTimeout: globalThis.setTimeout.bind(globalThis),
+          clearTimeout: globalThis.clearTimeout.bind(globalThis),
+        },
+      },
+    })
+    let attached: any = el
+    let report: (offset: number, isScrolling: boolean) => void = () => {}
+    let ids = Array.from({ length: 10 }, (_, i) => i)
+    const options = () => ({
+      count: ids.length,
+      estimateSize: () => 50,
+      getItemKey: (index: number) => ids[index]!,
+      getScrollElement: () => attached,
+      scrollToFn,
+      observeElementRect: (_inst: any, cb: (rect: any) => void) => {
+        cb({ width: 100, height: 200 })
+        return () => {}
+      },
+      observeElementOffset: (_inst: any, cb: typeof report) => {
+        report = cb
+        return () => {}
+      },
+      initialOffset: 200,
+      anchorTo: 'end' as const,
+    })
+    const v = new Virtualizer(options())
+    v._willUpdate()
+    v.getVirtualItems()
+    report(200, false)
+
+    // 8 rows prepended while the element is writable: the anchor moves the
+    // offset to 600, past the element's max (300) until the sizer grows.
+    ids = [...Array.from({ length: 8 }, (_, i) => 100 + i), ...ids]
+    v.setOptions(options())
+    v.getVirtualItems()
+    // A touch starts before the commit, so the anchor is held, not written.
+    dispatchTouchEvent(el, 'touchstart')
+    scrollToFn.mockClear()
+    v._willUpdate()
+    expect(scrollToFn).not.toHaveBeenCalled()
+    expect(v.scrollOffset).toBe(600)
+
+    // The element is still at 200, where it was last seen: the reattach
+    // writes the anchored offset.
+    attached = null
+    v._willUpdate()
+    attached = el
+    v._willUpdate()
+    expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([600])
+  })
+})
+
+test('iOS Phase 1: reattaching keeps a held correction after a write the drag ignored', () => {
+  withFakeIOSUserAgent(() => {
+    const el = makeMockScrollElement({
+      scrollTop: 100,
+      scrollLeft: 0,
+      scrollHeight: 1000,
+      clientHeight: 200,
+      offsetHeight: 200,
+      ownerDocument: {
+        defaultView: {
+          setTimeout: globalThis.setTimeout.bind(globalThis),
+          clearTimeout: globalThis.clearTimeout.bind(globalThis),
+          requestAnimationFrame: () => 1,
+          cancelAnimationFrame: () => {},
+        },
+      },
+    })
+    let attached: any = el
+    // iOS ignores writes while a finger drags the content.
+    const scrollToFn = vi.fn()
+    let report: (offset: number, isScrolling: boolean) => void = () => {}
+    const v = new Virtualizer({
+      count: 20,
+      estimateSize: () => 50,
+      getScrollElement: () => attached,
+      scrollToFn,
+      observeElementRect: () => {},
+      observeElementOffset: (_inst, cb) => {
+        report = cb
+        return () => {}
+      },
+      initialOffset: 100,
+    })
+    v._willUpdate()
+    v['getMeasurements']()
+    report(100, false)
+
+    // The finger drags the content to 120, and a resize above the viewport
+    // is held: the virtualizer tracks 170.
+    dispatchTouchEvent(el, 'touchstart')
+    el.scrollTop = 120
+    report(120, true)
+    v.resizeItem(0, 100)
+    expect(v['_holdOffset']).toBe(50)
+    expect(v.scrollOffset).toBe(170)
+    // An instant command during the drag writes, and iOS ignores it.
+    v.scrollToOffset(300)
+    expect(scrollToFn).toHaveBeenLastCalledWith(250, expect.anything(), v)
+    expect(el.scrollTop).toBe(120)
+
+    // The element is still where the drag left it: the reattach writes the
+    // held position.
+
+    attached = null
+    v._willUpdate()
+    attached = el
+    scrollToFn.mockClear()
+    v._willUpdate()
+    expect(scrollToFn.mock.calls.map((call) => call[0])).toEqual([170])
+  })
+})
+
 test('iOS Phase 1: scroll-element swap mid-touch does not strand the `down` phase', () => {
   withFakeIOSUserAgent(() => {
     const mockWindow = {
@@ -1144,7 +1387,7 @@ test('Phase 2a: browser-rounded scrollTop after self-write is reconciled to inte
 
   // Simulate a self-write to 123.5 (subpixel target).
   v.scrollToOffset(123.5, { behavior: 'auto' })
-  expect(v['pendingWrite']?.target ?? null).toBe(123.5)
+  expect(v['_writes'].pending?.target ?? null).toBe(123.5)
 
   // Browser fires a scroll event reporting 123 (integer-rounded).
   scrollCallback!(123, false)
@@ -1152,7 +1395,7 @@ test('Phase 2a: browser-rounded scrollTop after self-write is reconciled to inte
   // We should have reconciled the offset back to the intended 123.5,
   // not stored the browser's rounded 123.
   expect(v.scrollOffset).toBe(123.5)
-  expect(v['pendingWrite']?.target ?? null).toBeNull()
+  expect(v['_writes'].pending?.target ?? null).toBeNull()
 })
 
 test('Phase 2a: user-initiated scroll (large delta) is NOT reconciled to intended value', () => {
@@ -1179,13 +1422,13 @@ test('Phase 2a: user-initiated scroll (large delta) is NOT reconciled to intende
   })
   v._willUpdate()
   v.scrollToOffset(100, { behavior: 'auto' })
-  expect(v['pendingWrite']?.target ?? null).toBe(100)
+  expect(v['_writes'].pending?.target ?? null).toBe(100)
 
   // User then scrolls way past — browser reports 500. Diff (400) > 1.5 px
   // tolerance, so we trust the browser-reported value.
   scrollCallback!(500, true)
   expect(v.scrollOffset).toBe(500)
-  expect(v['pendingWrite']?.target ?? null).toBeNull()
+  expect(v['_writes'].pending?.target ?? null).toBeNull()
 })
 
 // ─── Phase 2b: scrollTopMax elastic-overscroll clamp ─────────────────────────
@@ -1308,7 +1551,7 @@ test('Phase 2a: a second self-write replaces the intended target', () => {
   v._willUpdate()
   v.scrollToOffset(100, { behavior: 'auto' })
   v.scrollToOffset(200.7, { behavior: 'auto' })
-  expect(v['pendingWrite']?.target ?? null).toBe(200.7)
+  expect(v['_writes'].pending?.target ?? null).toBe(200.7)
   // First scrollTo's offset (100) was overwritten — a scroll event near it
   // would NOT reconcile.
   scrollCallback!(101, true)
@@ -1754,7 +1997,7 @@ for (const behavior of ['auto', 'smooth'] as const) {
           opts.behavior,
         ]),
       ).toEqual([
-        [250, undefined],
+        [250, 'instant'],
         [0, behavior],
       ])
       scroll(0, behavior === 'smooth')
@@ -1962,7 +2205,7 @@ test('iOS deferral: a clamped compensation is not retried while a touch owns the
     // to 300 because the consumer has not committed the 570px sizer yet.
     v.resizeItem(0, 120)
     expect(scrollToFn).toHaveBeenCalledTimes(1)
-    expect(v['_clampedAdjustment']).toEqual({ target: 370, maxAtWrite: 300 })
+    expect(v['_writes'].clamped).toEqual({ target: 370, maxAtWrite: 300 })
     scrollToFn.mockClear()
 
     // A finger comes down before the consumer's commit lands.
@@ -1970,7 +2213,7 @@ test('iOS deferral: a clamped compensation is not retried while a touch owns the
     el.scrollHeight = 570
     v._willUpdate()
     expect(scrollToFn).not.toHaveBeenCalled()
-    expect(v['_clampedAdjustment']).not.toBeNull()
+    expect(v['_writes'].clamped).not.toBeNull()
 
     // A tap: the write waits for its tail too.
     touch('touchend')
@@ -1980,6 +2223,6 @@ test('iOS deferral: a clamped compensation is not retried while a touch owns the
     expireTouchTail()
     expect(scrollToFn).toHaveBeenCalledTimes(1)
     expect(scrollToFn.mock.calls[0]![0]).toBe(370)
-    expect(v['_clampedAdjustment']).toBeNull()
+    expect(v['_writes'].clamped).toBeNull()
   })
 })

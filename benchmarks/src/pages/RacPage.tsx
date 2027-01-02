@@ -100,6 +100,7 @@ export function RacPage({ scenario }: Props) {
                 index={item.id}
                 itemSize={scenario.itemSize}
                 dynamic={scenario.dynamic}
+                heavy={scenario.heavy}
               />
             </ListBoxItem>
           )}

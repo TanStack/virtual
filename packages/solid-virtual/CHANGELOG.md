@@ -1,5 +1,49 @@
 # @tanstack/solid-virtual
 
+## 3.14.7
+
+### Patch Changes
+
+- [#1508](https://github.com/TanStack/virtual/pull/1508) [`260c14b`](https://github.com/TanStack/virtual/commit/260c14ba188ad9b1c3134b3cc869f6beda701cc6) - Fix rows staying at a shifted position in Safari and on iOS. When a row above the viewport changed size during a scroll gesture, the Solid store wrote the temporary shift into the virtualizer's cached items, so rows kept a gap or an overlap after the gesture ended.
+
+- Updated dependencies [[`981e0a2`](https://github.com/TanStack/virtual/commit/981e0a230cf5048f33530b9b51ea50b6528dcfb5), [`952b6be`](https://github.com/TanStack/virtual/commit/952b6bef72c11851fbfe2461729318ff827e5b8e), [`fc90412`](https://github.com/TanStack/virtual/commit/fc90412157ab4f1b641ae1799b3167f6f8e2d5d8), [`ed71118`](https://github.com/TanStack/virtual/commit/ed71118989dc6239b4ec4a31d636a4598e969541), [`489ff47`](https://github.com/TanStack/virtual/commit/489ff476f3e58a63fffdaec16b23baa39ea43b78)]:
+  - @tanstack/virtual-core@3.22.5
+
+## 3.14.6
+
+### Patch Changes
+
+- Updated dependencies [[`d334b25`](https://github.com/TanStack/virtual/commit/d334b2596230ce3660516fed3cd0bd32880fe50b)]:
+  - @tanstack/virtual-core@3.22.4
+
+## 3.14.5
+
+### Patch Changes
+
+- Updated dependencies [[`a613bb9`](https://github.com/TanStack/virtual/commit/a613bb972877c87adc0a49bab2dc54488e207691), [`98eb1a5`](https://github.com/TanStack/virtual/commit/98eb1a5f977892eaa388d1e63c1ce0c3c6ccbf5b), [`ac5b977`](https://github.com/TanStack/virtual/commit/ac5b9776d421865e62e01e6a129b71c837e35257), [`cf60229`](https://github.com/TanStack/virtual/commit/cf60229e1a17cb9faa1e79d0d5fae26efae74f29)]:
+  - @tanstack/virtual-core@3.22.3
+
+## 3.14.4
+
+### Patch Changes
+
+- Updated dependencies [[`b5d7354`](https://github.com/TanStack/virtual/commit/b5d7354f0baf563ac860302f33610d0239315211), [`152e9cc`](https://github.com/TanStack/virtual/commit/152e9cc944e795ab621159f39f93aef9d1a38c1f), [`8e2ff03`](https://github.com/TanStack/virtual/commit/8e2ff03ca3bc0abddf3efe2657f1dde1a61e3a67)]:
+  - @tanstack/virtual-core@3.22.2
+
+## 3.14.3
+
+### Patch Changes
+
+- Updated dependencies [[`c36f274`](https://github.com/TanStack/virtual/commit/c36f2748ea4286ae3d1baa639cbac99ec28a9351)]:
+  - @tanstack/virtual-core@3.22.1
+
+## 3.14.2
+
+### Patch Changes
+
+- Updated dependencies [[`3946d03`](https://github.com/TanStack/virtual/commit/3946d0383fee1b18af1ae95d2620ba0138d1ac91), [`09f861e`](https://github.com/TanStack/virtual/commit/09f861e0aaf2e1acc04ab8934d8c4b1d9cacc0e5), [`4e956c2`](https://github.com/TanStack/virtual/commit/4e956c2f4e363fe592e1c7636b242c7cbbb0a084), [`1b342ce`](https://github.com/TanStack/virtual/commit/1b342cec3a2c50e117b90508612d3e377fe3d566), [`3ff5e55`](https://github.com/TanStack/virtual/commit/3ff5e55a4198761f7254b9902a8660093efe78e5), [`0c1cfc9`](https://github.com/TanStack/virtual/commit/0c1cfc988316d9932f530067ec804a1b90f5220b), [`acad66f`](https://github.com/TanStack/virtual/commit/acad66f1dcc433ef4437bbd3cffcc5f2b5ee2708)]:
+  - @tanstack/virtual-core@3.22.0
+
 ## 3.14.1
 
 ### Patch Changes

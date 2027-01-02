@@ -1,5 +1,73 @@
 # @tanstack/virtual-core
 
+## 3.22.5
+
+### Patch Changes
+
+- [#1515](https://github.com/TanStack/virtual/pull/1515) [`981e0a2`](https://github.com/TanStack/virtual/commit/981e0a230cf5048f33530b9b51ea50b6528dcfb5) - Skip synchronous measurement in `Virtualizer.measureElement` when using the default `measureElement` on elements without `offsetWidth`/`offsetHeight` (such as `SVGElement` and `MathMLElement`), letting `ResizeObserver` deliver the first layout-space size instead of reading `undefined` (`NaN` scroll reset) or a CSS-scaled bounding rect, while keeping the `getBoundingClientRect()` fallback in `measureElement` when `borderBoxSize` is unavailable.
+
+- [#1530](https://github.com/TanStack/virtual/pull/1530) [`952b6be`](https://github.com/TanStack/virtual/commit/952b6bef72c11851fbfe2461729318ff827e5b8e) - Make `getVirtualItems()` cheaper when scrolling changes the visible rows. With a single lane, items that are already built are now read directly instead of through the lazy measurements `Proxy`.
+
+- [#1516](https://github.com/TanStack/virtual/pull/1516) [`fc90412`](https://github.com/TanStack/virtual/commit/fc90412157ab4f1b641ae1799b3167f6f8e2d5d8) - Ensure internal maintenance scroll writes and instant `reconcileScroll` writes pass `behavior: 'instant'` to `scrollToFn` (including custom `scrollToFn` functions and wrappers around `elementScroll`/`windowScroll`) so CSS `scroll-behavior: smooth` does not animate them, while leaving direct `elementScroll`/`windowScroll` calls unchanged.
+
+- [#1532](https://github.com/TanStack/virtual/pull/1532) [`ed71118`](https://github.com/TanStack/virtual/commit/ed71118989dc6239b4ec4a31d636a4598e969541) - refactor(virtual-core): run the scroll writes that wait (a held correction, a clamped one, a queued command) from one place. No behaviour change.
+
+- [#1527](https://github.com/TanStack/virtual/pull/1527) [`489ff47`](https://github.com/TanStack/virtual/commit/489ff476f3e58a63fffdaec16b23baa39ea43b78) - refactor(virtual-core): move the WebKit wheel hold into its own internal module. No behaviour change.
+
+## 3.22.4
+
+### Patch Changes
+
+- [#1519](https://github.com/TanStack/virtual/pull/1519) [`d334b25`](https://github.com/TanStack/virtual/commit/d334b2596230ce3660516fed3cd0bd32880fe50b) - Check scrollend support on the scroll target so that targets without native support still reset isScrolling after the configured delay.
+
+## 3.22.3
+
+### Patch Changes
+
+- [#1512](https://github.com/TanStack/virtual/pull/1512) [`a613bb9`](https://github.com/TanStack/virtual/commit/a613bb972877c87adc0a49bab2dc54488e207691) - Fix the ResizeObserver loop error while scrolling a list with measured rows in a framework that renders in microtasks, such as Vue, Svelte or Lit: rows that such a render mounts are now observed from the next frame, as rows mounted by a synchronous render already were.
+
+- [#1502](https://github.com/TanStack/virtual/pull/1502) [`98eb1a5`](https://github.com/TanStack/virtual/commit/98eb1a5f977892eaa388d1e63c1ce0c3c6ccbf5b) - Center `scrollToIndex(index, { align: 'center' })` in the area that `scrollPaddingStart` and `scrollPaddingEnd` leave free. It subtracted the whole `scrollPaddingStart` and ignored `scrollPaddingEnd`, so the item landed off center next to a sticky header or footer.
+
+- [#1506](https://github.com/TanStack/virtual/pull/1506) [`ac5b977`](https://github.com/TanStack/virtual/commit/ac5b9776d421865e62e01e6a129b71c837e35257) - Render the rows at the top when a scroll element moves in the DOM, for example when React reorders keyed lists. The browser puts a moved element back at 0 without a scroll event, so the list stayed blank until the next scroll. Lists with `anchorTo: 'end'` are unchanged.
+
+- [#1500](https://github.com/TanStack/virtual/pull/1500) [`cf60229`](https://github.com/TanStack/virtual/commit/cf60229e1a17cb9faa1e79d0d5fae26efae74f29) - Do not report `onSettled(true)` for a `scrollToIndex` command whose target was clamped short by a short sizer when a prepend ends it: the prepend retires the command with `reached = false` instead of treating the clamped offset as landed. Unclamped landed commands still report `true` and keep the reader on their row.
+
+## 3.22.2
+
+### Patch Changes
+
+- [#1489](https://github.com/TanStack/virtual/pull/1489) [`b5d7354`](https://github.com/TanStack/virtual/commit/b5d7354f0baf563ac860302f33610d0239315211) - Keep the rendered rows while `useCachedMeasurements` is on and the list is hidden with `display: none`. The scroll element reported a size of 0, which unmounted every row, so the list rendered again when it showed.
+
+- [#1482](https://github.com/TanStack/virtual/pull/1482) [`152e9cc`](https://github.com/TanStack/virtual/commit/152e9cc944e795ab621159f39f93aef9d1a38c1f) - Keep the scroll position when a virtualizer without an `initialOffset` mounts into a scroll element that is already scrolled, instead of writing 0 over it.
+
+- [#1493](https://github.com/TanStack/virtual/pull/1493) [`8e2ff03`](https://github.com/TanStack/virtual/commit/8e2ff03ca3bc0abddf3efe2657f1dde1a61e3a67) - Start from the element's current position when a virtualizer with an `initialOffset` reattaches to the same scroll element after something else scrolled it, instead of writing its old offset back. This fixes window lists in React StrictMode jumping back to the previous page's scroll position after a Next.js navigation.
+
+## 3.22.1
+
+### Patch Changes
+
+- [#1438](https://github.com/TanStack/virtual/pull/1438) [`c36f274`](https://github.com/TanStack/virtual/commit/c36f2748ea4286ae3d1baa639cbac99ec28a9351) - Keep the reading position with `anchorTo: 'end'` when a new `getItemKey` rebuilds the layout and rows above the viewport change size.
+
+## 3.22.0
+
+### Minor Changes
+
+- [#1461](https://github.com/TanStack/virtual/pull/1461) [`09f861e`](https://github.com/TanStack/virtual/commit/09f861e0aaf2e1acc04ab8934d8c4b1d9cacc0e5) - Add a `keepMeasured` option to `measure()`. `measure({ keepMeasured: true })` keeps the measured item sizes and lays out the other items again with the current `estimateSize`.
+
+### Patch Changes
+
+- [#1462](https://github.com/TanStack/virtual/pull/1462) [`3946d03`](https://github.com/TanStack/virtual/commit/3946d0383fee1b18af1ae95d2620ba0138d1ac91) - With `anchorTo: 'end'`, stop rebuilding the whole layout for every resized row in a single-lane list. A resize now reads the at-end state, the scroll correction and the row's current start from the pending resizes. A prepend that arrives before those resizes are built keeps the row at the scroll offset in place, also when `getItemKey` already returns the new keys.
+
+- [#1463](https://github.com/TanStack/virtual/pull/1463) [`4e956c2`](https://github.com/TanStack/virtual/commit/4e956c2f4e363fe592e1c7636b242c7cbbb0a084) - With `laneAssignmentMode: 'measured'`, cache each item's lane by its key, like its size, so items keep their lanes and the lanes stay level after items are prepended, removed or reordered.
+
+- [#1466](https://github.com/TanStack/virtual/pull/1466) [`1b342ce`](https://github.com/TanStack/virtual/commit/1b342cec3a2c50e117b90508612d3e377fe3d566) - Land `scrollToIndex` on its target when a size correction moves the element and not the target (a row in another lane, or corrections that cancel out at the target), instead of ending off target with `onSettled(false)`. A clamp retry recorded before the command retargets no longer writes over it.
+
+- [#1478](https://github.com/TanStack/virtual/pull/1478) [`3ff5e55`](https://github.com/TanStack/virtual/commit/3ff5e55a4198761f7254b9902a8660093efe78e5) - Stop rebuilding every row after a resized one in a single-lane list. When only row sizes changed since the last layout, the stored offsets are shifted by the size changes, so a resize near the top of a long list no longer walks all rows after it (17 ms to under 1 ms per layout at 1M rows).
+
+- [#1464](https://github.com/TanStack/virtual/pull/1464) [`0c1cfc9`](https://github.com/TanStack/virtual/commit/0c1cfc988316d9932f530067ec804a1b90f5220b) - Fix `scrollOffset` staying above 0 on an end-anchored list that fits its viewport when its rows were measured before the scroll element was attached (rows drawn with `initialRect`) or when `followOnAppend` filled it. Commands to the end, to the first row or to offset 0 now settle at once instead of waiting 5 seconds and reporting `onSettled(false)`.
+
+- [#1465](https://github.com/TanStack/virtual/pull/1465) [`acad66f`](https://github.com/TanStack/virtual/commit/acad66f1dcc433ef4437bbd3cffcc5f2b5ee2708) - Measure the rows a smooth scroll skipped on its way once it stops travelling. Before, rows still mounted when a smooth `scrollToIndex`, `scrollToOffset` or `scrollBy` ended kept their estimated size until they left the range.
+
 ## 3.21.1
 
 ### Patch Changes

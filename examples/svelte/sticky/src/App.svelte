@@ -22,7 +22,7 @@
   let virtualListEl: HTMLDivElement
   let activeStickyIndex: number = 0
 
-  $: virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => virtualListEl,
     estimateSize: () => 50,

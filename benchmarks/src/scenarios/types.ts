@@ -5,6 +5,7 @@ import { LIB_SCENARIO_EXCLUSIONS as LIB_SCENARIO_EXCLUSIONS_RAW } from './libSce
 
 export type LibraryName =
   | 'tanstack'
+  | 'tanstack-direct'
   | 'tanstack-rac'
   | 'virtua'
   | 'virtuoso'
@@ -26,6 +27,8 @@ export interface ScenarioInput {
   itemSize: number
   /** If true, items vary in height by content; forces ResizeObserver storms. */
   dynamic: boolean
+  /** Render each row as a feed-style component (`HeavyRow`) instead of text. */
+  heavy?: boolean
   /** Which scripted action to run after mount. */
   action:
     | 'idle'
@@ -36,6 +39,8 @@ export interface ScenarioInput {
     | 'jump-while-measuring-accuracy'
     | 'jump-wide-variance-accuracy'
     | 'wait-dynamic-measure'
+    | 'scroll-up'
+    | 'scroll-down'
 }
 
 export interface ScenarioMetrics {
@@ -56,6 +61,20 @@ export interface ScenarioMetrics {
   /** Accuracy metric for jump-to-middle: |actual landing position - target| in pixels.
    * Lower is better. Null for scenarios that don't measure accuracy. */
   landingErrorPx: number | null
+  /** scroll-up / scroll-down only: total on-screen movement of the row at the viewport's
+   * center that the scroll input did not cause, in px. Re-renders, late
+   * measurements and scroll corrections all show up here. 0 means no row
+   * visibly jumped. */
+  shiftPx: number | null
+  /** scroll-up / scroll-down only: frames with no row under the viewport's center. */
+  blankFrames: number | null
+  /** scroll-up / scroll-down only: average main-thread time per frame, from the frame's
+   * start to a task after it rendered. Covers scroll handlers, re-renders,
+   * layout, ResizeObserver callbacks and paint. */
+  frameWorkMs: number | null
+  /** Heavy scroll-up only: `HeavyRow` renders during the scroll. Fewer means
+   * the library re-rendered fewer rows that were already on screen. */
+  rowRenders: number | null
 }
 
 export interface ScenarioResult {
@@ -164,5 +183,43 @@ export const SCENARIOS: Array<ScenarioInput> = [
     itemSize: 30,
     dynamic: true,
     action: 'jump-wide-variance-accuracy',
+  },
+  {
+    // Jump to the end, then scroll up through rows that were never measured,
+    // the way a wheel does (relative steps). Each row above the viewport is
+    // measured as it comes in, and any difference from the estimate has to be
+    // corrected, or the visible rows jump.
+    id: 'scroll-up-dynamic-100k',
+    count: 100_000,
+    itemSize: 30,
+    dynamic: true,
+    action: 'scroll-up',
+  },
+  {
+    // Same scroll-up, with rows that cost about what a real app row costs to
+    // render, so re-renders a library triggers show up in frameWorkMs.
+    id: 'scroll-up-heavy-100k',
+    count: 100_000,
+    itemSize: 30,
+    dynamic: true,
+    heavy: true,
+    action: 'scroll-up',
+  },
+  {
+    // Scroll down from the top: every row measured near the top shifts the
+    // offsets of everything after it, so the cost of that update grows with
+    // the item count.
+    id: 'scroll-down-dynamic-100k',
+    count: 100_000,
+    itemSize: 30,
+    dynamic: true,
+    action: 'scroll-down',
+  },
+  {
+    id: 'scroll-down-dynamic-1m',
+    count: 1_000_000,
+    itemSize: 30,
+    dynamic: true,
+    action: 'scroll-down',
   },
 ]

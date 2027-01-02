@@ -1,5 +1,47 @@
 # @tanstack/virtual-benchmarks
 
+## 0.0.45
+
+### Patch Changes
+
+- Updated dependencies [[`ec9cc23`](https://github.com/TanStack/virtual/commit/ec9cc23f927aa42452132fb59c5a8d1295e7e21a)]:
+  - @tanstack/react-virtual@3.15.7
+
+## 0.0.44
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tanstack/react-virtual@3.15.6
+
+## 0.0.43
+
+### Patch Changes
+
+- Updated dependencies [[`1bfac0b`](https://github.com/TanStack/virtual/commit/1bfac0b57964ebe4b20623b2cfac6d5c88a06740)]:
+  - @tanstack/react-virtual@3.15.5
+
+## 0.0.42
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tanstack/react-virtual@3.15.4
+
+## 0.0.41
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tanstack/react-virtual@3.15.3
+
+## 0.0.40
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tanstack/react-virtual@3.15.2
+
 ## 0.0.39
 
 ### Patch Changes

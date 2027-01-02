@@ -30,6 +30,8 @@ declare global {
       mountEnd?: number
       firstPaintEnd?: number
       ready?: boolean
+      /** Renders of `HeavyRow` so far (heavy scenarios only). */
+      rowRenders?: number
     }
     bench?: {
       run: (scenario: ScenarioInput) => Promise<ScenarioMetrics>
@@ -44,6 +46,18 @@ declare global {
 
 function nextFrame(): Promise<number> {
   return new Promise((resolve) => requestAnimationFrame(resolve))
+}
+
+// Resolves in a task after the next frame has rendered, so after that frame's
+// ResizeObserver callbacks too.
+function afterNextFrame(): Promise<number> {
+  return new Promise((resolve) =>
+    requestAnimationFrame((t) => {
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => resolve(t)
+      channel.port2.postMessage(null)
+    }),
+  )
 }
 
 async function waitForTargetItem(
@@ -119,6 +133,97 @@ async function measureScrollFps(
   return { fps, longFrames, jankMs }
 }
 
+// The row under the container's vertical center: `data-index` on most pages,
+// `data-key` on React Aria's ListBoxItem.
+type CenterRow = { selector: string; top: number }
+
+function rowAtCenter(
+  root: HTMLElement,
+  container: HTMLElement,
+): CenterRow | null {
+  const c = container.getBoundingClientRect()
+  const y = c.top + c.height / 2
+  for (const el of root.querySelectorAll<HTMLElement>(
+    '[data-index], [data-key]',
+  )) {
+    const r = el.getBoundingClientRect()
+    if (r.top <= y && r.bottom > y) {
+      const attr = el.hasAttribute('data-index') ? 'data-index' : 'data-key'
+      return { selector: `[${attr}="${el.getAttribute(attr)}"]`, top: r.top }
+    }
+  }
+  return null
+}
+
+function rowTop(root: HTMLElement, row: CenterRow): number | null {
+  const el = root.querySelector<HTMLElement>(row.selector)
+  return el ? el.getBoundingClientRect().top : null
+}
+
+async function measureScrollSteps(
+  el: HTMLElement,
+  root: HTMLElement,
+  delta: number,
+  durationMs = 1500,
+): Promise<{
+  fps: number
+  longFrames: number
+  jankMs: number
+  shiftPx: number
+  blankFrames: number
+  frameWorkMs: number
+}> {
+  // Relative steps, like a wheel: an absolute write each frame would undo the
+  // library's own corrections and hide the jumps this measures. Steps are
+  // written in a task between frames, where real input lands too: a write
+  // inside requestAnimationFrame comes after that frame's scroll events, so a
+  // library correcting from its last scroll event in the same frame would undo
+  // the step, which no wheel or touch scroll causes.
+  // Right after each write the row at the center is noted. Once the next frame
+  // has rendered and measured the rows that came in, anything that row moved
+  // is movement the user did not ask for. A frame with no row at the center is
+  // counted as blank instead.
+  const frames: number[] = []
+  let shiftPx = 0
+  let blankFrames = 0
+  const work: number[] = []
+  let anchor: CenterRow | null = null
+  let lastT = await afterNextFrame()
+  const startT = lastT
+  const canScroll = () =>
+    delta < 0
+      ? el.scrollTop > 0
+      : el.scrollTop + el.clientHeight < el.scrollHeight - 1
+  while (lastT - startT < durationMs && canScroll()) {
+    if (anchor) {
+      const top = rowTop(root, anchor)
+      if (top != null) shiftPx += Math.abs(top - anchor.top)
+    }
+    el.scrollTop += delta
+    anchor = rowAtCenter(root, el)
+    if (!anchor) blankFrames++
+    const t = await afterNextFrame()
+    work.push(performance.now() - t)
+    frames.push(t - lastT)
+    lastT = t
+  }
+  if (anchor) {
+    const top = rowTop(root, anchor)
+    if (top != null) shiftPx += Math.abs(top - anchor.top)
+  }
+
+  const longFrames = frames.filter((f) => f > 32).length
+  const jankMs = frames.filter((f) => f > 50).reduce((s, f) => s + f, 0)
+  const avgFrame = frames.length
+    ? frames.reduce((s, f) => s + f, 0) / frames.length
+    : 0
+  const fps = avgFrame > 0 ? 1000 / avgFrame : 0
+  const frameWorkMs = work.length
+    ? work.reduce((s, w) => s + w, 0) / work.length
+    : 0
+  return { fps, longFrames, jankMs, shiftPx, blankFrames, frameWorkMs }
+}
+
 export function registerHarness(handle: HarnessHandle): void {
   window.__bench = window.__bench || {}
   window.__bench.handle = handle
@@ -164,6 +269,10 @@ export function installBenchAPI(): void {
       let scrollFps: number | null = null
       let longFrames: number | null = null
       let jankMs: number | null = null
+      let shiftPx: number | null = null
+      let blankFrames: number | null = null
+      let frameWorkMs: number | null = null
+      let rowRenders: number | null = null
 
       const container = h.getScrollContainer()
       if (!container) {
@@ -294,6 +403,54 @@ export function installBenchAPI(): void {
         } else {
           ;(window as any).__landingErrorPx = -1
         }
+      } else if (
+        scenario.action === 'scroll-up' ||
+        scenario.action === 'scroll-down'
+      ) {
+        const up = scenario.action === 'scroll-up'
+        const t0 = performance.now()
+        if (up) {
+          // Start at the end, as after a jump there.
+          if (h.scrollToIndex) {
+            h.scrollToIndex(scenario.count - 1, { align: 'end' })
+          } else {
+            container.scrollTop = container.scrollHeight
+          }
+        }
+        // Let the position and the first measurements settle.
+        let stableCount = 0
+        let last = [container.scrollTop, container.scrollHeight]
+        while (stableCount < 8 && performance.now() - t0 < 5000) {
+          await nextFrame()
+          const cur = [container.scrollTop, container.scrollHeight]
+          if (
+            Math.abs(cur[0]! - last[0]!) < 0.5 &&
+            Math.abs(cur[1]! - last[1]!) < 0.5
+          )
+            stableCount++
+          else stableCount = 0
+          last = cur
+        }
+
+        const searchRoot = h.getSearchRoot?.() ?? container
+        const t1 = performance.now()
+        const rendersBefore = window.__bench?.rowRenders ?? 0
+        const r = await measureScrollSteps(
+          container,
+          searchRoot,
+          up ? -50 : 50,
+          1500,
+        )
+        actionMs = performance.now() - t1
+        if (scenario.heavy) {
+          rowRenders = (window.__bench?.rowRenders ?? 0) - rendersBefore
+        }
+        scrollFps = r.fps
+        longFrames = r.longFrames
+        jankMs = r.jankMs
+        shiftPx = r.shiftPx
+        blankFrames = r.blankFrames
+        frameWorkMs = r.frameWorkMs
       } else if (scenario.action === 'wait-dynamic-measure') {
         // Uniform metric across libraries: time until the total scroll height
         // stops changing for 8 consecutive frames. Libraries finish measuring
@@ -333,6 +490,10 @@ export function installBenchAPI(): void {
         jankMs,
         memoryBytes,
         landingErrorPx,
+        shiftPx,
+        blankFrames,
+        frameWorkMs,
+        rowRenders,
       }
     },
   }

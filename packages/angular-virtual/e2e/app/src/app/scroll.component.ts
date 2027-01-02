@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   afterRenderEffect,
+  computed,
   viewChild,
   viewChildren,
 } from '@angular/core'
@@ -52,6 +53,18 @@ const randomHeightForKey = (() => {
       >
         Scroll to 0
       </button>
+      @if (!atEnd()) {
+        <button
+          id="jump-to-latest"
+          type="button"
+          (click)="virtualizer.scrollToEnd()"
+        >
+          Jump to latest
+        </button>
+      }
+      <span data-testid="distance-from-end">{{ distanceFromEnd() }}</span>
+      <span data-testid="near-end">{{ nearEnd() }}</span>
+      <span data-testid="virtual-indexes">{{ virtualIndexes() }}</span>
 
       <div
         #scrollElement
@@ -106,6 +119,13 @@ export class ScrollComponent {
     initialOffset: this.initialOffset,
     debug: true,
   }))
+
+  atEnd = computed(() => this.virtualizer.isAtEnd())
+  nearEnd = computed(() => this.virtualizer.isAtEnd(1000))
+  distanceFromEnd = computed(() => this.virtualizer.getDistanceFromEnd())
+  virtualIndexes = computed(() =>
+    this.virtualizer.getVirtualIndexes().join(','),
+  )
 
   randomHeight(key: string | number | bigint): number {
     return randomHeightForKey(String(key))

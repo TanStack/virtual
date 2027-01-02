@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RacListboxPageRoot } from './pages/RacListboxPage'
 import { RacPageRoot } from './pages/RacPage'
-import { TanstackPageRoot } from './pages/TanstackPage'
+import { TanstackDirectPageRoot, TanstackPageRoot } from './pages/TanstackPage'
 import { TanstackRacPageRoot } from './pages/TanstackRacPage'
 import { VirtuaPageRoot } from './pages/VirtuaPage'
 import { VirtuosoPageRoot } from './pages/VirtuosoPage'
@@ -31,6 +31,8 @@ function App() {
   switch (lib) {
     case 'tanstack':
       return <TanstackPageRoot scenario={scenario} />
+    case 'tanstack-direct':
+      return <TanstackDirectPageRoot scenario={scenario} />
     case 'tanstack-rac':
       return <TanstackRacPageRoot scenario={scenario} />
     case 'virtua':

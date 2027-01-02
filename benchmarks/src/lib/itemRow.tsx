@@ -1,15 +1,18 @@
 import type { Item } from './dataset'
+import { HeavyRow } from './heavyRow'
 
 export function ItemRow({
   item,
   itemSize,
   dynamic,
   index,
+  heavy = false,
 }: {
   item: Item
   itemSize: number
   dynamic: boolean
   index: number
+  heavy?: boolean
 }) {
   return (
     <div
@@ -20,7 +23,7 @@ export function ItemRow({
         boxSizing: 'border-box',
       }}
     >
-      {item.text}
+      {heavy ? <HeavyRow item={item} index={index} /> : item.text}
     </div>
   )
 }

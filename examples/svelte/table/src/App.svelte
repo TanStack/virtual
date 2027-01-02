@@ -88,12 +88,14 @@
 
   $: rows = $table.getRowModel().rows
 
-  $: virtualizer = createVirtualizer<HTMLDivElement, HTMLTableRowElement>({
-    count: rows.length,
+  const virtualizer = createVirtualizer<HTMLDivElement, HTMLTableRowElement>({
+    count: 0,
     getScrollElement: () => virtualListEl,
     estimateSize: () => 34,
     overscan: 20,
   })
+
+  $: $virtualizer.setOptions({ count: rows.length })
 
   $: virtualRows = $virtualizer.getVirtualItems()
 

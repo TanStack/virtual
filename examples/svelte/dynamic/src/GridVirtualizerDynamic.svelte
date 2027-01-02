@@ -3,14 +3,14 @@
 
   let virtualListEl: HTMLDivElement
 
-  $: rowVirtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const rowVirtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: 10000,
     getScrollElement: () => virtualListEl,
     estimateSize: () => 35,
     overscan: 5,
   })
 
-  $: columnVirtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const columnVirtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     horizontal: true,
     count: 10000,
     getScrollElement: () => virtualListEl,
