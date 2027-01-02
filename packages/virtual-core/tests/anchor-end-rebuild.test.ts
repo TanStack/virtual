@@ -355,6 +355,20 @@ test('the reading row stays put with two lanes', () => {
   expect(chat.writes).toEqual([230])
 })
 
+test('the anchor is a visible row when the lanes have different heights', () => {
+  // Row 0 fills one lane and is the only row in view: the other lane ends
+  // at 450. Its rows move with the gap, row 0 does not.
+  const chat = createChat({
+    count: 10,
+    offset: 700,
+    options: { lanes: 2, estimateSize: (index) => (index === 0 ? 1000 : ROW) },
+  })
+  expect(chat.rowTop('m-0')).toBe(-700)
+  chat.render({ options: { gap: 5 } })
+  expect(chat.rowTop('m-0')).toBe(-700)
+  expect(chat.writes).toEqual([])
+})
+
 test('a list shorter than the viewport is not written to', () => {
   const chat = createChat({ count: 3, offset: 0 })
 
