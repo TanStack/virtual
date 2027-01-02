@@ -230,6 +230,310 @@ for (const behavior of ['auto', 'smooth'] as const) {
   })
 }
 
+function smoothScrollHeldInBounce(bounce = true) {
+  const h = endAnchoredAt2000()
+  h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+  h.scroll(true, 500)
+  h.el._dispatch('wheel')
+  prepend(h)
+  expect(h.v['_holdOffset']).toBe(600)
+  h.writes.length = 0
+  if (bounce) {
+    h.scroll(true, -20)
+    expect(h.v['_reportedOverscroll']).toBe(true)
+  }
+  return h
+}
+const snap = (h: ReturnType<typeof endAnchoredAt2000>) => [
+  h.writes,
+  h.v['_holdOffset'],
+]
+function expectLandedAtTop(h: ReturnType<typeof endAnchoredAt2000>) {
+  expect([...snap(h), h.el.scrollTop, h.rowTop(0)]).toEqual([[0], 0, 0, 0])
+  h.frame()
+  h.frame()
+  expect(h.v.scrollState).toBeNull()
+}
+test.each(['timer', 'top frames'] as const)(
+  'WebKit (#1410): wheel hold ending (%s) in top bounce re-aims after settle',
+  (endHold) =>
+    withUserAgent(SAFARI, () => {
+      const h = smoothScrollHeldInBounce()
+      endHold === 'timer' ? h.expireTail() : (h.frame(), h.frame())
+      expect([h.v['_wheelHold'].active(), ...snap(h)]).toEqual([false, [], 600])
+      h.scroll(true, 0)
+      expectLandedAtTop(h)
+    }),
+)
+test('WebKit (#1410): wheel hold ending at top (no bounce) re-aims smooth scroll', () =>
+  withUserAgent(SAFARI, () => {
+    const h = smoothScrollHeldInBounce(false)
+    h.scroll(true, 0)
+    expect(h.writes).toEqual([])
+    h.frame()
+    h.frame()
+    expectLandedAtTop(h)
+  }))
+test('WebKit (#1410): wheel timer expiring mid-travel keeps row shift while smooth write is pending', () =>
+  withUserAgent(SAFARI, () => {
+    const h = smoothScrollHeldInBounce(false)
+    const behaviors: Array<ScrollBehavior | undefined> = []
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        const next = offset + adjustments
+        h.writes.push(next)
+        behaviors.push(behavior)
+        if (behavior !== 'smooth') h.el.scrollTop = next
+      },
+    })
+    const drawnTop = (index: number) =>
+      h.v.getVirtualItems().find((item) => item.index === index)!.start -
+      h.el.scrollTop
+    expect(drawnTop(22)).toBe(0)
+
+    h.expireTail()
+    expect([
+      h.v['_wheelHold'].active(),
+      h.v['_holdOffset'],
+      h.v.scrollState?.wheelReaim,
+      h.writes,
+      behaviors,
+      h.el.scrollTop,
+      drawnTop(22),
+    ]).toEqual([false, 600, 'sent', [0], ['smooth'], 500, 0])
+
+    h.writes.length = 0
+    behaviors.length = 0
+    h.scroll(true, 300)
+    expect([
+      h.v['_holdOffset'],
+      h.v.scrollState?.wheelReaim,
+      h.writes,
+      drawnTop(22),
+    ]).toEqual([600, 'sent', [], 200])
+
+    h.scroll(true, 150)
+    expect([behaviors, h.v.scrollState?.wheelReaim]).toEqual([
+      ['instant'],
+      undefined,
+    ])
+    h.scroll(true, 0)
+    expectLandedAtTop(h)
+  }))
+test.each([false, true])(
+  'WebKit (#1410): replacement command owns its offset after a re-aim notification (cancelled=%s)',
+  (cancelReplacement) =>
+    withUserAgent(SAFARI, () => {
+      const h = smoothScrollHeldInBounce(false)
+      h.scroll(true, 150)
+      let replaced = false
+      h.v.setOptions({
+        ...h.v.options,
+        onChange: () => {
+          if (replaced) return
+          replaced = true
+          h.v.scrollToOffset(1500)
+          h.scroll(true)
+          if (cancelReplacement) h.v.cancelScroll()
+        },
+      })
+      h.expireTail()
+      expect(replaced).toBe(true)
+      h.scroll(true)
+      expect([h.el.scrollTop, h.v['_holdOffset']]).toEqual([1500, 0])
+      expect(h.writes).not.toContain(2100)
+    }),
+)
+
+test('WebKit (#1410): synchronous rendering stays at the held position on cancellation', () =>
+  withUserAgent(SAFARI, () => {
+    const h = smoothScrollHeldInBounce(false)
+    h.scroll(true, 150)
+    const snapshot = () => ({
+      rows: h.v.getVirtualItems().map(({ index, start }) => [index, start]),
+      total: h.v.getTotalSize(),
+    })
+    const before = snapshot()
+    let rendered = before
+    let cancelled = false
+    h.v.setOptions({
+      ...h.v.options,
+      onChange: () => {
+        rendered = snapshot()
+        if (cancelled) return
+        cancelled = true
+        h.v.cancelScroll()
+      },
+    })
+    h.expireTail()
+    expect(cancelled).toBe(true)
+    expect(h.v.scrollState).toBeNull()
+    expect(h.writes).toEqual([])
+    expect(rendered).toEqual(before)
+  }))
+
+test('WebKit (#1410): target above hold releases hold when element reaches shifted target', () =>
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    const behaviors: Array<ScrollBehavior | undefined> = []
+    h.v.scrollToIndex(20, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 400)
+    h.el._dispatch('wheel')
+    prepend(h)
+    expect(h.v['_holdOffset']).toBe(600)
+    h.writes.length = 0
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        const next = offset + adjustments
+        h.writes.push(next)
+        behaviors.push(behavior)
+        if (behavior !== 'smooth') h.el.scrollTop = next
+      },
+    })
+
+    h.expireTail()
+    expect([
+      h.writes,
+      behaviors,
+      h.v['_holdOffset'],
+      h.v.scrollState?.wheelReaim,
+      h.el.scrollTop,
+      h.rowTop(20),
+    ]).toEqual([[1000], ['instant'], 0, undefined, 1000, 0])
+  }))
+test('WebKit (#1410): negative hold releases hold when element reaches shifted target', () =>
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    const behaviors: Array<ScrollBehavior | undefined> = []
+    h.v.scrollToIndex(0, { align: 'start', behavior: 'smooth' })
+    h.scroll(true, 1000)
+    h.el._dispatch('wheel')
+    h.v.setOptions({ ...h.v.options, count: 88, getItemKey: (i) => i + 12 })
+    h.v._willUpdate()
+    expect(h.v['_holdOffset']).toBe(-600)
+    h.writes.length = 0
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        const next = offset + adjustments
+        h.writes.push(next)
+        behaviors.push(behavior)
+        if (behavior !== 'smooth') h.el.scrollTop = next
+      },
+    })
+    const drawnTop = (index: number) =>
+      h.v.getVirtualItems().find((item) => item.index === index)!.start -
+      h.el.scrollTop
+    expect(drawnTop(8)).toBe(0)
+
+    h.expireTail()
+    expect([
+      h.writes,
+      behaviors,
+      h.v['_holdOffset'],
+      h.v.scrollState?.wheelReaim,
+      h.el.scrollTop,
+      drawnTop(8),
+    ]).toEqual([[600], ['smooth'], -600, 'sent', 1000, 0])
+
+    h.writes.length = 0
+    behaviors.length = 0
+    h.scroll(true, 600)
+    expect([
+      h.writes,
+      behaviors,
+      h.v['_holdOffset'],
+      h.v.scrollState?.wheelReaim,
+      h.el.scrollTop,
+      h.rowTop(0),
+    ]).toEqual([[0], ['instant'], 0, undefined, 0, 0])
+  }))
+test('WebKit (#1410): deferred wheel end sends one smooth re-aim once writable again', () =>
+  withUserAgent(SAFARI, () => {
+    const h = smoothScrollHeldInBounce(false)
+    const behaviors: Array<ScrollBehavior | undefined> = []
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        const next = offset + adjustments
+        h.writes.push(next)
+        behaviors.push(behavior)
+        if (behavior !== 'smooth') h.el.scrollTop = next
+      },
+    })
+    h.scroll(true, 4900)
+    expect(h.v['_reportedOverscroll']).toBe(true)
+
+    h.expireTail()
+    expect([h.writes, h.v['_holdOffset'], h.v.scrollState?.wheelReaim]).toEqual(
+      [[], 600, 'owed'],
+    )
+
+    h.scroll(true, 500)
+    expect([
+      h.writes,
+      behaviors,
+      h.v['_holdOffset'],
+      h.v.scrollState?.wheelReaim,
+      h.el.scrollTop,
+    ]).toEqual([[0], ['smooth'], 600, 'sent', 500])
+
+    h.writes.length = 0
+    behaviors.length = 0
+    h.scroll(true, 300)
+    expect([h.writes, h.v['_holdOffset'], h.v.scrollState?.wheelReaim]).toEqual(
+      [[], 600, 'sent'],
+    )
+
+    h.scroll(true, 150)
+    expect([behaviors, h.v.scrollState?.wheelReaim]).toEqual([
+      ['instant'],
+      undefined,
+    ])
+    h.scroll(true, 0)
+    expectLandedAtTop(h)
+  }))
+test('WebKit (#1410): wheel hold ending during smooth offset scroll leaves it alone', () =>
+  withUserAgent(SAFARI, () => {
+    const h = endAnchoredAt2000()
+    h.v.scrollToOffset(0, { behavior: 'smooth' })
+    h.writes.length = 0
+    h.el._dispatch('wheel')
+    prepend(h)
+    h.expireTail()
+    expect([h.writes, h.v.scrollState?.wheelReaim]).toEqual([[], undefined])
+  }))
+test('WebKit (#1410): new wheel event in bounce clears owed re-aim until next end', () =>
+  withUserAgent(SAFARI, () => {
+    const h = smoothScrollHeldInBounce()
+    h.expireTail()
+    h.el._dispatch('wheel')
+    h.scroll(true, 0)
+    expect([h.writes, h.v['_holdOffset']]).toEqual([[], 600])
+    h.expireTail()
+    expectLandedAtTop(h)
+  }))
+test('WebKit (#1410): cancel, disable, or clearing hold drops owed re-aim', () =>
+  withUserAgent(SAFARI, () => {
+    for (const drop of ['cancel', 'disable', 'clear'] as const) {
+      const h = smoothScrollHeldInBounce()
+      h.expireTail()
+      expect(h.v.scrollState?.wheelReaim).toBe('owed')
+      if (drop === 'cancel') h.v.cancelScroll()
+      else if (drop === 'disable') {
+        h.v.setOptions({ ...h.v.options, enabled: false })
+        h.v._willUpdate()
+      } else {
+        h.v['_holdOffset'] = 0
+        h.scroll(true, 0)
+        expect(h.writes).toEqual([])
+      }
+      expect(h.v.scrollState?.wheelReaim).toBeUndefined()
+    }
+  }))
+
 test('WebKit: a correction with no wheel input is written at once', () => {
   withUserAgent(SAFARI, () => {
     const h = endAnchoredAt2000()

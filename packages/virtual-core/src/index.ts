@@ -463,6 +463,11 @@ type ScrollState = {
   onSettled?: (reached: boolean) => void
   reached?: boolean
 
+  // Set when a wheel hold ends during a travelling smooth index scroll:
+  // 'owed' until a smooth re-aim can run, 'sent' while waiting to enter the
+  // viewport and switch to an instant write.
+  wheelReaim?: 'owed' | 'sent'
+
   // A `queued` command's view of the fling it waits for: the scroll events
   // since it was queued, at most the last 200ms (`flingSpedUp`,
   // `flingCaught`). Read only while `queued`.
@@ -555,6 +560,7 @@ export class Virtualizer<
   targetWindow: (Window & typeof globalThis) | null = null
   isScrolling = false
   private _scrollState: ScrollState | null = null
+  private _scrollCommandVersion = 0
   // The in-flight command. Assigning here is the one way a command ends,
   // whichever code path ends it, so its `onSettled` is called from the setter. A
   // microtask keeps it out of the operation that ended the command, which
@@ -565,6 +571,9 @@ export class Virtualizer<
   private set scrollState(next: ScrollState | null) {
     const prev = this._scrollState
     this._scrollState = next
+    if (prev !== next && next !== null) {
+      this._scrollCommandVersion++
+    }
     if (prev?.phase === 'smooth' && next?.phase !== 'smooth') {
       this.remeasureMountedRows()
     }
@@ -1850,11 +1859,95 @@ export class Virtualizer<
   // it schedules commits before paint anyway. A command can start there too
   // (a follow on append), and is synchronous all the same.
   private _flushHoldIfReady = (trigger: WriteTrigger) => {
-    if (this._holdOffset === 0) return
+    if (this._holdOffset === 0) {
+      if (this.scrollState?.wheelReaim) {
+        this.scrollState.wheelReaim = undefined
+      }
+      return
+    }
     if (!this.scrollElement || !this.options.enabled) return
-    if (!this._canWriteScroll()) return
-    // Let a travelling smooth scroll land first (see `_willUpdate`).
-    if (this.scrollState?.phase === 'smooth') return
+    const state = this.scrollState
+    const wheelEnded = trigger === 'wheelEnded'
+    const isSmoothIndex = state?.phase === 'smooth' && state.index != null
+    if (!this._canWriteScroll()) {
+      if (wheelEnded && isSmoothIndex) {
+        state.wheelReaim = 'owed'
+      }
+      return
+    }
+    const reaim = (wheelEnded || state?.wheelReaim != null) && isSmoothIndex
+    const needsSmoothWrite = wheelEnded || state?.wheelReaim !== 'sent'
+    if (state?.wheelReaim) {
+      state.wheelReaim = undefined
+    }
+    // Let a travelling smooth scroll land first (see `_willUpdate`), unless
+    // the wheel hold that held this correction has ended for an index command.
+    if (state?.phase === 'smooth' && !reaim) return
+    const prevHold = this._holdOffset
+    if (reaim) {
+      const sync = trigger !== 'commit'
+      this.getMeasurements()
+      const target = this.getScrollStateTarget(state)
+      const viewport = this.getSize() || 600
+      const elementTarget = Math.max(target - prevHold, 0)
+      const unheldOffset = Math.max(this.getScrollOffset() - prevHold, 0)
+      const keepSmooth = Math.abs(elementTarget - unheldOffset) > viewport
+      if (keepSmooth) {
+        // Keep the row shift until an immediate element correction can take
+        // effect; re-aim once so travel continues after the wheel hold ends
+        // (including when a bounce deferred the initial flush).
+        state.wheelReaim = 'sent'
+        if (needsSmoothWrite) {
+          state.lastTargetOffset = target
+          state.targetClamped = this._isShortOfLayout(state, target)
+          state.stableFrames = 0
+          this._clampedAdjustment = null
+          this._scrollToOffset(elementTarget + prevHold, {
+            behavior: 'smooth',
+          })
+        }
+        return
+      }
+      this._holdOffset = 0
+      if (this.scrollOffset !== null) {
+        this.scrollOffset = unheldOffset
+      }
+      const commandVersion = this._scrollCommandVersion
+      const scrollElement = this.scrollElement
+      this.notify(sync)
+      if (
+        this.scrollState === state &&
+        state.phase === 'smooth' &&
+        this.scrollElement &&
+        this.options.enabled &&
+        this._canWriteScroll()
+      ) {
+        this.getMeasurements()
+        const freshTarget = this.getScrollStateTarget(state)
+        state.lastTargetOffset = freshTarget
+        state.targetClamped = this._isShortOfLayout(state, freshTarget)
+        state.stableFrames = 0
+        state.phase = 'smoothFinishing'
+        this.remeasureMountedRows()
+        this._clampedAdjustment = null
+        this._scrollToOffset(freshTarget, { behavior: 'instant' })
+      } else if (
+        prevHold !== 0 &&
+        this._scrollCommandVersion === commandVersion &&
+        this.scrollElement === scrollElement &&
+        this.options.enabled
+      ) {
+        // A replacement command owns its position, even if it already ended.
+        // If the old command was cancelled, restore the held layout and let
+        // synchronous consumers restore the rows they drew in the first notify.
+        this._holdOffset = prevHold
+        if (this.scrollOffset !== null) {
+          this.scrollOffset = unheldOffset + prevHold
+        }
+        this.notify(sync)
+      }
+      return
+    }
     this._holdOffset = 0
     // A held shrink can leave the layout position above the top; the
     // element clamps that to 0 without an event to say so (#1229).
