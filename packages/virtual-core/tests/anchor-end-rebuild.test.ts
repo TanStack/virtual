@@ -507,3 +507,15 @@ test('a second size change before the commit is left alone', () => {
   expect(chat.scrollTop).toBe(430)
   expect(chat.virtualizer.scrollOffset).toBe(430)
 })
+
+test('changing the gap keeps the reading row in place with stable keys', () => {
+  const chat = createChat({
+    offset: 425,
+    options: { getItemKey: (index) => `m-${index}` },
+  })
+  expect(chat.rowTop('m-8')).toBe(-25)
+  chat.render({ options: { gap: 5 } })
+  expect(chat.rowTop('m-8')).toBe(-25)
+  chat.render({ options: { gap: 0 } })
+  expect(chat.rowTop('m-8')).toBe(-25)
+})

@@ -1006,14 +1006,15 @@ export class Virtualizer<
           (merged.getItemKey(0) !== prevFirstKey ||
             merged.getItemKey(nextCount - 1) !== prevLastKey))
 
-      // A paddingStart change shifts every item by the same delta without
-      // touching the edge keys, so it needs the same anchor to keep the item
+      // Changing paddingStart or gap shifts rows without changing the edge
+      // keys, so it needs the same anchor to keep the item
       // at the scroll offset in place (#1366). Not scrollMargin: the content
       // it measures is outside the sizer, and Chromium and Firefox scroll
       // anchoring already moves the element for it, so anchoring here too
       // shifts the rows twice once that scroll event is in.
-      const didPaddingStartChange =
-        merged.paddingStart !== prevOptions.paddingStart
+      const didSpacingChange =
+        merged.paddingStart !== prevOptions.paddingStart ||
+        merged.gap !== prevOptions.gap
 
       // A new `getItemKey` rebuilds the layout from the first row: sizes are
       // looked up under the new keys, and every row without a measured size
@@ -1030,7 +1031,7 @@ export class Virtualizer<
         this.pendingScrollAnchor === null &&
         this._writes.clamped === null
 
-      if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
+      if (didEdgeKeysChange || didSpacingChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
         let item =
           prevCount > 0
