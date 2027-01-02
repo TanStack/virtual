@@ -15,9 +15,14 @@ import {
   isWebKit,
   momentumOverridesWrites,
 } from './ios-gesture'
+import { CappedTrack } from './capped-track'
 import { ScrollWrites } from './scroll-writes'
 import { WheelHold } from './wheel-hold'
-import type { ScrollPhase, ScrollSample } from './scroll-classifier'
+import type {
+  ScrollEventKind,
+  ScrollPhase,
+  ScrollSample,
+} from './scroll-classifier'
 
 export { _resetIOSDetectionForTests } from './ios-gesture'
 export { approxEqual, debounce, memo, notUndefined } from './utils'
@@ -413,6 +418,11 @@ export interface VirtualizerOptions<
   getItemKey?: (index: number) => [TKey][TKey extends any ? 0 : never]
   rangeExtractor?: (range: Range) => Array<number>
   scrollMargin?: number
+  /**
+   * Cap the height (or width) of the scrollable area in CSS pixels, keeping
+   * every item at its real size.
+   */
+  maxScrollSize?: number
   gap?: number
   indexAttribute?: string
   initialMeasurementsCache?: Array<
@@ -637,6 +647,9 @@ export class Virtualizer<
   // scroll events add it back (`_onScroll`). Released by
   // `_flushHoldIfReady`: the rows re-render in layout coordinates and the
   // element moves by the same amount in one paint.
+  // A list longer than `maxScrollSize` is ahead of its element for good: there
+  // the release goes back to the shift of its position (`_restingHold`), not
+  // to 0, and a correction only moves the rows.
   private _holdOffset = 0
   // Whether wheel input in WebKit holds corrections back (see `WheelHold`).
   private _wheelHold = new WheelHold({
@@ -655,6 +668,7 @@ export class Virtualizer<
     // The end needs none of this: the total size is exposed short by the
     // hold, so the element and the layout reach it together.
     atTop: () => {
+      if (this._isCapped()) return this._restingHold() !== this._holdOffset
       if (this._holdOffset === 0) return false
       const offset = this._readElementOffset()
       // 1px for a fractional scrollTop.
@@ -666,6 +680,10 @@ export class Virtualizer<
     },
     onEnded: () => this._runWaitingWrites('wheelEnded'),
   })
+  // How far a wheel turned that a capped list has yet to scroll, as no scroll
+  // event tells it from the thumb. Null while something else scrolls the list,
+  // undefined while nothing listens for the wheel (reset with its listener).
+  private _wheelLeft: number | null | undefined = undefined
   // Whether the element's last scroll event reported a position past either
   // edge (the rubber-band bounce). Judged at report time against the
   // element's own max, with a 1px tolerance for a fractional scrollTop: a
@@ -945,6 +963,7 @@ export class Virtualizer<
       measureElement,
       initialRect: { width: 0, height: 0 },
       scrollMargin: 0,
+      maxScrollSize: Infinity,
       gap: 0,
       indexAttribute: 'data-index',
       initialMeasurementsCache: [],
@@ -1164,7 +1183,7 @@ export class Virtualizer<
     if (followOnAppend) {
       this.pendingScrollAnchor = { kind: 'follow', behavior: followOnAppend }
     } else if (anchorDelta !== null) {
-      if (this._canWriteScroll()) {
+      if (this._canWriteScroll() && !this._isShifted()) {
         this.pendingScrollAnchor = { kind: 'anchor', delta: anchorDelta }
       } else {
         // The element cannot take the write (a touch owns it on iOS, it is
@@ -1176,6 +1195,7 @@ export class Virtualizer<
         this._followAnchor(anchorDelta)
       }
     }
+    if (merged.enabled && this._isShifted()) this._keepInList()
   }
 
   private notify = (sync: boolean) => {
@@ -1200,7 +1220,7 @@ export class Virtualizer<
     // moves with it, or reconcile would wait for a position it can never see.
     this._followOffsetTarget(delta)
 
-    if (!this._canWriteScroll()) {
+    if (!this._canWriteScroll() || this._isShifted()) {
       // Hold the correction: `scrollOffset` takes it as if written, the rows
       // are exposed shifted back by it. The notify must be synchronous like
       // a write's, so the shifted rows commit in the same paint as the
@@ -1259,6 +1279,7 @@ export class Virtualizer<
         this.isScrolling,
         this.range ? this.range.startIndex : null,
         this.range ? this.range.endIndex : null,
+        this._drawnShift(),
       ]
     },
     (isScrolling) => {
@@ -1271,7 +1292,8 @@ export class Virtualizer<
         this.isScrolling,
         this.range ? this.range.startIndex : null,
         this.range ? this.range.endIndex : null,
-      ] as [boolean, number | null, number | null],
+        0,
+      ] as [boolean, number | null, number | null, number],
     },
   )
 
@@ -1305,7 +1327,9 @@ export class Virtualizer<
     // grace window would strand the gesture (the listeners that end it were
     // just removed), deferring every adjustment on the new element until
     // its next touch cycle.
-    this._holdOffset = 0
+    // (The shift of a capped list stays with its `scrollOffset`, to draw the
+    // rows in place until `_attach` knows better.)
+    if (!this._isShifted()) this._holdOffset = 0
     this._reportedOverscroll = false
     this._trailing = 0
     // (The gesture and the wheel hold were ended with their listeners, in the
@@ -1343,6 +1367,8 @@ export class Virtualizer<
     ) {
       this._adoptSilentReset()
     }
+
+    if (this._wheelLeft === undefined && this._isCapped()) this._followWheel()
 
     // The consumer has committed the sizer.
     this._noteClampMax()
@@ -1385,7 +1411,7 @@ export class Virtualizer<
           this._writes.clamped = null
         } else {
           this._followAnchor(anchor.delta)
-          this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
+          this._writePosition(this.getScrollOffset(), { clamp: 'keep' })
         }
       } else {
         // The follow replaces any command in flight. For one already heading
@@ -1427,12 +1453,25 @@ export class Virtualizer<
       this.targetWindow = this.scrollElement?.window ?? null
     }
 
+    // Back on the element it let go of and where it was: the shift still holds.
+    const isBack =
+      scrollElement === this._detachedFrom &&
+      approxEqual(
+        (this._readElementOffset() ?? 0) + this._holdOffset,
+        this.scrollOffset ?? NaN,
+      )
+    if (!isBack) this._holdOffset = 0
+
     // Start where the element already is (#1479). A render can read the
     // default `initialOffset` before the element attaches, and the mount
     // write below would send the element back to it.
+    let isAdopted = false
     if (!this._ownInitialOffset) {
       const offset = this._readElementOffset()
-      if (offset !== null) this.scrollOffset = offset
+      if (offset !== null) {
+        this.scrollOffset = offset + this._holdOffset
+        isAdopted = true
+      }
     } else if (
       scrollElement === this._detachedFrom &&
       this.scrollOffset !== null
@@ -1449,6 +1488,7 @@ export class Virtualizer<
         Math.abs(offset - this._lastSeenOffset) > 1
       ) {
         this.scrollOffset = offset
+        isAdopted = true
       }
     }
     this._detachedFrom = null
@@ -1492,6 +1532,7 @@ export class Virtualizer<
       if (isWebKit()) this.unsubs.push(this._wheelHold.listen(target))
     }
 
+    if (!isBack) this._attachCapped(isAdopted)
     // A row measured in `onChange` since the attach began can have recorded
     // a clamp, for the same offset.
     this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
@@ -1500,6 +1541,23 @@ export class Virtualizer<
     // list can change the range again.
     this._readTrailing(this._elementMaxScrollOffset())
     this.maybeNotify()
+  }
+
+  // Choose the shift of a capped list for where it starts. An offset that is
+  // the element's own position was read from there (by the attach, or by the
+  // `initialOffset` of a window list): a place on the element, not in the
+  // layout. A number the app gave is one in the layout.
+  private _attachCapped = (isAdopted: boolean) => {
+    const track = this._track()
+    const at = this._readElementOffset()
+    if (track === null || at === null) return
+    if (
+      this.getScrollOffset() === at &&
+      (isAdopted || this.options.initialOffset !== at)
+    ) {
+      this.scrollOffset = at + track.fromElement(at)
+    }
+    this._holdOffset = track.fromLayout(this.getScrollOffset())
   }
 
   // The element reports its position, scrolling or at rest.
@@ -1526,6 +1584,10 @@ export class Virtualizer<
       this.scrollOffset,
     )
     if (kind === 'spurious') return
+
+    const shift = this._jumpShift(kind, elementOffset, offset)
+    offset += shift - this._holdOffset
+    this._holdOffset = shift
 
     if (kind === 'readBack') {
       // Adopt the exact target over the browser's rounded value (see
@@ -1622,6 +1684,58 @@ export class Virtualizer<
       this.scheduleScrollReconcile()
     }
     this.maybeNotify()
+  }
+
+  // Count how far a wheel turns. What scrolled something else, or nothing, is
+  // dropped when it turns again after a pause, longer than a busy page takes
+  // for a frame (190ms with 8ms per row in WebKit).
+  private _followWheel = () => {
+    const target = this.scrollElement as unknown as EventTarget | null
+    if (target === null || !('addEventListener' in target)) return
+    this._wheelLeft = null
+    let turnedAt = 0
+    const onWheel = (event: Event) => {
+      // (Read before `deltaMode`, Firefox gives its lines in pixels.)
+      const { deltaX, deltaY, deltaMode, timeStamp } = event as WheelEvent
+      const unit = [1, 40, this.getSize()][deltaMode]!
+      if (!this.isScrolling && timeStamp - turnedAt > 1000) this._wheelLeft = 0
+      turnedAt = timeStamp
+      this._wheelLeft =
+        (this._wheelLeft ?? 0) + (Math.abs(deltaX) + Math.abs(deltaY)) * unit
+    }
+    // (Capture, as the app can stop the event.)
+    target.addEventListener('wheel', onWheel, { capture: true, passive: true })
+    this.unsubs.push(() => {
+      target.removeEventListener('wheel', onWheel, true)
+      this._wheelLeft = undefined
+    })
+  }
+
+  // The shift after a scroll event. A wheel, as far as it turned, and a fling
+  // move a capped list by their own distance, however much a busy page reports
+  // at once: the shift stays. Only the distance tells a key from the thumb or a
+  // write of the app, whose jumps are to a place on the whole list. The ends of
+  // the spacer are the ends of the list, except for the wheel.
+  private _jumpShift = (
+    kind: ScrollEventKind,
+    elementOffset: number,
+    offset: number,
+  ) => {
+    const track = kind === 'external' ? this._track() : null
+    // (Smooth: an animation from before the list outgrew the cap.)
+    if (track === null || isSmoothScroll(this.scrollState)) {
+      return this._holdOffset
+    }
+    const left = this._wheelLeft
+    const distance = Math.abs(offset - this.getScrollOffset()) - (left ?? 0)
+    const isJump = track.isJump(distance, elementOffset)
+    const isWheel = left != null && !isJump && (this.isScrolling || left > 0)
+    if (left != null) this._wheelLeft = isWheel ? Math.max(-distance, 0) : null
+    if (isWheel || distance < 1) return this._holdOffset
+    const isFling = this._iosGesture.tail() === 'fling'
+    return track.atEnd(elementOffset) || (isJump && !isFling)
+      ? track.fromElement(elementOffset)
+      : this._holdOffset
   }
 
   // Re-issue a compensation write the browser clamped because the sizer had
@@ -1735,7 +1849,7 @@ export class Virtualizer<
     )
     // (The write drops a clamp retry the hold flushed just before can leave,
     // #1258.)
-    this._writes.write(offset, { behavior })
+    this._writePosition(offset, { behavior })
     this.scheduleScrollReconcile()
   }
 
@@ -1771,7 +1885,7 @@ export class Virtualizer<
       return
     }
     if (this.options.anchorTo === 'end') {
-      if (this._holdOffset !== 0) {
+      if (this._holdOffset !== 0 && !this._isCapped()) {
         return
       }
       const win = this.targetWindow
@@ -1790,7 +1904,7 @@ export class Virtualizer<
           !this.options.enabled ||
           this.pendingScrollAnchor !== null ||
           this.options.anchorTo !== 'end' ||
-          this._holdOffset !== 0 ||
+          (this._holdOffset !== 0 && !this._isCapped()) ||
           (this._lastSeenOffset ?? 0) <= 1 ||
           this._readElementOffset() !== 0 ||
           (this._elementMaxScrollOffset() ?? 0) <= 0
@@ -1807,12 +1921,14 @@ export class Virtualizer<
           return
         }
         this._lastSeenOffset = 0
+        if (this._isCapped()) this._holdOffset = 0
         this.scrollOffset = this._toLayoutOffset(0)
         this.maybeNotify()
       })
       return
     }
     this._lastSeenOffset = 0
+    if (this._isCapped()) this._holdOffset = 0
     this.scrollOffset = this._toLayoutOffset(0)
     this.maybeNotify()
   }
@@ -1879,12 +1995,18 @@ export class Virtualizer<
   // it schedules commits before paint anyway. A command can start there too
   // (a follow on append), and is synchronous all the same.
   private _flushHoldIfReady = (trigger: WriteTrigger) => {
-    if (this._holdOffset === 0) return
+    if (this._isShifted() && this._keepInList()) {
+      this.notify(trigger !== 'commit')
+    }
+    // (Not for every measured row: `_restingHold` would rebuild the layout.)
+    if (this._holdOffset === 0 && trigger === 'resize') return
     if (!this.scrollElement || !this.options.enabled) return
     if (!this._canWriteScroll()) return
     // Let a travelling smooth scroll land first (see `_willUpdate`).
     if (this.scrollState?.phase === 'smooth') return
-    this._holdOffset = 0
+    const hold = this._restingHold()
+    if (this._holdOffset === hold) return
+    this._holdOffset = hold
     // A held shrink can leave the layout position above the top; the
     // element clamps that to 0 without an event to say so (#1229).
     if (this.scrollOffset !== null && this.scrollOffset < 0) {
@@ -1903,6 +2025,41 @@ export class Virtualizer<
     // A consumer that sizes the container after this write gets the retry
     // (#1258).
     this._writes.write(target, { clamp: 'retry' })
+  }
+
+  // What `_holdOffset` is without a correction waiting: 0, or the shift of a
+  // capped list for its position, once the reader rests or a wheel nears an end of it.
+  private _restingHold = () => {
+    if (!this._isCapped()) return 0
+    const track = this._track()
+    if (track === null || this._isReportDue()) return this._holdOffset
+    const offset = this.getScrollOffset()
+    // (A wheel goes on where the spacer ends and the list does not.)
+    return this.isScrolling &&
+      (this._wheelLeft == null || !track.nearEnd(offset - this._holdOffset))
+      ? this._holdOffset
+      : track.atRest(offset, this._holdOffset)
+  }
+
+  // Write a new position. A capped list takes the shift of that position with
+  // it, except for a write that iOS ignores under a finger.
+  private _writePosition = (
+    offset: number,
+    options: Parameters<ScrollWrites['write']>[1] = {},
+  ) => {
+    const isIgnored = isIOSWebKit() && this._iosGesture.dragging()
+    const track = isIgnored ? null : this._track()
+    const shift = track === null ? this._holdOffset : track.fromLayout(offset)
+    if (shift === this._holdOffset) {
+      this._writes.write(offset, options)
+      return
+    }
+    this._holdOffset = shift
+    this.scrollOffset = offset
+    this._writes.write(offset)
+    // Last: the app can do anything in it. Not synchronous, as a follow on
+    // append starts here inside the consumer's commit.
+    this.notify(false)
   }
 
   private rafId: number | null = null
@@ -2066,7 +2223,7 @@ export class Virtualizer<
         // 'smoothFinishing' stays as it is (its animation may still report)
         // until reconcile sees it at the target; 'instant' stays instant.
 
-        this._writes.write(targetOffset, {
+        this._writePosition(targetOffset, {
           behavior: keepSmooth ? 'smooth' : 'instant',
         })
       } else if (
@@ -2539,7 +2696,12 @@ export class Virtualizer<
         startIndex = range.startIndex
         endIndex = range.endIndex
       }
-      this.maybeNotify.updateDeps([this.isScrolling, startIndex, endIndex])
+      this.maybeNotify.updateDeps([
+        this.isScrolling,
+        startIndex,
+        endIndex,
+        this._drawnShift(),
+      ])
       return [
         this.options.rangeExtractor,
         this.options.overscan,
@@ -2917,8 +3079,11 @@ export class Virtualizer<
       // A consumer that grows the sizer synchronously inside `onChange`
       // (direct DOM updates) may never re-render when the range is
       // unchanged, so retry a clamped write here rather than only in
-      // `_willUpdate` (#1266).
-      this._runWaitingWrites('resize')
+      // `_willUpdate` (#1266). (In a shifted list only if `onChange` has read
+      // the new layout: looking for its end would rebuild it for every row.)
+      if (!this._isShifted() || this.pendingResizes.length === 0) {
+        this._runWaitingWrites('resize')
+      }
     } else if (!this.options.useCachedMeasurements) {
       // Measured at its estimate. The layout doesn't change, but record the
       // measurement, or a later resize is taken for the first one. A size
@@ -3022,9 +3187,81 @@ export class Virtualizer<
   }
 
   // The element's scroll range in layout coordinates: while a correction is
-  // held the sizer is short by the hold, so the element's own max is too.
-  private getMaxScrollOffset = () =>
-    (this._elementMaxScrollOffset() ?? 0) + this._holdOffset
+  // held the sizer is short by the hold, so the element's own max is too. A
+  // capped element does not say where the list ends; hidden, it has no range.
+  private getMaxScrollOffset = () => {
+    const elementMax = this._elementMaxScrollOffset() ?? 0
+    if (!this._isCapped()) return elementMax + this._holdOffset
+    return elementMax > 0 ? this._layoutMaxScrollOffset(elementMax) : 0
+  }
+
+  private _layoutMaxScrollOffset = (
+    elementMax = this._elementMaxScrollOffset(),
+  ) => {
+    // Now: content after the list can grow without a scroll event.
+    this._readTrailing(elementMax)
+    return Math.max(
+      this._getLayoutTotalSize() +
+        this.options.scrollMargin +
+        this._trailing -
+        this.getSize(),
+      0,
+    )
+  }
+
+  // For `maybeNotify`: a new shift moves the rows of a capped list, in the same
+  // range too.
+  private _drawnShift = () => (this._isCapped() ? this._holdOffset : 0)
+
+  // The list is longer than `maxScrollSize`.
+  private _isCapped = () =>
+    this.options.maxScrollSize < Infinity &&
+    this._getLayoutTotalSize() > this.options.maxScrollSize
+
+  // The capped list on screen is shifted, so a correction goes into the shift
+  // and the element stays. Judged by the spacer last drawn: this runs for every
+  // measured row, and the layout's size would be a rebuild each time.
+  private _isShifted = () =>
+    this._holdOffset !== 0 &&
+    this.options.maxScrollSize < Infinity &&
+    this._drawnListEnd ===
+      this.options.maxScrollSize + this.options.scrollMargin
+
+  // Null for a list that fits, and while the element has no range: hidden, or
+  // its spacer is not drawn yet.
+  private _track = () => {
+    if (!this._isCapped()) return null
+    const elementMax = this._elementMaxScrollOffset() ?? 0
+    return elementMax > 0
+      ? new CappedTrack(
+          elementMax,
+          this.getMaxScrollOffset(),
+          this.getSize(),
+          this.options.scrollMargin,
+          this._trailing,
+        )
+      : null
+  }
+
+  // The browser has moved the element, or hidden it, and its scroll event is
+  // still to come: where the reader is will only be known then.
+  private _isReportDue = () =>
+    Math.abs((this._readElementOffset() ?? 0) - (this._lastSeenOffset ?? 0)) > 1
+
+  // A capped element keeps its size when its list gets shorter, so the browser
+  // does not clamp it: move the rows to where the list still has some.
+  private _keepInList = () => {
+    if (this.scrollOffset === null || this._reportedOverscroll) return false
+    const offset = Math.min(
+      Math.max(this.scrollOffset, 0),
+      this._layoutMaxScrollOffset(),
+    )
+    const delta = offset - this.scrollOffset
+    if (Math.abs(delta) < 1 || this._isReportDue()) return false
+    this._holdOffset += delta
+    this.scrollOffset = offset
+    return true
+  }
 
   // An element position in layout coordinates: how far the layout position
   // is ahead of the element. The element is `_holdOffset` behind while a
@@ -3464,6 +3701,8 @@ export class Virtualizer<
     kind: 'absolute' | 'relative',
     onSettled?: (reached: boolean) => void,
   ) {
+    // (The rows of a capped list jump, so there is nothing to animate.)
+    if (this._isCapped()) behavior = 'instant'
     // The command takes over from the wheel: end the wheel hold and write
     // what it held first. The command is written `_holdOffset` short of its
     // target, so under a hold larger than the target the element clamps at
@@ -3561,7 +3800,7 @@ export class Virtualizer<
       ),
       onSettled,
     }
-    this._writes.write(offset, { behavior })
+    this._writePosition(offset, { behavior })
     this.scheduleScrollReconcile()
   }
 
@@ -3581,7 +3820,9 @@ export class Virtualizer<
   // a held correction so the rows exposed shifted by it still fill it (see
   // `_holdOffset`).
   getTotalSize = () => {
-    const total = Math.max(this._getLayoutTotalSize() - this._holdOffset, 0)
+    const total = this._isCapped()
+      ? this.options.maxScrollSize
+      : Math.max(this._getLayoutTotalSize() - this._holdOffset, 0)
     this._drawnListEnd = total + this.options.scrollMargin
     return total
   }
@@ -3786,6 +4027,9 @@ export class Virtualizer<
     }
     this.itemSizeCacheVersion++
     this.notify(false)
+    // Nothing may render after it (direct DOM updates in the same range), and
+    // a capped element does not report a list that got shorter.
+    if (this._isCapped()) this._runWaitingWrites('commit')
   }
 }
 

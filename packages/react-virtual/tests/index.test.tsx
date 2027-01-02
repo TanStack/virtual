@@ -435,6 +435,63 @@ test('directDomUpdates positions a late row with the same held correction as its
   })
 })
 
+test('directDomUpdates positions a late row outside the range of a capped list with the rows drawn', () => {
+  let show: () => void = () => {}
+  let list!: ReactVirtualizer<HTMLDivElement, HTMLDivElement>
+  const Rows = () => {
+    const [isLate, setLate] = React.useState(false)
+    show = () => setLate(true)
+    const indexes = list.getVirtualItems().map((item) => item.index)
+    return [...indexes, ...(isLate ? [9000] : [])].map((index) => (
+      <div
+        key={index}
+        data-testid={`item-${index}`}
+        data-index={index}
+        ref={list.measureElement}
+      />
+    ))
+  }
+  function List() {
+    const parentRef = React.useRef<HTMLDivElement>(null)
+    list = useVirtualizer({
+      count: 10_000,
+      maxScrollSize: 100_000,
+      getScrollElement: () => parentRef.current,
+      estimateSize: () => 50,
+      observeElementRect: (_, cb) => cb({ height: 500, width: 200 }),
+      measureElement: () => 50,
+      directDomUpdates: true,
+    })
+    return (
+      <div ref={parentRef}>
+        <div ref={list.containerRef}>
+          <Rows />
+        </div>
+      </div>
+    )
+  }
+  render(<List />)
+  const element = list.scrollElement!
+  Object.defineProperties(element, {
+    scrollHeight: { value: 100_000 },
+    clientHeight: { value: 500 },
+  })
+  act(() => {
+    element.scrollTop = 50_000
+    element.dispatchEvent(new Event('scroll'))
+  })
+  act(() => show())
+
+  const start = (index: number) =>
+    Number(
+      /, (.+)px,/.exec(screen.getByTestId(`item-${index}`).style.transform)![1],
+    )
+  const drawn = list.getVirtualItems()[0]!
+  expect(start(drawn.index)).toBe(drawn.start)
+  expect(drawn.start).toBeLessThan(drawn.index * 50)
+  expect(start(9000)).toBe(drawn.start + (9000 - drawn.index) * 50)
+})
+
 // At the end of the list, a row of the shorter lane grows above the viewport.
 // The list gets no longer, so the browser clamps the correction. With
 // `directDomUpdates` and the same rows in range, nothing renders after it.

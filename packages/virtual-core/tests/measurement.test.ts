@@ -1164,6 +1164,9 @@ function setupResizeBatch(
   options: {
     lanes?: number
     laneAssignmentMode?: 'estimate' | 'measured'
+    count?: number
+    maxScrollSize?: number
+    anchorTo?: 'end'
   } = {},
 ) {
   let roCallback: ResizeObserverCallback | null = null
@@ -1260,6 +1263,8 @@ function setupResizeBatch(
     sizes,
     node,
     deliver,
+    el,
+    setOffset,
     observe,
     unobserve,
     frames,
@@ -2410,4 +2415,26 @@ test('useCachedMeasurements uses initialRect when nothing was measured', () => {
   virtualizer.setOptions({ ...options, useCachedMeasurements: false })
   setRect({ width: 400, height: 600 })
   expect(virtualizer.getVirtualIndexes()).toHaveLength(12 + 1)
+})
+
+test('resizing rows at a capped end notifies once for the whole batch', () => {
+  const onChange = vi.fn()
+  const { virtualizer, el, setOffset, sizes, deliver } = setupResizeBatch(
+    onChange,
+    {
+      count: 2000,
+      anchorTo: 'end',
+      maxScrollSize: 100_000,
+    },
+  )
+  virtualizer.getTotalSize()
+  el.scrollTop = 99_700
+  setOffset(el.scrollTop, true)
+  const before = virtualizer.scrollOffset!
+  onChange.mockClear()
+  sizes.set(1998, 120)
+  sizes.set(1999, 120)
+  deliver([1998, 1999])
+  expect(onChange).toHaveBeenCalledTimes(1)
+  expect(virtualizer.scrollOffset).toBe(before + 60)
 })

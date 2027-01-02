@@ -400,3 +400,13 @@ describe('settleUnstarted — a scroll command issued before the virtualizer exi
     expect(() => settleUnstartedWindow({})).not.toThrow()
   })
 })
+
+test('both tags pass the spacer limit to the virtualizer', () => {
+  const input = {
+    count: 100,
+    maxScrollSize: 2000,
+    getScrollElement: () => null,
+  }
+  expect(buildOptions(input, () => {}).maxScrollSize).toBe(2000)
+  expect(buildWindowOptions(input, () => {}).maxScrollSize).toBe(2000)
+})

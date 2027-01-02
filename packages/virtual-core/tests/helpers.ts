@@ -132,8 +132,8 @@ export function makeMockScrollElement(props: Record<string, any>) {
     removeEventListener(name: string, fn: (e: Event) => void) {
       listeners.get(name)?.delete(fn)
     },
-    _dispatch(name: string) {
-      listeners.get(name)?.forEach((fn) => fn({} as Event))
+    _dispatch(name: string, event = {}) {
+      listeners.get(name)?.forEach((fn) => fn(event as Event))
     },
     _hasListener(name: string) {
       return (listeners.get(name)?.size ?? 0) > 0

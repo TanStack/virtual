@@ -51,6 +51,9 @@ export interface VirtualizerInput {
   // above it inside the same scroller. Shifts all position math; item.start values then
   // INCLUDE this margin (subtract it when positioning items relative to the list).
   scrollMargin?: number
+  // Caps the scrollable area in CSS pixels, for lists past the browser size limit of an
+  // element. Rows keep their real size.
+  maxScrollSize?: number
   // Disable switch (default true). false is NOT a freeze: core unobserves, clears
   // its measurements, and renders an EMPTY window until re-enabled (re-enabling
   // re-windows from the live scroll position).
@@ -121,6 +124,7 @@ export function buildOptions(
     followOnAppend: input.followOnAppend,
     scrollEndThreshold: input.scrollEndThreshold,
     scrollMargin: input.scrollMargin,
+    maxScrollSize: input.maxScrollSize,
     enabled: input.enabled,
     isRtl: input.isRtl,
     isScrollingResetDelay: input.isScrollingResetDelay,

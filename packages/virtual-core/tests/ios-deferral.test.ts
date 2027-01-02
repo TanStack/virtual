@@ -2271,3 +2271,67 @@ test('iOS deferral: a clamped compensation is not retried while a touch owns the
     expect(v['_writes'].clamped).toBeNull()
   })
 })
+
+test('a capped list keeps a fling 1:1 and holds a resize until the tail ends', () => {
+  withFakeIOSUserAgent(() => {
+    const { v, scroll, scrollToFn, touch, expireTouchTail } =
+      makeIOSTouchVirtualizer(
+        { scrollTop: 0, scrollHeight: 2000 },
+        {
+          count: 100,
+          maxScrollSize: 2000,
+          initialRect: { width: 400, height: 200 },
+        },
+      )
+    scroll(900, true)
+    expect(v.scrollOffset).toBe(2400)
+    touch('touchstart')
+    scroll(950, true)
+    touch('touchend')
+    scroll(1250, true)
+    expect(v.scrollOffset).toBe(2750)
+    const before = v.getVirtualItems()[0]!
+    v.resizeItem(0, 70)
+    expect(v.getVirtualItems()[0]!.start).toBe(before.start)
+    expect(scrollToFn).not.toHaveBeenCalled()
+    expireTouchTail()
+    // There is room to absorb the correction without a native write.
+    expect(v.getVirtualItems()[0]!.start).toBe(before.start)
+    expect(scrollToFn).not.toHaveBeenCalled()
+    expect(v.scrollOffset).toBe(2770)
+  })
+})
+
+test('a released correction uses the same shift for the render and the write', () => {
+  withFakeIOSUserAgent(() => {
+    let top = 0
+    const scrollToFn = vi.fn(
+      (offset: number, _: unknown, list: Virtualizer) => {
+        ;(list.scrollElement as HTMLElement).scrollTop = offset
+      },
+    )
+    const { v, el, scroll, touch, expireTouchTail } = makeIOSTouchVirtualizer(
+      { scrollTop: 0, scrollHeight: 100_000 },
+      {
+        count: 10_000,
+        maxScrollSize: 100_000,
+        initialRect: { width: 300, height: 200 },
+        scrollToFn,
+        onChange: (list: Virtualizer) => {
+          top = list.getVirtualItems()[0]!.start
+        },
+      },
+    )
+    scroll(49_900, true)
+    touch('touchstart')
+    // More than the thumb hides (half of one of its pixels).
+    v.resizeItem(0, 10_050)
+    const before = top - el.scrollTop
+    touch('touchend')
+    scroll(el.scrollTop, false)
+    scrollToFn.mockClear()
+    expireTouchTail()
+    expect(scrollToFn).toHaveBeenCalledTimes(1)
+    expect(top - el.scrollTop).toBe(before)
+  })
+})

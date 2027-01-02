@@ -328,6 +328,35 @@ This optional function is called when the virtualizer needs to dynamically measu
 
 > 🧠 You can use `instance.options.horizontal` to determine if the width or height of the item should be measured.
 
+### `maxScrollSize`
+
+```tsx
+maxScrollSize?: number
+```
+
+A million 50px rows need a 50,000,000px spacer. Browsers limit how tall or wide an element can be, so the last rows can be unreachable. `maxScrollSize` limits the size of the scrollable area in CSS pixels and moves all visible rows by the same amount, so every row keeps its real size. It is off by default, and a list that fits under it behaves as without it.
+
+```tsx
+const list = useVirtualizer({
+  count: 1_000_000,
+  estimateSize: () => 50,
+  getScrollElement: () => parentRef.current,
+  maxScrollSize: 8_000_000,
+})
+```
+
+8 million pixels works in Chromium, Firefox and WebKit, at every zoom level we tried, up to 1500%. (Above a `devicePixelRatio` of about 4.2, for example at 420% zoom, Chromium makes the element shorter than that, and the list uses what it gets. Content after the list is then cut off, so with such content use 2 million.) Stay well below 17.8 million: Firefox drops a taller height altogether.
+
+Use `getTotalSize()` for the spacer and `item.start - scrollMargin` to position each row. Set `overflow: clip` on the spacer: a row past its end would extend the scroll range and count as content after the list, and a list that loads more rows could then keep loading by itself. Use one capped list per scroll axis, with a cap many times the height (or width) of the viewport. Other content in the same scroller is scrolled at its real size.
+
+- A wheel, a key or a finger moves the list pixel for pixel. Dragging the thumb, or setting `scrollTop` yourself, moves through the whole list in proportion. The virtualizer follows how far a wheel turns, knows a fling by its touch events, and tells the rest by distance: more than a viewport and more than half a pixel of the thumb (about 6,700px for 8 million in a 600px viewport, less in a taller one) is a drag. So a very slow drag moves like a wheel, and a page key held down while the page is busy, or content above the list that grows by more than that at once, can move the list like a drag.
+- The thumb moves to its proportional place when scrolling stops, if it is visibly off.
+- A wheel goes on where the scrollable area ends and the list does not. For keys and a finger, the ends of the scrollable area are the ends of the list until they pause. In a list that loads more rows at its end, page keys or quick swipes without a pause can skip the rows that just loaded.
+- Use `scrollToIndex` or `scrollToOffset` for exact jumps. They land at once, also with `behavior: 'smooth'`, and so does `followOnAppend: 'smooth'`.
+- `scrollOffset`, `initialOffset`, `getOffsetForIndex` and `measurementsCache` use the list's full layout, not the element's position. Save `scrollOffset` to restore an exact position.
+- A custom `scrollToFn` receives the element's offset, in the same coordinates as `scrollTop` or `scrollLeft` before RTL adjustment. It must move the element before returning when asked for an instant scroll, not on the next animation frame.
+- The items from `getVirtualItems()` are new objects when the range changes. A memoized row should take `item.index` or `item.key`, not `item`.
+
 ### `scrollMargin`
 
 ```tsx
@@ -744,7 +773,7 @@ Use this to decide whether to show "Jump to latest" UI or whether incoming outpu
 getTotalSize: () => number
 ```
 
-Returns the total size in pixels for the virtualized items. This measurement will incrementally change if you choose to dynamically measure your elements as they are rendered.
+Returns the size in pixels to give the spacer, capped by [`maxScrollSize`](#maxscrollsize) when set. This measurement will incrementally change if you choose to dynamically measure your elements as they are rendered.
 
 ### `measure`
 
@@ -882,5 +911,7 @@ scrollOffset: number
 This option represents the current scroll position along the scrolling axis. It is measured in pixels from the starting point of the scrollable area.
 
 It is a position in the list's layout, and it stays consistent with `getOffsetForIndex`, the argument to `scrollToOffset`, and `initialOffset`: restoring a saved value returns to the same layout position. That is the same item only while the items and sizes before it are unchanged; to restore across changes, pair it with `takeSnapshot()` and `initialMeasurementsCache` as described above, or scroll to the item with `scrollToIndex`.
+
+With [`maxScrollSize`](#maxscrollsize), `scrollOffset` can be larger than the rendered spacer. Use `scrollToOffset` to return to that position.
 
 While a scroll correction is held, because a write to the element is impossible at that moment (a touch gesture or its momentum on iOS, or the element rubber-banding past an edge), `getVirtualItems()` and `getTotalSize()` describe what is rendered, shifted by the held amount so the rows on screen do not move, while `scrollOffset` keeps the layout position. The hold ends with a single write once the element can take it. Prefer `getVirtualItems()` positions over `item.start - scrollOffset` for where a row sits in the viewport, since that difference is off by the held amount for the length of the gesture or bounce.
