@@ -1123,6 +1123,65 @@ test('scrollToIndex lands on its row when a correction for a row in another lane
   expect(reached).toBe(true)
 })
 
+test('smooth scrollToIndex in smoothFinishing lands on its row after another-lane correction (#1540)', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({ lanes: 2 })
+  el.scrollHeight = 2500
+  let reached: boolean | undefined
+
+  // Row 40 starts lane 0 at 1000.
+  v.scrollToIndex(40, {
+    align: 'start',
+    behavior: 'smooth',
+    onSettled: (r) => (reached = r),
+  })
+  scroll(500, true)
+  frame()
+  // Row 0 (lane 0) grows by 10px: target moves to 1010.
+  v.resizeItem(0, 60)
+  el.scrollHeight = Math.max(v.getTotalSize(), 200)
+  v._willUpdate()
+  // Within a viewport of 1010, the final approach switches to instant (`smoothFinishing`).
+  scroll(900, true)
+  frame()
+  expect(v['scrollState']?.phase).toBe('smoothFinishing')
+  expect(el.scrollTop).toBe(1010)
+  scroll(1010, true)
+  // Row 1 (lane 1, above the viewport) grows by 30px: correction moves the
+  // element to 1040 while row 40 stays at 1010.
+  v.resizeItem(1, 80)
+  el.scrollHeight = Math.max(v.getTotalSize(), 200)
+  v._willUpdate()
+  expect(el.scrollTop).toBe(1040)
+  scroll(1040, true)
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(1010)
+  expect(reached).toBe(true)
+})
+
+test('smooth scrollToIndex in smoothFinishing does not yank back an external drag (#1540)', () => {
+  const { v, el, scroll, frame } = setupHandDrivenScroll({ lanes: 2 })
+  el.scrollHeight = 2500
+
+  v.scrollToIndex(40, { align: 'start', behavior: 'smooth' })
+  scroll(500, true)
+  frame()
+  v.resizeItem(0, 60)
+  el.scrollHeight = Math.max(v.getTotalSize(), 200)
+  v._willUpdate()
+  scroll(900, true)
+  frame()
+  expect(v['scrollState']?.phase).toBe('smoothFinishing')
+  expect(el.scrollTop).toBe(1010)
+
+  // An external user drag moves away before reconcile sees the target.
+  el.scrollTop = 700
+  scroll(700, true)
+  frame()
+  expect(el.scrollTop).toBe(700)
+})
+
 test('scrollToIndex lands on its row when corrections cancel out at the target', async () => {
   const { v, el, scroll, frame, settle } = setupHandDrivenScroll()
   let reached: boolean | undefined

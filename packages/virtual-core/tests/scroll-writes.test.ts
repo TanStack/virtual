@@ -170,3 +170,72 @@ test('command: one that waits for a fling has dropped the correction already', (
   v._willUpdate()
   expect(el.scrollTop).toBe(4800)
 })
+
+test('#1540: a clamped correction in a shorter lane is dropped on commit and does not jump on append', () => {
+  const { v, el, draw, report } = listAtEnd({
+    lanes: 2,
+    anchorTo: undefined,
+    initialOffset: 0,
+    getItemKey: (i) => i,
+  })
+  // Lane 1 ends at 2600, lane 0 at 2500.
+  v.resizeItem(1, 150)
+  draw()
+  expect(el.scrollHeight).toBe(2600)
+  el.scrollTop = 2400
+  report(true)
+  report(false)
+  draw()
+
+  // Row 10 (lane 0, above viewport) grows by 40px; total size stays 2600.
+  expect(v['getMeasurements']()[10]!.lane).toBe(0)
+  v.resizeItem(10, 90)
+  draw()
+  expect(v.getTotalSize()).toBe(2600)
+  expect(el.scrollTop).toBe(2400)
+  expect(v['_writes'].clamped).toBeNull()
+  expect(v.scrollOffset).toBe(2400)
+
+  // A later append below leaves the element at 2400.
+  v.setOptions({ ...v.options, count: 102 })
+  draw()
+  expect(el.scrollTop).toBe(2400)
+})
+
+test('#1540: cancelling resizes at the end drop the clamped retry on commit', () => {
+  const { v, el, draw } = listAtEnd({
+    anchorTo: undefined,
+    getItemKey: (i) => i,
+  })
+  // Row 10 (above) grows +40, row 98 (in view) shrinks -40: total stays 5000.
+  v.resizeItem(10, 90)
+  v.resizeItem(98, 10)
+  draw()
+  expect(v.getTotalSize()).toBe(5000)
+  expect(el.scrollTop).toBe(4800)
+  expect(v['_writes'].clamped).toBeNull()
+  expect(v.scrollOffset).toBe(4800)
+
+  v.setOptions({ ...v.options, count: 101 })
+  draw()
+  expect(el.scrollTop).toBe(4800)
+})
+
+test('#1540: partial layout growth retries up to the new max and drops the unreachable remainder', () => {
+  const { v, el, draw } = listAtEnd({
+    anchorTo: undefined,
+    getItemKey: (i) => i,
+  })
+  // Row 10 (above) grows +40, row 98 (in view) shrinks -20: total grows to 5020.
+  v.resizeItem(10, 90)
+  v.resizeItem(98, 30)
+  draw()
+  expect(v.getTotalSize()).toBe(5020)
+  expect(el.scrollTop).toBe(4820)
+  expect(v['_writes'].clamped).toBeNull()
+  expect(v.scrollOffset).toBe(4820)
+
+  v.setOptions({ ...v.options, count: 101 })
+  draw()
+  expect(el.scrollTop).toBe(4820)
+})

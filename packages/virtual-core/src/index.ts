@@ -506,6 +506,8 @@ type WriteTrigger =
   | 'resize'
   // The consumer has rendered (`_willUpdate`).
   | 'commit'
+  // A scroll command ended in `reconcileScroll` without a scroll event flushing a hold.
+  | 'reconcile'
 
 function isAppendWithTrim(
   prevCount: number,
@@ -1622,7 +1624,7 @@ export class Virtualizer<
     ) {
       return
     }
-    if (this._writes.retryClamped()) return
+    if (this._writes.retryClamped() && this._writes.clamped === null) return
     const clamped = this._writes.clamped
     // A position past the end of a list that fits can also have no record:
     // the attach write of an offset that rows measured before the attach
@@ -1630,41 +1632,69 @@ export class Virtualizer<
     // record a command dropped (a follow on append). Not while a correction
     // is held: the layout position is then the element's 0 plus the hold.
     const target = clamped?.target ?? this.scrollOffset
+    if (trigger !== 'commit' || target === null) return
+    let max: number | null = null
     if (
-      trigger === 'commit' &&
-      target !== null &&
       (clamped !== null || (target > 0 && this._holdOffset === 0)) &&
       this._isUnscrollable()
     ) {
       // The sizer is committed and did not grow, nor will it: the layout
       // fits the viewport, so the element's one position is 0. The browser
       // clamped the write there and, from an element already at 0, reported
-      // no scroll event (#1229 at the other edge). Adopt it: otherwise
-      // `scrollOffset` keeps the clamped target until some unrelated scroll
-      // event, and a command written to 0 afterwards can never read back, its
-      // target being where the element already is.
-      this._writes.clamped = null
-      const moved = this.scrollOffset !== null && this.scrollOffset > 0
-      if (moved) {
-        this.scrollOffset = 0
-      }
+      // no scroll event (#1229 at the other edge).
+      max = 0
+    } else if (clamped !== null) {
+      // The sizer is committed for the current layout and already has all the
+      // room the layout will give it (e.g. a row grew in a shorter lane, or a
+      // growth and shrink cancelled out): the clamped target is unreachable,
+      // so drop the retry rather than jumping on a later append (#1540), while
+      // still waiting when the sizer has not caught up to the layout (#1258).
+      const layoutEnd =
+        Math.max(this._getLayoutTotalSize() - this._holdOffset, 0) +
+        this.options.scrollMargin
+      const elementMax = this._elementMaxScrollOffset()
+      const expectedMax = Math.max(
+        layoutEnd + this._trailing - this.getSize(),
+        0,
+      )
       if (
-        this._writes.pending !== null &&
-        approxEqual(this._writes.pending.target, target)
+        this._drawnListEnd === layoutEnd &&
+        elementMax !== null &&
+        elementMax + 0.5 >= expectedMax
       ) {
-        this._writes.pending.target = 0
+        max = Math.max(elementMax, 0) + this._holdOffset
       }
-      // An offset command's target moved with the correction
-      // (`_followOffsetTarget`). Left there, reconcile would wait at 0 for
-      // it until the safety valve. An index or end target is worked out from
-      // the layout each frame.
-      if (this.scrollState !== null && this.scrollState.index == null) {
-        this.scrollState.lastTargetOffset = 0
-      }
-      // The last notify carried the clamped target; no scroll event will
-      // report 0.
-      if (moved) this.notify(false)
     }
+    if (max === null) return
+    // Adopt the clamped max: otherwise `scrollOffset` keeps the unreachable
+    // target until some unrelated scroll event, and a command written to
+    // `max` afterwards can never read back, its target being where the
+    // element already is.
+    this._writes.clamped = null
+    const moved = this.scrollOffset !== null && this.scrollOffset > max
+    if (moved) {
+      this.scrollOffset = max
+    }
+    if (
+      this._writes.pending !== null &&
+      approxEqual(this._writes.pending.target, target)
+    ) {
+      this._writes.pending.target = max
+    }
+    // An offset command's target moved with the correction
+    // (`_followOffsetTarget`). Left there, reconcile would wait at `max` for
+    // it until the safety valve. An index or end target is worked out from
+    // the layout each frame.
+    if (
+      this.scrollState !== null &&
+      this.scrollState.index == null &&
+      this.scrollState.lastTargetOffset > max
+    ) {
+      this.scrollState.lastTargetOffset = max
+    }
+    // The last notify carried the clamped target; no scroll event will
+    // report `max` when the element did not move.
+    if (moved) this.notify(false)
   }
 
   // Write the command that `_startScroll` left waiting for the momentum
@@ -1889,6 +1919,7 @@ export class Virtualizer<
       !this.scrollState.toEnd
     ) {
       this.scrollState = null
+      this._runWaitingWrites('reconcile')
       return
     }
 
@@ -1896,6 +1927,7 @@ export class Virtualizer<
     const MAX_RECONCILE_MS = 5000
     if (this.now() - this.scrollState.startedAt > MAX_RECONCILE_MS) {
       this.scrollState = null
+      this._runWaitingWrites('reconcile')
       return
     }
 
@@ -1963,7 +1995,10 @@ export class Virtualizer<
           // for room.
           this._writes.write(targetOffset, { clamp: 'keep' })
         }
-        if (this.scrollState === state) this.scrollState = null
+        if (this.scrollState === state) {
+          this.scrollState = null
+          this._runWaitingWrites('reconcile')
+        }
         return
       }
     } else {
@@ -2008,9 +2043,13 @@ export class Virtualizer<
       } else if (
         // A correction moved the element and not the target: a row in
         // another lane, or deltas that cancel out at the target. Nothing
-        // else would bring the element back.
+        // else would bring the element back. Includes `smoothFinishing`
+        // once our own write was what moved the element (leaving animation
+        // frames and external drags alone, #1540).
         this.scrollState.index != null &&
-        this.scrollState.phase === 'instant' &&
+        (this.scrollState.phase === 'instant' ||
+          (this.scrollState.phase === 'smoothFinishing' &&
+            this._writes.atOwnWrite)) &&
         this._writes.pending === null &&
         this._canWriteScroll()
       ) {

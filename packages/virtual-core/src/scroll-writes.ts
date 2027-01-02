@@ -40,6 +40,12 @@ export class ScrollWrites {
   // anywhere else. The browser reports the write again when the element
   // comes to rest (`restEcho`).
   private _reportedAt: number | null = null
+  // Whether the last scroll event reported our own write (read-back, clamped
+  // write, or its echo at rest), rather than an external scroll or animation
+  // frame.
+  get atOwnWrite() {
+    return this._reportedAt !== null
+  }
   // A compensation write whose target exceeded the element's scroll max at
   // the moment of the write. The browser clamps such a write because the
   // consumer's sizer has not grown yet: an end-anchored item growing at the

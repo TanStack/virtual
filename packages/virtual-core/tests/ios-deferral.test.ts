@@ -2193,6 +2193,51 @@ test('iOS hold (#1405): scrollToOffset below the hold ends at the max a late siz
   expect(h.v.scrollState).toBeNull()
 })
 
+test('iOS hold (#1540): scrollToEnd() from a tap when already at the end flushes the held correction', () => {
+  const h = makeDeferralHarness({ ios: true, start: 4800 })
+  h.run(() => {
+    h.v.setOptions({
+      ...h.v.options,
+      scrollToFn: (offset, { adjustments = 0, behavior }) => {
+        const to = offset + adjustments
+        h.writes.push(to)
+        if (behavior !== 'smooth') {
+          h.el.scrollTop = Math.max(
+            0,
+            Math.min(to, h.el.scrollHeight - h.el.clientHeight),
+          )
+        }
+      },
+    })
+    h.el.scrollHeight = Math.max(h.v.getTotalSize(), 200)
+    h.v._willUpdate()
+  })
+  h.touch('touchstart')
+  h.run(() => {
+    h.v.resizeItem(10, 100)
+    h.el.scrollHeight = Math.max(h.v.getTotalSize(), 200)
+    h.v._willUpdate()
+  })
+  expect(h.v['_holdOffset']).toBe(50)
+  h.touch('touchend')
+
+  h.writes.length = 0
+  h.run(() => h.v.scrollToEnd())
+  expect(h.writes).toEqual([4800])
+  h.run(() => {
+    for (let i = 0; i < 10; i++) h.frame()
+  })
+  expect(h.v.scrollState).toBeNull()
+  expect(h.v['_holdOffset']).toBe(0)
+
+  // Once the consumer commits the grown sizer, the element advances to the new end.
+  h.run(() => {
+    h.el.scrollHeight = Math.max(h.v.getTotalSize(), 200)
+    h.v._willUpdate()
+  })
+  expect(h.el.scrollTop).toBe(4850)
+})
+
 // A compensation write clamped by a not-yet-grown sizer is retried once the
 // sizer grows (#1258). That retry is a write like any other: it must wait
 // while a touch owns the scroll, and go out once the tail closes (#1327).
