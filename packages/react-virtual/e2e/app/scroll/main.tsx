@@ -24,8 +24,11 @@ const App = () => {
   const initialOffset = Number(
     new URLSearchParams(window.location.search).get('initialOffset') ?? 0,
   )
+  const large = new URLSearchParams(window.location.search).has('large')
+  const count = large ? 1_000_000 : 1002
   const rowVirtualizer = useVirtualizer({
-    count: 1002,
+    count,
+    maxScrollSize: large ? 8_000_000 : undefined,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 50,
     initialOffset,
@@ -42,7 +45,7 @@ const App = () => {
       </button>
       <button
         id="scroll-to-last"
-        onClick={() => rowVirtualizer.scrollToIndex(1001)}
+        onClick={() => rowVirtualizer.scrollToIndex(count - 1)}
       >
         Scroll to last
       </button>

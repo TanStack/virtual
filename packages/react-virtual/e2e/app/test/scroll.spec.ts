@@ -130,3 +130,31 @@ test('scrolls to index 0', async ({ page }) => {
   })
   expect(scrollTop).toBeLessThan(1.01)
 })
+
+test('measured rows fill the viewport past the browser height limit', async ({
+  page,
+}) => {
+  await page.goto('/scroll/?large')
+  await page.click('#scroll-to-last')
+  const list = page.locator('#scroll-container')
+  await expect(page.getByTestId('item-999999')).toBeInViewport()
+  await expect
+    .poll(() =>
+      list.evaluate((el) => {
+        const view = el.getBoundingClientRect()
+        const rows = Array.from(el.querySelectorAll('[data-index]'), (row) =>
+          row.getBoundingClientRect(),
+        )
+        return (
+          rows[0]!.top <= view.top &&
+          Math.abs(rows.at(-1)!.bottom - view.bottom) <= 1 &&
+          rows.every(
+            (row, i) => !i || Math.abs(row.top - rows[i - 1]!.bottom) <= 1,
+          )
+        )
+      }),
+    )
+    .toBe(true)
+  await page.click('#scroll-to-0')
+  await expect(page.getByTestId('item-0')).toBeInViewport()
+})
