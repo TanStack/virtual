@@ -250,12 +250,19 @@ function useVirtualizerBase<
       // `lastPositions`.
       const state = directRef.current
       if (node !== null && state.enabled && state.container) {
-        // The layout cache doesn't include a held scroll correction.
-        const index = v.indexFromElement(node)
-        const item =
-          v.getVirtualItems().find((row) => row.index === index) ??
-          v.measurementsCache[index]
-        if (item) applyItemPosition(v, item, node as unknown as HTMLElement)
+        // The layout cache doesn't include a held scroll correction, or the
+        // shift of a capped list. Every row drawn is off by the same amount.
+        const drawn = v.getVirtualItems()[0]
+        const layout = v.measurementsCache
+        const item = layout[v.indexFromElement(node)]
+        if (item) {
+          const shift = drawn ? layout[drawn.index]!.start - drawn.start : 0
+          applyItemPosition(
+            v,
+            { ...item, start: item.start - shift },
+            node as unknown as HTMLElement,
+          )
+        }
       }
     }
     return Object.assign(v, {
