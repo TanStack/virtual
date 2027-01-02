@@ -1,5 +1,12 @@
 # @tanstack/virtual-benchmarks
 
+## 0.0.46
+
+### Patch Changes
+
+- Updated dependencies [[`7946eab`](https://github.com/TanStack/virtual/commit/7946eabedff253344d4b76f8fb3f1252410ffca0)]:
+  - @tanstack/react-virtual@3.15.8
+
 ## 0.0.45
 
 ### Patch Changes

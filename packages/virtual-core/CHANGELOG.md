@@ -1,5 +1,30 @@
 # @tanstack/virtual-core
 
+## 3.22.6
+
+### Patch Changes
+
+- [#1545](https://github.com/TanStack/virtual/pull/1545) [`e33aadb`](https://github.com/TanStack/virtual/commit/e33aadb0a3b8a42d2ecf8d86895c649cff03d90d) - Keep the current row in place when `gap` changes with `anchorTo: 'end'` and a stable `getItemKey`.
+
+- [#1537](https://github.com/TanStack/virtual/pull/1537) [`833b71a`](https://github.com/TanStack/virtual/commit/833b71ad77d1e1dff8ff2d3de4f0196d8d3bb97f) - refactor(virtual-core): move the attach code and the scroll handler out of `_willUpdate`. No behavior change.
+
+- [#1543](https://github.com/TanStack/virtual/pull/1543) [`7946eab`](https://github.com/TanStack/virtual/commit/7946eabedff253344d4b76f8fb3f1252410ffca0) - Fix three stuck scroll command and correction cases:
+  - Allow `reconcileScroll` to rewrite `targetOffset` during `smoothFinishing` when an own adjustment write moved the element without moving the target (leaving external drags and animation frames untouched).
+  - Drop unreachable clamped correction retries on commit when the committed sizer already matches the current layout, preventing delayed jumps on later appends while preserving late-sizer retries ([#1258](https://github.com/TanStack/virtual/issues/1258)).
+  - Flush waiting held corrections when `reconcileScroll` ends a command so a tap-triggered command that does not move the element (such as `scrollToEnd()` when already at the end on iOS) does not leave `_holdOffset` stranded after closing the touch tail.
+
+- [#1547](https://github.com/TanStack/virtual/pull/1547) [`660b5d3`](https://github.com/TanStack/virtual/commit/660b5d304745e76b01c62a723cd1bc30058dd31e) - Don't write a held scroll correction when the app unmounts, disables the list or changes its scroll element in the `onChange` just before it. The write still called `scrollToFn`, without an element or on the new one, where it cancelled a smooth scroll.
+
+- [#1469](https://github.com/TanStack/virtual/pull/1469) [`f8a3e96`](https://github.com/TanStack/virtual/commit/f8a3e96cc7cbf81f48b2ae3fdaca6b70dcea48b3) - With `lanes > 1`, `getVirtualItemForOffset` now returns the row that covers the offset. It binary searched the rows by `start`, which is only ordered within a lane and goes out of order after a resize, so it could land on a row far from the offset. The `anchorTo: 'end'` prepend anchor and the smooth `scrollToOffset` measurement buffer follow the same lookup.
+
+- [#1513](https://github.com/TanStack/virtual/pull/1513) [`e33a062`](https://github.com/TanStack/virtual/commit/e33a062485be01fa953d549cd7f7fbd54c842edc) - Handle silent DOM-move resets to 0 for `anchorTo: 'end'` lists: scroll back to the end when the list was at the end so it keeps following appends, and render from 0 when the user was reading history. Pending prepend anchors and follow-on-append updates in the same commit are left untouched.
+
+- [#1536](https://github.com/TanStack/virtual/pull/1536) [`39ecaa1`](https://github.com/TanStack/virtual/commit/39ecaa1a894a2cd3281c1bfee924c2dd4cbb2180) - refactor(virtual-core): move the scroll writes, their read-backs and the clamp retry into their own internal module. No behaviour change.
+
+- [#1541](https://github.com/TanStack/virtual/pull/1541) [`bd79012`](https://github.com/TanStack/virtual/commit/bd79012dafc59d8e0087567a8697fbeaa7fdd0e5) - Report `onSettled(true)` for `scrollToOffset` and `scrollBy` when the list gets shorter during the scroll and the element reaches the new end.
+
+- [#1538](https://github.com/TanStack/virtual/pull/1538) [`6b26f41`](https://github.com/TanStack/virtual/commit/6b26f41e6450c6ef83d0caf074f94c79840c6936) - fix(virtual-core): let an app unmount, disable the list or change its scroll element in `onChange` while the list attaches. It threw `Cannot use 'in' operator to search for 'addEventListener' in null` and left an observer behind.
+
 ## 3.22.5
 
 ### Patch Changes
