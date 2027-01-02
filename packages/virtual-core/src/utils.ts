@@ -36,12 +36,21 @@ export function memo<TDeps extends ReadonlyArray<any>, TResult>(
       return result!
     }
 
+    const previousDeps = deps
     deps = newDeps
 
     let resultTime = 0
     if (debugEnabled) resultTime = Date.now()
 
-    result = fn(...newDeps)
+    try {
+      result = fn(...newDeps)
+    } catch (error) {
+      // Don't cache deps for a result that was never computed, or the
+      // next call would return the stale (possibly undefined) result
+      // instead of retrying.
+      deps = previousDeps
+      throw error
+    }
 
     if (debugEnabled) {
       const depEndTime = Math.round((Date.now() - depTime) * 100) / 100
