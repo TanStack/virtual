@@ -129,6 +129,37 @@ describe.each([
     }
   })
 
+  test('setOptions does not restart observers until the store is resubscribed', () => {
+    const observeElementRect = vi.fn()
+    const observeElementOffset = vi.fn()
+    const store = create({
+      count: 100,
+      estimateSize: () => 40,
+      getScrollElement: vi.fn().mockReturnValue({}),
+      observeElementRect,
+      observeElementOffset,
+      scrollToFn: () => {},
+    })
+
+    // get() unsubscribes as soon as it has read the value.
+    const virtualizer = get<TestVirtualizer>(store)
+    observeElementRect.mockClear()
+    observeElementOffset.mockClear()
+
+    virtualizer.setOptions({ count: 110 })
+    expect(observeElementRect).not.toHaveBeenCalled()
+    expect(observeElementOffset).not.toHaveBeenCalled()
+
+    const unsubscribe = store.subscribe(() => {})
+    try {
+      expect(virtualizer.getTotalSize()).toBe(4400)
+      expect(observeElementRect).toHaveBeenCalledOnce()
+      expect(observeElementOffset).toHaveBeenCalledOnce()
+    } finally {
+      unsubscribe()
+    }
+  })
+
   test('updates the store when no onChange was supplied', () => {
     const subscriber = vi.fn()
     const store = create({
