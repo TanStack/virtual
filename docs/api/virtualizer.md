@@ -374,12 +374,13 @@ function keepScrollOnResize(scroller: HTMLElement, el: HTMLElement) {
       scroller.scrollTop += delta - done
     }
   })
-  observer.observe(el)
-  // Window scrolls are only heard on the document.
-  document.addEventListener('scroll', onScroll, true)
+  observer.observe(el, { box: 'border-box' })
+  // The page itself sends its scroll events to the document.
+  const target = scroller === document.scrollingElement ? document : scroller
+  target.addEventListener('scroll', onScroll)
   return () => {
     observer.disconnect()
-    document.removeEventListener('scroll', onScroll, true)
+    target.removeEventListener('scroll', onScroll)
   }
 }
 ```
