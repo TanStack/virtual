@@ -1682,15 +1682,14 @@ export class Virtualizer<
       this._writes.pending.target = max
     }
     // An offset command's target moved with the correction
-    // (`_followOffsetTarget`). Left there, reconcile would wait at `max` for
-    // it until the safety valve. An index or end target is worked out from
-    // the layout each frame.
-    if (
-      this.scrollState !== null &&
-      this.scrollState.index == null &&
-      this.scrollState.lastTargetOffset > max
-    ) {
-      this.scrollState.lastTargetOffset = max
+    // (`_followOffsetTarget`). Left outside `[0, max]`, reconcile would wait
+    // for an unreachable target until the safety valve. An index or end target
+    // is worked out from the layout each frame.
+    if (this.scrollState !== null && this.scrollState.index == null) {
+      this.scrollState.lastTargetOffset = Math.max(
+        0,
+        Math.min(this.scrollState.lastTargetOffset, max),
+      )
     }
     // The last notify carried the clamped target; no scroll event will
     // report `max` when the element did not move.

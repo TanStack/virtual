@@ -239,3 +239,57 @@ test('#1540: partial layout growth retries up to the new max and drops the unrea
   draw()
   expect(el.scrollTop).toBe(4820)
 })
+
+test('#1540: an unscrollable commit resets a negative offset-command target to 0', async () => {
+  const h = makeDeferralHarness({ ios: true, start: 100 })
+  let reached: boolean | undefined
+  h.run(() => {
+    h.v.setOptions({
+      ...h.v.options,
+      count: 10,
+      scrollToFn: (offset, { adjustments = 0 }) => {
+        const to = offset + adjustments
+        h.writes.push(to)
+        if (h.browser.ignoreWrites) return
+        h.el.scrollTop = Math.max(
+          0,
+          Math.min(to, h.el.scrollHeight - h.el.clientHeight),
+        )
+      },
+    })
+    h.el.scrollHeight = Math.max(h.v.getTotalSize(), 200)
+    h.v._willUpdate()
+  })
+  // Drag while iOS holds writes, then issue scrollToOffset(0) and shrink rows
+  // so `_followOffsetTarget` moves the command target negative (-50) and the
+  // layout becomes unscrollable (total 200, viewport 200).
+  h.touch('touchstart')
+  h.browser.ignoreWrites = true
+  h.run(() => h.scroll(true, 110))
+  h.run(() =>
+    h.v.scrollToOffset(0, {
+      onSettled: (r) => {
+        reached = r
+      },
+    }),
+  )
+  h.run(() => {
+    for (const i of [6, 7, 8, 9, 0, 5]) h.v.resizeItem(i, 0)
+  })
+  expect(h.v['scrollState']?.lastTargetOffset).toBe(-50)
+  h.browser.ignoreWrites = false
+  h.touch('touchend')
+  h.expireTail()
+  h.run(() => {
+    h.el.scrollHeight = Math.max(h.v.getTotalSize(), 200)
+    h.v._willUpdate()
+  })
+  expect(h.v['scrollState']?.lastTargetOffset).toBe(0)
+  h.run(() => {
+    h.scroll(false, 0)
+    for (let i = 0; i < 5; i++) h.frame()
+  })
+  await Promise.resolve()
+  expect(h.v['scrollState']).toBeNull()
+  expect(reached).toBe(true)
+})
