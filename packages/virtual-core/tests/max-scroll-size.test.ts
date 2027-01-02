@@ -799,6 +799,20 @@ test('a numeric initialOffset of a capped list is a place in the list, also wher
   expect(v.scrollOffset).toBe(10_000)
 })
 
+test('a capped list starts where its element was scrolled while away, also at its initialOffset', () => {
+  const { v, el, commit, settle, view } = makeLargeList({
+    initialOffset: 10_000,
+  })
+  v.scrollToOffset(250_020)
+  settle()
+  v._didMount()()
+  el.scrollTop = 10_000
+  commit()
+  settle()
+  expect(el.scrollTop).toBe(10_000)
+  expect(view()).toMatchObject({ first: 870 })
+})
+
 // ─── commands ──────────────────────────────────────────────────────────────────
 
 test.each([undefined, 0])(

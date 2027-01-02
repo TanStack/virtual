@@ -1447,9 +1447,13 @@ export class Virtualizer<
     // Start where the element already is (#1479). A render can read the
     // default `initialOffset` before the element attaches, and the mount
     // write below would send the element back to it.
+    let isAdopted = false
     if (!this._ownInitialOffset) {
       const offset = this._readElementOffset()
-      if (offset !== null) this.scrollOffset = offset + this._holdOffset
+      if (offset !== null) {
+        this.scrollOffset = offset + this._holdOffset
+        isAdopted = true
+      }
     } else if (
       scrollElement === this._detachedFrom &&
       this.scrollOffset !== null
@@ -1466,6 +1470,7 @@ export class Virtualizer<
         Math.abs(offset - this._lastSeenOffset) > 1
       ) {
         this.scrollOffset = offset
+        isAdopted = true
       }
     }
     this._detachedFrom = null
@@ -1507,7 +1512,7 @@ export class Virtualizer<
       if (isWebKit()) this.unsubs.push(this._wheelHold.listen(target))
     }
 
-    if (!isBack) this._attachCapped()
+    if (!isBack) this._attachCapped(isAdopted)
     // A row measured in `onChange` since the attach began can have recorded
     // a clamp, for the same offset.
     this._writes.write(this.getScrollOffset(), { clamp: 'keep' })
@@ -1520,14 +1525,17 @@ export class Virtualizer<
   }
 
   // Choose the shift of a capped list for where it starts. An offset that is
-  // the element's own position was read from there (without `initialOffset`, or
-  // by the one of a window list): a place on the element, not in the layout. A
-  // number the app gave is one in the layout.
-  private _attachCapped = () => {
+  // the element's own position was read from there (by the attach, or by the
+  // `initialOffset` of a window list): a place on the element, not in the
+  // layout. A number the app gave is one in the layout.
+  private _attachCapped = (isAdopted: boolean) => {
     const track = this._track()
     const at = this._readElementOffset()
     if (track === null || at === null) return
-    if (this.getScrollOffset() === at && this.options.initialOffset !== at) {
+    if (
+      this.getScrollOffset() === at &&
+      (isAdopted || this.options.initialOffset !== at)
+    ) {
       this.scrollOffset = at + track.fromElement(at)
     }
     this._holdOffset = track.fromLayout(this.getScrollOffset())
