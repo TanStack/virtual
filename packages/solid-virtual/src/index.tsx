@@ -68,11 +68,27 @@ function createVirtualizerBase<
   const virtualizer = new Proxy(instance, handler)
   virtualizer.setOptions(resolvedOptions)
 
-  onMount(() => {
+  // Not in `onMount`: the computation below can attach the scroll element
+  // before that, and `onMount` never runs for a component that is disposed
+  // while it waits in a Suspense. In a computation of its own, because a
+  // component has none in production: its cleanups would run as soon as a
+  // transition away from it starts, with the list still on the page.
+  let disposed = false
+  createComputed(() => {
     const cleanup = virtualizer._didMount()
-    virtualizer._willUpdate()
-    onCleanup(cleanup)
+    onCleanup(() => {
+      disposed = true
+      cleanup()
+    })
   })
+
+  // Nothing attaches again after the cleanup: Solid still runs `onMount` for
+  // a component that is disposed during the transition to it, and the app can
+  // call `measure` late.
+  const willUpdate = () => {
+    if (!disposed) virtualizer._willUpdate()
+  }
+  onMount(willUpdate)
 
   createComputed(() => {
     virtualizer.setOptions(
@@ -81,7 +97,7 @@ function createVirtualizerBase<
           instance: Virtualizer<TScrollElement, TItemElement, TKey>,
           sync: boolean,
         ) => {
-          instance._willUpdate()
+          willUpdate()
           setVirtualItems(
             reconcile(copyVirtualItems(), {
               key: 'index',
