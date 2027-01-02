@@ -516,6 +516,8 @@ type WriteTrigger =
   | 'resize'
   // The consumer has rendered (`_willUpdate`).
   | 'commit'
+  // A scroll command ended in `reconcileScroll` without a scroll event flushing a hold.
+  | 'reconcile'
 
 function isAppendWithTrim(
   prevCount: number,
@@ -1025,14 +1027,17 @@ export class Virtualizer<
           (merged.getItemKey(0) !== prevFirstKey ||
             merged.getItemKey(nextCount - 1) !== prevLastKey))
 
-      // A paddingStart change shifts every item by the same delta without
-      // touching the edge keys, so it needs the same anchor to keep the item
+      // Changing paddingStart or gap shifts rows without changing the edge
+      // keys, so it needs the same anchor to keep the item
       // at the scroll offset in place (#1366). Not scrollMargin: the content
       // it measures is outside the sizer, and Chromium and Firefox scroll
       // anchoring already moves the element for it, so anchoring here too
       // shifts the rows twice once that scroll event is in.
-      const didPaddingStartChange =
-        merged.paddingStart !== prevOptions.paddingStart
+      const didSpacingChange =
+        merged.paddingStart !== prevOptions.paddingStart ||
+        (merged.gap !== prevOptions.gap &&
+          this.scrollState?.index == null &&
+          this.pendingScrollAnchor?.kind !== 'follow')
 
       // A new `getItemKey` rebuilds the layout from the first row: sizes are
       // looked up under the new keys, and every row without a measured size
@@ -1049,7 +1054,7 @@ export class Virtualizer<
         this.pendingScrollAnchor === null &&
         this._writes.clamped === null
 
-      if (didEdgeKeysChange || didPaddingStartChange || didGetItemKeyChange) {
+      if (didEdgeKeysChange || didSpacingChange || didGetItemKeyChange) {
         edgeKeysChanged = didEdgeKeysChange
         let item =
           prevCount > 0
@@ -1750,7 +1755,7 @@ export class Virtualizer<
     ) {
       return
     }
-    if (this._writes.retryClamped()) return
+    if (this._writes.retryClamped() && this._writes.clamped === null) return
     const clamped = this._writes.clamped
     // A position past the end of a list that fits can also have no record:
     // the attach write of an offset that rows measured before the attach
@@ -1758,41 +1763,68 @@ export class Virtualizer<
     // record a command dropped (a follow on append). Not while a correction
     // is held: the layout position is then the element's 0 plus the hold.
     const target = clamped?.target ?? this.scrollOffset
+    if (trigger !== 'commit' || target === null) return
+    let max: number | null = null
     if (
-      trigger === 'commit' &&
-      target !== null &&
       (clamped !== null || (target > 0 && this._holdOffset === 0)) &&
       this._isUnscrollable()
     ) {
       // The sizer is committed and did not grow, nor will it: the layout
       // fits the viewport, so the element's one position is 0. The browser
       // clamped the write there and, from an element already at 0, reported
-      // no scroll event (#1229 at the other edge). Adopt it: otherwise
-      // `scrollOffset` keeps the clamped target until some unrelated scroll
-      // event, and a command written to 0 afterwards can never read back, its
-      // target being where the element already is.
-      this._writes.clamped = null
-      const moved = this.scrollOffset !== null && this.scrollOffset > 0
-      if (moved) {
-        this.scrollOffset = 0
-      }
+      // no scroll event (#1229 at the other edge).
+      max = 0
+    } else if (clamped !== null) {
+      // The sizer is committed for the current layout and already has all the
+      // room the layout will give it (e.g. a row grew in a shorter lane, or a
+      // growth and shrink cancelled out): the clamped target is unreachable,
+      // so drop the retry rather than jumping on a later append (#1540), while
+      // still waiting when the sizer has not caught up to the layout (#1258).
+      const layoutEnd =
+        Math.max(this._getLayoutTotalSize() - this._holdOffset, 0) +
+        this.options.scrollMargin
+      const elementMax = this._elementMaxScrollOffset()
+      const expectedMax = Math.max(
+        layoutEnd + this._trailing - this.getSize(),
+        0,
+      )
       if (
-        this._writes.pending !== null &&
-        approxEqual(this._writes.pending.target, target)
+        this._drawnListEnd === layoutEnd &&
+        elementMax !== null &&
+        elementMax + 0.5 >= expectedMax
       ) {
-        this._writes.pending.target = 0
+        max = Math.max(elementMax, 0) + this._holdOffset
       }
-      // An offset command's target moved with the correction
-      // (`_followOffsetTarget`). Left there, reconcile would wait at 0 for
-      // it until the safety valve. An index or end target is worked out from
-      // the layout each frame.
-      if (this.scrollState !== null && this.scrollState.index == null) {
-        this.scrollState.lastTargetOffset = 0
-      }
-      // The last notify carried the clamped target; no scroll event will
-      // report 0.
-      if (moved) this.notify(false)
     }
+    if (max === null) return
+    // Adopt the clamped max: otherwise `scrollOffset` keeps the unreachable
+    // target until some unrelated scroll event, and a command written to
+    // `max` afterwards can never read back, its target being where the
+    // element already is.
+    this._writes.clamped = null
+    const moved = this.scrollOffset !== null && this.scrollOffset > max
+    if (moved) {
+      this.scrollOffset = max
+    }
+    if (
+      this._writes.pending !== null &&
+      approxEqual(this._writes.pending.target, target)
+    ) {
+      this._writes.pending.target = max
+    }
+    // An offset command's target moved with the correction
+    // (`_followOffsetTarget`). Left outside `[0, max]`, reconcile would wait
+    // for an unreachable target until the safety valve. An index or end target
+    // is worked out from the layout each frame.
+    if (this.scrollState !== null && this.scrollState.index == null) {
+      this.scrollState.lastTargetOffset = Math.max(
+        0,
+        Math.min(this.scrollState.lastTargetOffset, max),
+      )
+    }
+    // The last notify carried the clamped target; no scroll event will
+    // report `max` when the element did not move.
+    if (moved) this.notify(false)
   }
 
   // Write the command that `_startScroll` left waiting for the momentum
@@ -2064,6 +2096,7 @@ export class Virtualizer<
       !this.scrollState.toEnd
     ) {
       this.scrollState = null
+      this._runWaitingWrites('reconcile')
       return
     }
 
@@ -2071,6 +2104,7 @@ export class Virtualizer<
     const MAX_RECONCILE_MS = 5000
     if (this.now() - this.scrollState.startedAt > MAX_RECONCILE_MS) {
       this.scrollState = null
+      this._runWaitingWrites('reconcile')
       return
     }
 
@@ -2112,7 +2146,16 @@ export class Virtualizer<
 
     const targetChanged = targetOffset !== this.scrollState.lastTargetOffset
 
-    if (!targetChanged && approxEqual(targetOffset, this.getScrollOffset())) {
+    // An offset can fall past the end as rows measure smaller. Wait for
+    // both the layout and the element: the sizer may still be catching up.
+    const landingOffset =
+      this.scrollState.index == null &&
+      targetOffset > this.getScrollOffset() &&
+      approxEqual(this.getVirtualDistanceFromEnd(), 0)
+        ? Math.min(targetOffset, this.getMaxScrollOffset())
+        : targetOffset
+
+    if (!targetChanged && approxEqual(landingOffset, this.getScrollOffset())) {
       // At the target: a travelling smooth scroll has landed, and a
       // finishing one is now an instant scroll.
       if (this.scrollState.phase === 'smooth') {
@@ -2133,12 +2176,15 @@ export class Virtualizer<
         // are delivered synchronously, so it is retired through `state`.
         const state = this.scrollState
         state.reached = true
-        if (this.getScrollOffset() !== targetOffset) {
+        if (this.getScrollOffset() !== landingOffset) {
           // A correction too small to unsettle the command can be waiting
           // for room.
-          this._writes.write(targetOffset, { clamp: 'keep' })
+          this._writes.write(landingOffset, { clamp: 'keep' })
         }
-        if (this.scrollState === state) this.scrollState = null
+        if (this.scrollState === state) {
+          this.scrollState = null
+          this._runWaitingWrites('reconcile')
+        }
         return
       }
     } else {
@@ -2183,9 +2229,13 @@ export class Virtualizer<
       } else if (
         // A correction moved the element and not the target: a row in
         // another lane, or deltas that cancel out at the target. Nothing
-        // else would bring the element back.
+        // else would bring the element back. Includes `smoothFinishing`
+        // once our own write was what moved the element (leaving animation
+        // frames and external drags alone, #1540).
         this.scrollState.index != null &&
-        this.scrollState.phase === 'instant' &&
+        (this.scrollState.phase === 'instant' ||
+          (this.scrollState.phase === 'smoothFinishing' &&
+            this._writes.atOwnWrite)) &&
         this._writes.pending === null &&
         this._canWriteScroll()
       ) {
@@ -3089,6 +3139,26 @@ export class Virtualizer<
     const measurements = this.getMeasurements()
     if (measurements.length === 0) {
       return undefined
+    }
+    if (this.options.lanes > 1) {
+      // Lanes lay rows out independently, so `start` is only ordered within
+      // a lane. After a resize a later row can start above an earlier one,
+      // and a binary search over index order lands on the wrong row, so walk
+      // every row: the covering row with the latest start wins, else the
+      // nearest start below the offset, else the first row.
+      let covering: VirtualItem<TKey> | undefined
+      let nearest: VirtualItem<TKey> | undefined
+      for (const item of measurements) {
+        if (item.start > offset) continue
+        if (item.end > offset) {
+          if (covering === undefined || item.start > covering.start) {
+            covering = item
+          }
+        } else if (nearest === undefined || item.start > nearest.start) {
+          nearest = item
+        }
+      }
+      return covering ?? nearest ?? measurements[0]
     }
     // Same fast-path as calculateRange: read start values directly from the
     // typed array during binary search to skip the Proxy.get materialization

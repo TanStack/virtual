@@ -1123,6 +1123,65 @@ test('scrollToIndex lands on its row when a correction for a row in another lane
   expect(reached).toBe(true)
 })
 
+test('smooth scrollToIndex in smoothFinishing lands on its row after another-lane correction (#1540)', async () => {
+  const { v, el, scroll, frame, settle } = setupHandDrivenScroll({ lanes: 2 })
+  el.scrollHeight = 2500
+  let reached: boolean | undefined
+
+  // Row 40 starts lane 0 at 1000.
+  v.scrollToIndex(40, {
+    align: 'start',
+    behavior: 'smooth',
+    onSettled: (r) => (reached = r),
+  })
+  scroll(500, true)
+  frame()
+  // Row 0 (lane 0) grows by 10px: target moves to 1010.
+  v.resizeItem(0, 60)
+  el.scrollHeight = Math.max(v.getTotalSize(), 200)
+  v._willUpdate()
+  // Within a viewport of 1010, the final approach switches to instant (`smoothFinishing`).
+  scroll(900, true)
+  frame()
+  expect(v['scrollState']?.phase).toBe('smoothFinishing')
+  expect(el.scrollTop).toBe(1010)
+  scroll(1010, true)
+  // Row 1 (lane 1, above the viewport) grows by 30px: correction moves the
+  // element to 1040 while row 40 stays at 1010.
+  v.resizeItem(1, 80)
+  el.scrollHeight = Math.max(v.getTotalSize(), 200)
+  v._willUpdate()
+  expect(el.scrollTop).toBe(1040)
+  scroll(1040, true)
+  settle()
+  await Promise.resolve()
+
+  expect(el.scrollTop).toBe(1010)
+  expect(reached).toBe(true)
+})
+
+test('smooth scrollToIndex in smoothFinishing does not yank back an external drag (#1540)', () => {
+  const { v, el, scroll, frame } = setupHandDrivenScroll({ lanes: 2 })
+  el.scrollHeight = 2500
+
+  v.scrollToIndex(40, { align: 'start', behavior: 'smooth' })
+  scroll(500, true)
+  frame()
+  v.resizeItem(0, 60)
+  el.scrollHeight = Math.max(v.getTotalSize(), 200)
+  v._willUpdate()
+  scroll(900, true)
+  frame()
+  expect(v['scrollState']?.phase).toBe('smoothFinishing')
+  expect(el.scrollTop).toBe(1010)
+
+  // An external user drag moves away before reconcile sees the target.
+  el.scrollTop = 700
+  scroll(700, true)
+  frame()
+  expect(el.scrollTop).toBe(700)
+})
+
 test('scrollToIndex lands on its row when corrections cancel out at the target', async () => {
   const { v, el, scroll, frame, settle } = setupHandDrivenScroll()
   let reached: boolean | undefined
@@ -3021,6 +3080,45 @@ test.each([
     expect(v['scrollState']).toBeNull()
   },
 )
+
+test.each(['scrollToOffset', 'scrollBy'] as const)(
+  'onSettled: a smooth %s reaches the new end when rows measure smaller',
+  async (command) => {
+    const onSettled = vi.fn()
+    const { v, el, scroll, frame } = setupHandDrivenScroll()
+    v[command](4800, { behavior: 'smooth', onSettled })
+    v.resizeItem(99, 20)
+
+    // The animation has crossed the new end, but the old sizer is still drawn.
+    el.scrollTop = 4770
+    scroll(el.scrollTop, true)
+    frame()
+    await microtasks()
+    expect(onSettled).not.toHaveBeenCalled()
+
+    // The element is now at its maximum without another scroll event.
+    el.scrollHeight = v.getTotalSize()
+    v._willUpdate()
+    frame()
+    await microtasks()
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled).toHaveBeenCalledWith(true)
+  },
+)
+
+test('onSettled: scrollToOffset before the new sizer commits settles at the shorter end', async () => {
+  const onSettled = vi.fn()
+  const { v, el, scroll, frame } = setupHandDrivenScroll()
+  v.resizeItem(0, 20)
+  v.scrollToOffset(v.getTotalSize(), { onSettled })
+  el.scrollHeight = v.getTotalSize()
+  v._willUpdate()
+  el.scrollTop = 4770
+  scroll(el.scrollTop, true)
+  frame()
+  await microtasks()
+  expect(onSettled).toHaveBeenCalledWith(true)
+})
 
 test('onSettled: a command to where the list already is reports true without a scroll event', async () => {
   const onSettled = vi.fn()
