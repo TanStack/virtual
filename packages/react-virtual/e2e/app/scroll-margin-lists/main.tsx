@@ -14,22 +14,40 @@ const overflowAnchor =
 
 // The helper as the docs show it.
 function keepScrollOnResize(scroller: HTMLElement, el: HTMLElement) {
-  const nativeAnchoring =
-    CSS.supports('overflow-anchor', 'auto') &&
-    getComputedStyle(scroller).overflowAnchor !== 'none'
+  // The browser must not move it as well.
+  scroller.style.overflowAnchor = 'none'
   let height = el.getBoundingClientRect().height
+  let offset = scroller.scrollTop
+  const onScroll = () => {
+    // Not when the browser scrolled because the height already changed.
+    if (el.getBoundingClientRect().height === height) {
+      offset = scroller.scrollTop
+    }
+  }
   const observer = new ResizeObserver(() => {
     const rect = el.getBoundingClientRect()
     const delta = rect.height - height
     height = rect.height
-    if (nativeAnchoring || delta === 0) return
+    if (delta === 0) return
+    // Near the end, the browser already scrolls back when the content gets shorter.
+    const atEnd =
+      scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
+    const done =
+      delta < 0 && atEnd ? Math.min(0, scroller.scrollTop - offset) : 0
     // Only content that was entirely above the visible area.
-    if (rect.bottom - delta <= scroller.getBoundingClientRect().top) {
-      scroller.scrollTop += delta
+    const top = Math.max(0, scroller.getBoundingClientRect().top)
+    if (rect.bottom - delta + done <= top) {
+      scroller.scrollTop += delta - done
     }
   })
-  observer.observe(el)
-  return () => observer.disconnect()
+  observer.observe(el, { box: 'border-box' })
+  // The page itself sends its scroll events to the document.
+  const target = scroller === document.scrollingElement ? document : scroller
+  target.addEventListener('scroll', onScroll)
+  return () => {
+    observer.disconnect()
+    target.removeEventListener('scroll', onScroll)
+  }
 }
 
 const List = ({

@@ -344,26 +344,44 @@ To dynamically measure value for `scrollMargin` you can use `getBoundingClientRe
 
 With several lists in one scroller, put an empty `<div>` right before each list and use its top as that list's `scrollMargin`. Read `offsetTop` (give the scroller `position: relative`) from a `ResizeObserver` on the scroller's content.
 
-The virtualizer does not move the scroll position when `scrollMargin` changes. When content above the visible area changes height, Chromium and Firefox keep the rows in place with their scroll anchoring. Safari does not support it, and `overflow-anchor: none` turns it off. There, move the scroll position yourself, once, from the element that changed:
+The virtualizer does not move the scroll position when `scrollMargin` changes. When content above the visible area changes height, the browser's scroll anchoring can keep the rows in place, but don't rely on it: Safari before 27 doesn't have it, and in Safari 27 it can stop for good once the list has rendered during a scroll event ([WebKit bug 316592](https://bugs.webkit.org/show_bug.cgi?id=316592)), while `CSS.supports` still reports it. Turn it off and move the scroll position yourself, once, from the element that changed. With several such elements, call the helper for them from top to bottom:
 
 ```ts
 function keepScrollOnResize(scroller: HTMLElement, el: HTMLElement) {
-  const nativeAnchoring =
-    CSS.supports('overflow-anchor', 'auto') &&
-    getComputedStyle(scroller).overflowAnchor !== 'none'
+  // The browser must not move it as well.
+  scroller.style.overflowAnchor = 'none'
   let height = el.getBoundingClientRect().height
+  let offset = scroller.scrollTop
+  const onScroll = () => {
+    // Not when the browser scrolled because the height already changed.
+    if (el.getBoundingClientRect().height === height) {
+      offset = scroller.scrollTop
+    }
+  }
   const observer = new ResizeObserver(() => {
     const rect = el.getBoundingClientRect()
     const delta = rect.height - height
     height = rect.height
-    if (nativeAnchoring || delta === 0) return
+    if (delta === 0) return
+    // Near the end, the browser already scrolls back when the content gets shorter.
+    const atEnd =
+      scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
+    const done =
+      delta < 0 && atEnd ? Math.min(0, scroller.scrollTop - offset) : 0
     // Only content that was entirely above the visible area.
-    if (rect.bottom - delta <= scroller.getBoundingClientRect().top) {
-      scroller.scrollTop += delta
+    const top = Math.max(0, scroller.getBoundingClientRect().top)
+    if (rect.bottom - delta + done <= top) {
+      scroller.scrollTop += delta - done
     }
   })
-  observer.observe(el)
-  return () => observer.disconnect()
+  observer.observe(el, { box: 'border-box' })
+  // The page itself sends its scroll events to the document.
+  const target = scroller === document.scrollingElement ? document : scroller
+  target.addEventListener('scroll', onScroll)
+  return () => {
+    observer.disconnect()
+    target.removeEventListener('scroll', onScroll)
+  }
 }
 ```
 
@@ -458,7 +476,7 @@ For prepend stability, use a stable `getItemKey` based on each item's persistent
 
 The current visible item also stays in place when `paddingStart` changes. Put content above the items whose height can change, such as a "Load earlier messages" header, in `paddingStart`.
 
-The virtualizer does not anchor a `scrollMargin` change. When content above the list changes height and `scrollMargin` follows it, the browser's own scroll anchoring keeps the rows in place in Chromium and Firefox (except at a scroll offset of 0). Safari does not support scroll anchoring, and `overflow-anchor: none` on the scroll element (or on `html` or `body` for a window virtualizer) turns it off. There the rows move by that change in height, unless the app moves the scroll position itself (see [`scrollMargin`](#scrollmargin)).
+The virtualizer does not anchor a `scrollMargin` change. When content above the list changes height and `scrollMargin` follows it, the browser's own scroll anchoring keeps the rows in place in Chromium and Firefox (except at a scroll offset of 0). Safari before 27 does not support scroll anchoring, in Safari 27 it can stop working after a scroll, and `overflow-anchor: none` on the scroll element (or on `html` or `body` for a window virtualizer) turns it off. There the rows move by that change in height, unless the app moves the scroll position itself (see [`scrollMargin`](#scrollmargin)).
 
 ### `followOnAppend`
 
