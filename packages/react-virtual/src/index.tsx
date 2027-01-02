@@ -225,9 +225,14 @@ function useVirtualizerBase<
         } else {
           rerender()
         }
-      } else if (sync && !measuringFromRef.current) {
+      } else if (
+        sync &&
+        !measuringFromRef.current &&
+        instance['pendingScrollAnchor'] === null
+      ) {
         // The styles written above are the whole commit: no render follows to
-        // run the `_willUpdate` effect.
+        // run the `_willUpdate` effect. A pending anchor belongs to a render
+        // that has not committed yet (a suspended transition).
         instance._willUpdate()
       }
 

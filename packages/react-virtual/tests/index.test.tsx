@@ -508,6 +508,84 @@ test.each([false, true])(
   },
 )
 
+test('directDomUpdates leaves a follow on append to the render that suspended', async () => {
+  let list!: ReactVirtualizer<HTMLDivElement, HTMLDivElement>
+  let setCount!: (count: number) => void
+  let resume!: () => void
+  const loading = new Promise<void>((resolve) => (resume = resolve))
+  let loaded = false
+  let sizer: HTMLDivElement | null = null
+  const writes: Array<number> = []
+
+  function Row({ suspend }: { suspend: boolean }) {
+    if (suspend && !loaded) throw loading
+    return null
+  }
+
+  function List() {
+    const ref = React.useRef<HTMLDivElement | null>(null)
+    const [count, set] = React.useState(100)
+    setCount = set
+    list = useVirtualizer<HTMLDivElement, HTMLDivElement>({
+      count,
+      directDomUpdates: true,
+      anchorTo: 'end',
+      followOnAppend: true,
+      initialOffset: 4800,
+      estimateSize: () => 50,
+      getScrollElement: () => ref.current,
+      observeElementRect: (_, cb) => cb({ width: 200, height: 200 }),
+      observeElementOffset: (_, cb) => cb(4800, false),
+      scrollToFn: (offset, { adjustments = 0 }) => {
+        writes.push(offset + adjustments)
+      },
+    })
+    return (
+      <div
+        ref={(node) => {
+          ref.current = node
+          if (!node) return
+          Object.defineProperties(node, {
+            scrollHeight: {
+              configurable: true,
+              get: () => parseFloat(sizer!.style.height),
+            },
+            clientHeight: { configurable: true, get: () => 200 },
+          })
+        }}
+      >
+        <div
+          ref={(node) => {
+            sizer = node
+            list.containerRef(node)
+          }}
+        />
+        <Row suspend={count > 100} />
+      </div>
+    )
+  }
+
+  render(
+    <React.Suspense>
+      <List />
+    </React.Suspense>,
+  )
+  await act(async () => React.startTransition(() => setCount(103)))
+  writes.length = 0
+
+  // A row above the viewport grows while the appended rows wait to commit.
+  act(() => list.resizeItem(0, 51))
+  const end = list.getTotalSize() - 200
+  expect(writes).not.toContain(end)
+
+  await act(async () => {
+    loaded = true
+    resume()
+    await loading
+  })
+  expect(writes).toContain(end)
+})
+
 const DirectContainer = React.memo(function DirectContainer({
   virtualizer,
   show,
