@@ -17,19 +17,36 @@ function keepScrollOnResize(scroller: HTMLElement, el: HTMLElement) {
   // The browser must not move it as well.
   scroller.style.overflowAnchor = 'none'
   let height = el.getBoundingClientRect().height
+  let offset = scroller.scrollTop
+  const onScroll = () => {
+    // Not when the browser scrolled because the height already changed.
+    if (el.getBoundingClientRect().height === height) {
+      offset = scroller.scrollTop
+    }
+  }
   const observer = new ResizeObserver(() => {
     const rect = el.getBoundingClientRect()
     const delta = rect.height - height
     height = rect.height
     if (delta === 0) return
+    // Near the end, the browser already scrolls back when the content gets shorter.
+    const atEnd =
+      scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
+    const done =
+      delta < 0 && atEnd ? Math.min(0, scroller.scrollTop - offset) : 0
     // Only content that was entirely above the visible area.
     const top = Math.max(0, scroller.getBoundingClientRect().top)
-    if (rect.bottom - delta <= top) {
-      scroller.scrollTop += delta
+    if (rect.bottom - delta + done <= top) {
+      scroller.scrollTop += delta - done
     }
   })
   observer.observe(el)
-  return () => observer.disconnect()
+  // Window scrolls are only heard on the document.
+  document.addEventListener('scroll', onScroll, true)
+  return () => {
+    observer.disconnect()
+    document.removeEventListener('scroll', onScroll, true)
+  }
 }
 
 const List = ({
