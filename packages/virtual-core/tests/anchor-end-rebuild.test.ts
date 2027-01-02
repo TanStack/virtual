@@ -507,3 +507,51 @@ test('a second size change before the commit is left alone', () => {
   expect(chat.scrollTop).toBe(430)
   expect(chat.virtualizer.scrollOffset).toBe(430)
 })
+
+test('changing the gap keeps the reading row in place with stable keys', () => {
+  const chat = createChat({
+    offset: 425,
+    options: { getItemKey: (index) => `m-${index}` },
+  })
+  expect(chat.rowTop('m-8')).toBe(-25)
+  chat.render({ options: { gap: 5 } })
+  expect(chat.rowTop('m-8')).toBe(-25)
+  chat.render({ options: { gap: 0 } })
+  expect(chat.rowTop('m-8')).toBe(-25)
+})
+
+test('a gap change retargets an index command before it settles', async () => {
+  const chat = createChat({ offset: 0, options: { getItemKey: (i) => i } })
+  let settledAt: number | undefined
+  chat.virtualizer.scrollToIndex(8, {
+    align: 'end',
+    onSettled: (ok) => {
+      if (ok) settledAt = chat.scrollTop
+    },
+  })
+  chat.flush()
+  expect(chat.scrollTop).toBe(250)
+
+  chat.render({ options: { gap: 5 } })
+  for (let i = 0; i < 4; i++) {
+    chat.frame()
+    chat.flush()
+  }
+  await Promise.resolve()
+
+  expect(settledAt).toBe(290)
+  expect(chat.scrollTop).toBe(290)
+})
+
+test('a gap change preserves an append follow waiting for commit', () => {
+  const chat = createChat({
+    offset: 800,
+    options: { getItemKey: (i) => i, followOnAppend: true },
+  })
+  chat.setOptions({ messages: rows(21) })
+  chat.render({ options: { gap: 5 } })
+  expect(chat.scrollTop).toBe(950)
+
+  chat.render({ messages: rows(22) })
+  expect(chat.scrollTop).toBe(1005)
+})
