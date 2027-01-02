@@ -225,6 +225,10 @@ function useVirtualizerBase<
         } else {
           rerender()
         }
+      } else if (sync && !measuringFromRef.current) {
+        // The styles written above are the whole commit: no render follows to
+        // run the `_willUpdate` effect.
+        instance._willUpdate()
       }
 
       options.onChange?.(instance, sync)

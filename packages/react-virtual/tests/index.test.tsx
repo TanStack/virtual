@@ -435,6 +435,79 @@ test('directDomUpdates positions a late row with the same held correction as its
   })
 })
 
+// At the end of the list, a row of the shorter lane grows above the viewport.
+// The list gets no longer, so the browser clamps the correction. With
+// `directDomUpdates` and the same rows in range, nothing renders after it.
+test.each([false, true])(
+  'a correction clamped at the end is not written on a later append, directDomUpdates: %s',
+  (directDomUpdates) => {
+    let list!: ReactVirtualizer<HTMLDivElement, HTMLDivElement>
+    let report!: (isScrolling: boolean) => void
+    let sizer: HTMLDivElement | null = null
+    let scrollTop = 0
+    let renders = 0
+    const contentHeight = () => parseFloat(sizer!.style.height)
+
+    function List({ count }: { count: number }) {
+      renders++
+      const ref = React.useRef<HTMLDivElement | null>(null)
+      list = useVirtualizer<HTMLDivElement, HTMLDivElement>({
+        count,
+        lanes: 2,
+        directDomUpdates,
+        estimateSize: () => 50,
+        getScrollElement: () => ref.current,
+        observeElementRect: (_, cb) => cb({ width: 200, height: 200 }),
+        observeElementOffset: (_, cb) => {
+          report = (isScrolling) => cb(scrollTop, isScrolling)
+          report(false)
+        },
+        scrollToFn: (offset, { adjustments = 0 }) => {
+          scrollTop = Math.min(offset + adjustments, contentHeight() - 200)
+        },
+      })
+      return (
+        <div
+          ref={(node) => {
+            ref.current = node
+            if (!node) return
+            Object.defineProperties(node, {
+              scrollHeight: { configurable: true, get: contentHeight },
+              clientHeight: { configurable: true, get: () => 200 },
+            })
+          }}
+        >
+          <div
+            ref={(node) => {
+              sizer = node
+              list.containerRef(node)
+            }}
+            style={
+              directDomUpdates ? undefined : { height: list.getTotalSize() }
+            }
+          />
+        </div>
+      )
+    }
+
+    const { rerender } = render(<List count={100} />)
+    // Lane 1 ends at 2600, lane 0 at 2500.
+    act(() => list.resizeItem(1, 150))
+    scrollTop = 2400
+    act(() => report(true))
+    act(() => report(false))
+
+    const before = renders
+    act(() => list.resizeItem(10, 90))
+    if (directDomUpdates) expect(renders).toBe(before)
+    expect(list.getTotalSize()).toBe(2600)
+    expect(list.scrollOffset).toBe(2400)
+
+    rerender(<List count={102} />)
+    expect(scrollTop).toBe(2400)
+  },
+)
+
 const DirectContainer = React.memo(function DirectContainer({
   virtualizer,
   show,
